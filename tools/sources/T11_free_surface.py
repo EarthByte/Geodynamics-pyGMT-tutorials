@@ -27,7 +27,7 @@
 # ## Prerequisites and runtime
 #
 # * T10. **Requires the container.**
-# * **Measured runtime: about 15 minutes.** Four model runs, two of them
+# * **Measured runtime: about 18 minutes.** Six model runs, two of them
 #   deliberately wrong.
 
 # %%
@@ -83,11 +83,19 @@ def run(tag, nx=NX, ny=NY, **kw):
 # timestep you would want to use, which is why $\eta$ lives *inside* the mixed
 # system rather than beside it.
 #
-# Look at the load. It is $\rho g \eta$: **topography only pushes back because
-# rock has weight.** T10's model has no buoyancy at all — it is driven purely
-# kinematically and the layered density does nothing — so a free surface bolted
-# onto it would have nothing to restore it. Adding the surface means adding the
-# body force.
+# Look at the load. It is $\rho g \eta$, with $\rho$ the density of the rock at
+# the surface — the upper crust's 2700 kg m$^{-3}$ here: **topography only pushes
+# back because rock has weight.** T10's model has no buoyancy at all — it is
+# driven purely kinematically and the layered density does nothing — so a free
+# surface bolted onto it would have nothing to restore it. Adding the surface
+# means adding the body force.
+#
+# G-ADOPT assembles that load from two pieces: the free surface's own density
+# contrast, `delta_rho_fs`, and the interior buoyancy evaluated at the surface.
+# The driver writes the interior buoyancy as $\rho - \rho_{\text{ref}}$, so it
+# sets `delta_rho_fs` to $\rho_{\text{ref}}$ and the two sum to $\rho$.
+# `tests/test_drivers.py` assembles the surface term and checks that sum against
+# the rock density.
 #
 # ### Getting the scaling right
 #
@@ -133,7 +141,7 @@ for name, r in (("correct", good_bug), ("double lithostatic", lith_bug)):
           f"topography {r['topography_km'][0]:+.2f} to {r['topography_km'][1]:+.2f} km")
 
 # %% [markdown]
-# **Look how small the signature is.** The topography is within a couple of
+# **Look how small the signature is.** The topography is within a few
 # percent. The strain still grows past the seeded maximum, just slightly less far
 # — around 3% lower after ten steps. Nothing here would make you stop and look.
 #
@@ -230,11 +238,12 @@ print(f"deepest {topo.min():+.3f} km at x = {x[int(np.argmin(topo))]:.0f} km;"
       f"  relief {topo.max() - topo.min():.3f} km")
 
 # %% [markdown]
-# A basin, deepest on the axis, flanks a kilometre or so higher. Slightly
+# A basin about four kilometres deep, deepest on the axis, between shoulders
+# that stand half a kilometre above the surface further out. Slightly
 # asymmetric, because the seed is random and real rifts are asymmetric for the
 # same reason.
 #
-# **Read the relief, not the absolute depth.** The mean subsidence here is several
+# **Read the relief, not the absolute depth.** The mean subsidence here is four
 # kilometres over 1.6 Myr, which is an order of magnitude faster than any real
 # rift, and that is not a modelling failure so much as a consequence of what
 # $\eta$ is: the time-integral of the normal velocity at the top. The box must

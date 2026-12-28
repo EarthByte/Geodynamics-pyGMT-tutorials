@@ -27,7 +27,7 @@
 # ## Prerequisites and runtime
 #
 # * T09 through T12. **Requires the container.**
-# * **Measured runtime: about 10 minutes.** Two runs, one of which is expected to
+# * **Measured runtime: about 9 minutes.** Two runs, one of which is expected to
 #   stop early.
 
 # %%
@@ -117,10 +117,15 @@ plt.show()
 # dictates, so the *mean* displacement is bookkeeping for material transport. The
 # axis-to-far-field difference is the part the physics sets.
 #
-# Even that is too large: about 18 km of relief where a real orogen manages five.
-# The missing ingredient is **erosion**. A real wedge grows until removal at the
-# surface balances accretion at depth; this one has no removal term at all, so it
-# simply keeps growing.
+# Even that is too large. The axis stands 8.5 km above the far field, and 17 km
+# above the trough beside it, where a real orogen manages five. The missing
+# ingredient is **isostasy**. The base of this box does not move, so thickened
+# lithosphere cannot sink into the mantle beneath it, and every kilometre of
+# thickening has to appear at the top. A crust that floats keeps less than a
+# fifth of its thickening as topography — $1 - \rho_c/\rho_m \approx 0.18$ for
+# 2700 on 3300 kg m$^{-3}$ — and puts the rest into a root. **Erosion** is missing
+# as well, and over tens of millions of years it is what limits a real range; it
+# is not what makes this one too high after six.
 #
 # ## 2. Where the deformation goes
 
@@ -155,8 +160,8 @@ for m in ("shortening", "extension"):
           f"column strain at the walls {col[0] / col.max():.3f} / {col[-1] / col.max():.3f}")
 
 # %% [markdown]
-# Both localise on the seed, and both fall to a few percent at the walls — neither
-# is diffuse.
+# Both localise on the seed, and both fall to under five percent of the peak at
+# the walls — neither is diffuse.
 #
 # The difference is in depth, and it is real but modest: shortening stops
 # essentially at the Moho (35.4 km, against a 35 km crust) while extension carries
@@ -191,7 +196,7 @@ fig.show()
 # With the full machinery the same asymmetry shows up as something harder than a
 # cost — **a limit on how far the experiment can go at all.** Look at the steps
 # column in section 1: shortening completes all forty, extension stops at
-# twenty-three.
+# twenty-two.
 
 # %%
 for m, r in res.items():
