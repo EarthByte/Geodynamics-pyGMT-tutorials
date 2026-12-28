@@ -66,7 +66,7 @@ localisation, a free surface, and large finite strain.
 |---|---|---|
 | 09 | Visco-plasticity and shear bands: what localises, and what only looks like it | **about 3 min (measured)** |
 | 10 | A rift, and the point at which it stops being one | **13 min (measured)** |
-| 11 | A free surface: letting the rift subside, and two traps on the way | **25 min (measured)** |
+| 11 | A free surface: letting the rift subside, and two traps on the way | **18 min (measured)** |
 | 12 | What you seed is what you get: mode selection, and three things that do not help | **11 min (measured)** |
 | 13 | The other sign: mountains, and why extension is the harder direction | **9 min (measured)** |
 
