@@ -29,6 +29,8 @@ from . import stokes  # noqa: F401
 from . import markers  # noqa: F401
 from . import convection  # noqa: F401
 from . import lithosphere  # noqa: F401
+from . import melting  # noqa: F401
+from . import column  # noqa: F401
 
 __all__ = [
     "plotting",
@@ -38,4 +40,6 @@ __all__ = [
     "markers",
     "convection",
     "lithosphere",
+    "melting",
+    "column",
 ]
