@@ -61,6 +61,10 @@ def build(path):
         cells.append(new_markdown_cell(body) if kind == "markdown"
                      else new_code_cell(body))
     nb = new_notebook(cells=cells)
+    # nbformat gives every cell a random id, which makes a rebuild that changed
+    # nothing look like a change to every cell. Number them instead.
+    for k, cell in enumerate(nb.cells):
+        cell["id"] = f"cell-{k:02d}"
     nb.metadata.kernelspec = {"display_name": "Python 3", "language": "python",
                               "name": "python3"}
     nb.metadata.language_info = {"name": "python"}
