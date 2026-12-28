@@ -21,6 +21,11 @@ once psi is 3.0 it extrapolates properties no rock has. The exported density had
 places. Everything downstream of that (viscosity, strain, strain rate) was
 computed from it.
 
+Three of those plots are kept in `tools/long-run/` — `rift_long_strain.png`,
+`rift_long_strainrate.png` and `rift_long_viscosity.png` — as the picture of what
+a model looks like once its level sets have left [0, 1]: a gradient from corner
+to corner where a rift symmetric about its axis should be.
+
 The range was being measured. It was printed once, at the end, and the run was
 allowed to continue for four hundred steps past the point where it stopped
 meaning anything.
@@ -210,7 +215,9 @@ docker run --rm -v $PWD:/work -w /work \
 
 The 80-step run at 96x48 aborted at step 40 — correctly, and for a reason worth
 knowing. `AdvectionBroke`, excursion 0.053, after 14 minutes rather than the
-50 the full 80 steps would have taken.
+50 the full 80 steps would have taken. Its log and its per-step history are kept
+in `tools/long-run/` (`rift_long.log`, `rift_long_history.json`), and every
+number in this section can be read off them.
 
 The history file shows two different things happening.
 
@@ -218,10 +225,10 @@ The history file shows two different things happening.
 then flattening. That is ordinary undershoot and it self-limits.
 
 `psi_max` is the one that breaks, and it breaks **suddenly**. Up to step 36 it
-grows at about +0.0005 per step. From step 37: +0.0071, +0.0091, +0.0095,
+grows at about +0.0005 per step. From step 37: +0.0078, +0.0091, +0.0095,
 +0.0091 — an eighteen-fold jump, with nothing else in the record changing.
-Courant is flat at 0.20, Picard converges in 16–19 iterations throughout, peak
-strain rises smoothly through 2.47, 2.48, 2.49, 2.52.
+Courant is flat at 0.20, Picard converges in 16–19 iterations at every step
+from 32 to 40, and peak strain rises smoothly through 2.49, 2.50, 2.52, 2.54.
 
 The cause is in the geometry. Measured on the saved state:
 
