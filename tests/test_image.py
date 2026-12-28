@@ -175,3 +175,12 @@ def test_one_image_tag_everywhere():
                                     "hub_launch_test.py"])
 def test_image_check_tools_are_present(script):
     assert (ROOT / "tools" / "image-checks" / script).is_file()
+
+
+def test_publish_workflow_checks_before_it_tags():
+    text = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text()
+    check = text.index("tools/image-checks/check_image.sh")
+    tag = text.index("imagetools create")
+    assert check < tag, "the image checks must run before the tag is created"
+    assert re.search(r"needs:\s*\[build,\s*check\]", text), (
+        "the job that creates the tag must wait for the check job")

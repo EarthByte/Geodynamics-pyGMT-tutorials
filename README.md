@@ -228,26 +228,41 @@ version, logs in through it and runs a cell.
 
 ### Publishing the image
 
-Don't push an image built on a laptop. Tag a release and let CI do it:
+Don't push an image built on a laptop. Tag a release and let CI do it, from the
+command line or by publishing a release with that tag on GitHub:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 `.github/workflows/publish-image.yml` then builds `linux/amd64` and `linux/arm64`
 on **native** runners (so Apple Silicon gets a native image rather than an
-emulated one), publishes `ghcr.io/earthbyte/geodyn-pygmt`, and smoke-tests the
-result. It needs `packages: write`, which the workflow requests, and for the
-`EarthByte` org to allow Actions to publish packages.
+emulated one), runs `tools/image-checks/check_image.sh` on each architecture's
+image, and only then publishes `ghcr.io/earthbyte/geodyn-pygmt:X.Y.Z`. A tag
+that exists is therefore an image that passed; a failed check leaves the
+registry's tags where they were. The workflow needs `packages: write`, which it
+requests, and for the `EarthByte` org to allow Actions to publish packages.
 
-The workflow ends with a check that the image does not set `SSL_CERT_FILE`,
+The checks include a launch: the image's own `jupyterhub-singleuser` is started
+behind a real JupyterHub — the Hub version the image holds and the newest of
+the previous major series — logged in to through the Hub, and made to run a
+cell. That is what a BinderHub with a login does, without the BinderHub.
+
+One check is that the image does not set `SSL_CERT_FILE`,
 `REQUESTS_CA_BUNDLE` or `PIP_CERT`. That is not paranoia: anyone building behind
 a TLS-intercepting proxy — a university network, a corporate VPN, a cloud
 sandbox — can silently bake their own CA into the image and make every student
 who pulls it trust that certificate authority. A clean CI runner avoids it; the
 check proves it.
 
-Once published, `.binder/Dockerfile` resolves and the BinderHub launcher works.
+The same build and checks run, without publishing a tag, on every pull request
+that changes the image, so an image is proven before its release is tagged.
+
+The image tag is named in `.binder/Dockerfile`, which is what a BinderHub runs,
+and in the commands of `tools/LONG-RUN.md` and `tools/plot_rift.py`. A release
+moves them all to the new tag in the pull request that precedes it;
+`tests/test_image.py` fails when they disagree. Once the image is published,
+`.binder/Dockerfile` resolves and the BinderHub launcher works.
 
 ## Verification
 
