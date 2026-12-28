@@ -172,3 +172,80 @@ def test_thickening_doubles_the_heat_producing_crust():
     reference = sum(lay.heat_production * lay.thickness_km * 1e3
                     for lay in LI.DEFAULT_COLUMN)
     assert production == pytest.approx(2.0 * reference)
+
+
+# ------------------------------------------------------- thicken and incubate
+def test_unthickened_column_stays_in_steady_state():
+    """Factor 1 is no experiment at all: the geotherm must not move."""
+    h, layers = CO.incubate(LI.DEFAULT_COLUMN, 1.0, 40.0, n=200, dt_myr=1.0)
+    assert [lay.thickness_km for lay in layers] == [20.0, 20.0, 60.0]
+    assert np.max(np.abs(h.T[-1] - h.T[0])) < 0.05
+
+
+def test_thickened_crust_is_colder_first_and_hotter_later():
+    """England & Thompson's result: cold on thickening, then self-heating."""
+    ref = LI.DEFAULT_COLUMN
+    h, layers = CO.incubate(ref, 2.0, 80.0, n=400, dt_myr=0.5)
+    before = CO.steady_geotherm(h.z[h.z < 100e3], ref)
+    after = h.T[0][h.z < 100e3]
+    assert np.all(after < before - 1.0)               # colder at every depth
+    moho = np.argmin(np.abs(h.z - 80e3))              # the Moho is now at 80 km
+    assert h.T[-1][moho] > h.T[0][moho] + 50.0        # and it warms from within
+
+
+def test_losing_the_root_heats_the_crust_faster():
+    ref = LI.DEFAULT_COLUMN
+    kept, _ = CO.incubate(ref, 1.5, 40.0, mantle="root", n=300, dt_myr=0.5)
+    gone, layers = CO.incubate(ref, 1.5, 40.0, mantle="no root", n=300, dt_myr=0.5)
+    assert sum(lay.thickness_km for lay in layers) == pytest.approx(100.0)
+    moho_kept = np.argmin(np.abs(kept.z - 60e3))
+    moho_gone = np.argmin(np.abs(gone.z - 60e3))
+    assert gone.T[-1][moho_gone] > kept.T[-1][moho_kept] + 50.0
+    with pytest.raises(ValueError, match="no room"):
+        CO.incubate(ref, 2.5, 1.0, mantle="no root")
+
+
+def test_only_the_fertile_layer_melts():
+    from dataclasses import replace
+    hot = (replace(LI.UPPER_CRUST, heat_production=3e-6),
+           replace(LI.LOWER_CRUST, heat_production=1e-6), LI.MANTLE_LITHOSPHERE)
+    h, layers = CO.incubate(hot, 2.0, 60.0, mantle=0.03, melt=ME.CRUST,
+                            fertile=("upper crust",), n=200, dt_myr=0.5)
+    assert [lay.name for lay in layers] == ["upper crust", "lower crust"]
+    upper = h.z < 40e3
+    assert h.melt[-1][upper].max() > 0.05
+    assert np.all(h.melt[:, ~upper] == 0.0)
+    assert abs(h.budget_error[-1]) < 1e-4
+    with pytest.raises(ValueError, match="no layer called"):
+        CO.incubate(hot, 2.0, 1.0, melt=ME.CRUST, fertile=("middle crust",))
+
+
+# ------------------------------------------------ a plate defined by its Moho
+def test_plate_geotherm_hits_the_moho_temperature_and_the_adiabat():
+    col = LI.scaled_column(35.0)
+    z = np.linspace(0.0, 200.0, 2001)
+    for T_moho_c, lab_expected in ((450.0, 126.0), (550.0, 97.0), (700.0, 73.0), (900.0, 54.0)):
+        T, info = LI.plate_geotherm(z, T_moho_c + 273.15, col)
+        assert np.interp(35.0, z, T) == pytest.approx(T_moho_c + 273.15, abs=0.5)
+        assert T.max() == pytest.approx(1613.0)                 # capped at the adiabat
+        assert np.all(np.diff(T) >= 0.0)
+        assert info["lithosphere_km"] == pytest.approx(lab_expected, abs=1.5)
+        # below the lithosphere the mantle is the same in every case
+        assert T[z > info["lithosphere_km"] + 1.0].min() == pytest.approx(1613.0)
+
+
+def test_plate_geotherm_matches_the_pinned_base_when_the_plate_fills_the_column():
+    """A plate exactly as thick as the column is the old parameterisation."""
+    col = LI.scaled_column(35.0)
+    q0 = LI.heat_flow_for_base_temperature(1613.0, col)
+    T_moho = float(LI.geotherm(35.0, col, surface_heat_flow=q0))
+    z = np.linspace(0.0, 100.0, 201)
+    T, info = LI.plate_geotherm(z, T_moho, col)
+    assert info["lithosphere_km"] == pytest.approx(100.0, abs=1e-6)
+    assert info["surface_heat_flow"] == pytest.approx(q0, rel=1e-12)
+    assert np.max(np.abs(T - LI.geotherm(z, col, surface_heat_flow=q0))) < 1e-9
+
+
+def test_plate_geotherm_refuses_an_impossibly_cold_moho():
+    with pytest.raises(ValueError, match="negative"):
+        LI.plate_geotherm(50.0, 350.0, LI.scaled_column(35.0))

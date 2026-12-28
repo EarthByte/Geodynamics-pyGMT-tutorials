@@ -39,7 +39,7 @@ import scipy.sparse.linalg as spla
 from . import lithosphere as LI
 
 __all__ = ["SECONDS_PER_MYR", "ColumnHistory", "evolve_column", "cell_centres",
-           "layer_values", "thicken", "steady_geotherm"]
+           "layer_values", "thicken", "steady_geotherm", "incubate"]
 
 #: Seconds in a million years (Julian years, as everywhere in the suite).
 SECONDS_PER_MYR = 1e6 * 365.25 * 86400.0
@@ -236,3 +236,90 @@ def evolve_column(T0, z, dt, nsteps, *, conductivity, heat_production,
     return ColumnHistory(z=z, time=np.array(saved_t), T=Ts, melt=melts,
                          budget_error=np.array(saved_err),
                          heat_exchanged=np.array(saved_q))
+
+
+def incubate(reference, factor, duration_myr, *, mantle="root", T_top=273.0,
+             T_base=1613.0, melt=None, fertile="crust", n=300, dt_myr=0.25,
+             cp=1000.0, scheme="secant", save_every=1):
+    """Thicken a lithospheric column and follow it while it warms.
+
+    The experiment of England & Thompson (1984), in its simplest form. A column
+    in thermal steady state is thickened homogeneously and instantly by
+    ``factor``: every rock is carried down with the temperature it had, so the
+    thickened column starts out colder at every depth. It then warms, because
+    there is ``factor`` times as much heat-producing crust under the surface.
+
+    Parameters
+    ----------
+    reference : the column before thickening, a sequence of
+        ``geodynkit.lithosphere.Layer`` with the crustal layers first and the
+        mantle lithosphere last. It is taken to be in steady state with its base
+        at ``T_base``.
+    factor : thickening factor (1.5 turns a 35 km crust into 52.5 km).
+    duration_myr : how long to follow it.
+    mantle : what lies beneath the thickened crust, which decides how much heat
+        the mantle goes on supplying.
+
+        ``"root"`` — the mantle lithosphere thickens with the crust and stays.
+        The column is ``factor`` times as deep and its base is held at
+        ``T_base``, so the mantle heat flow starts ``factor`` times smaller.
+
+        ``"no root"`` — everything below the original base of the lithosphere
+        has been replaced by asthenosphere. The column keeps its original depth
+        and ``T_base`` is held there, close beneath the thickened crust.
+
+        a number — the crust alone, with that heat flux (W/m2) entering through
+        the Moho. This is how crust-only models are set up (20 mW/m2 in
+        Beaumont et al. 2004).
+    melt : a ``geodynkit.melting.MeltModel``, or ``None``.
+    fertile : the layers the melting model applies to. ``"crust"`` is every
+        crustal layer; otherwise give the layer names, for example
+        ``("upper crust",)`` for a fertile upper crust over a lower crust that
+        does not melt.
+
+    Returns ``(history, layers)``: a ``ColumnHistory`` and the thickened column
+    it describes.
+    """
+    crust_ref, mantle_ref = tuple(reference[:-1]), reference[-1]
+    depth_ref = sum(lay.thickness_km for lay in reference)
+    crust = thicken(crust_ref, factor)
+    moho = sum(lay.thickness_km for lay in crust)
+
+    if mantle == "root":
+        layers = crust + thicken((mantle_ref,), factor)
+        boundary = dict(T_bottom=T_base)
+    elif mantle == "no root":
+        if moho >= depth_ref:
+            raise ValueError(f"the thickened crust ({moho:g} km) leaves no room "
+                             f"above the old base of the lithosphere ({depth_ref:g} km)")
+        layers = crust + (replace(mantle_ref, thickness_km=depth_ref - moho),)
+        boundary = dict(T_bottom=T_base)
+    else:
+        layers = crust
+        boundary = dict(q_bottom=float(mantle))
+
+    depth = sum(lay.thickness_km for lay in layers)
+    z = cell_centres(depth, n)
+    # Each rock keeps the temperature it had at depth z / factor.
+    T0 = steady_geotherm(z / factor, reference, T_top=T_top, T_bottom=T_base)
+
+    if fertile == "crust":
+        fertile = tuple(lay.name for lay in crust)
+    names = [lay.name for lay in layers]
+    unknown = [name for name in fertile if name not in names]
+    if unknown:
+        raise ValueError(f"no layer called {unknown[0]!r}; the column has {names}")
+    bottoms = np.cumsum([lay.thickness_km for lay in layers])
+    index = np.minimum(np.searchsorted(bottoms, z / 1e3, side="right"),
+                       len(layers) - 1)
+    mask = np.isin(np.array(names)[index], fertile)
+
+    history = evolve_column(
+        T0, z, dt_myr * SECONDS_PER_MYR, int(round(duration_myr / dt_myr)),
+        conductivity=layer_values(z, layers, "conductivity"),
+        heat_production=layer_values(z, layers, "heat_production"),
+        density=layer_values(z, layers, "density"), cp=cp, T_top=T_top,
+        melt=melt, melt_mask=mask if melt is not None else None,
+        pressure=LI.lithostatic_pressure(z / 1e3, layers) if melt is not None else None,
+        scheme=scheme, save_every=save_every, **boundary)
+    return history, layers

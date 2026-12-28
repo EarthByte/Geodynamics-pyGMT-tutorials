@@ -38,6 +38,7 @@ __all__ = [
     "Layer", "UPPER_CRUST", "LOWER_CRUST", "MANTLE_LITHOSPHERE", "ASTHENOSPHERE",
     "DEFAULT_COLUMN", "R_GAS",
     "geotherm", "heat_flow_for_base_temperature", "scaled_column",
+    "heat_flow_for_moho_temperature", "plate_geotherm",
     "dislocation_creep_viscosity", "drucker_prager_yield_stress",
     "strain_weakening_factor", "effective_viscosity", "strength_envelope",
 ]
@@ -164,6 +165,55 @@ def heat_flow_for_base_temperature(T_base, column=DEFAULT_COLUMN,
     a = float(np.atleast_1d(geotherm(depth, column, surface_T, 0.0))[0])
     b = float(np.atleast_1d(geotherm(depth, column, surface_T, 1.0))[0]) - a
     return (T_base - a) / b
+
+
+def heat_flow_for_moho_temperature(T_moho, column=DEFAULT_COLUMN,
+                                   surface_T=273.0):
+    """Surface heat flow that puts ``T_moho`` (K) at the base of the crust.
+
+    The crust is every layer of ``column`` but the last. As for
+    :func:`heat_flow_for_base_temperature`, the conductive geotherm is affine in
+    the surface flux, so the answer is exact.
+    """
+    moho = sum(l.thickness_km for l in column[:-1])
+    a = float(np.atleast_1d(geotherm(moho, column, surface_T, 0.0))[0])
+    b = float(np.atleast_1d(geotherm(moho, column, surface_T, 1.0))[0]) - a
+    return (T_moho - a) / b
+
+
+def plate_geotherm(depth_km, T_moho, column=DEFAULT_COLUMN, surface_T=273.0,
+                   T_adiabat=1613.0):
+    """Geotherm of a lithosphere defined by its Moho temperature.
+
+    The Moho temperature is the variable that the regime diagrams of collision
+    are drawn in (Toussaint et al. 2004; Burov & Yamato 2008), and it stands
+    for the thermal age of the plate: about 450 degC under a craton, 900 degC
+    under young or recently thinned lithosphere. Given it, everything else
+    follows. The crust conducts with its own heat production; the mantle
+    beneath carries the remaining flux down a straight line until the
+    temperature reaches the adiabat, and stays there. That depth is the base of
+    the thermal lithosphere, so a hotter Moho means a thinner plate over the
+    same mantle — not a hotter mantle.
+
+    Returns ``(T, info)`` with ``T`` in K at ``depth_km`` and ``info`` a dict
+    holding the surface heat flow, the mantle heat flow (both W/m2) and the
+    depth of the base of the lithosphere (km).
+    """
+    depth_km = np.atleast_1d(np.asarray(depth_km, dtype=float))
+    q0 = heat_flow_for_moho_temperature(T_moho, column, surface_T)
+    moho = sum(l.thickness_km for l in column[:-1])
+    q_mantle = q0 - sum(l.heat_production * l.thickness_km * 1e3
+                        for l in column[:-1])
+    if q_mantle <= 0.0:
+        raise ValueError(
+            f"a Moho at {T_moho - 273.15:.0f} degC is colder than the crust's own "
+            "heat production allows: the mantle heat flow would be negative")
+    T = np.minimum(np.atleast_1d(geotherm(depth_km, column, surface_T, q0)),
+                   T_adiabat)
+    lab = moho + (T_adiabat - T_moho) * column[-1].conductivity / q_mantle / 1e3
+    info = dict(surface_heat_flow=q0, mantle_heat_flow=q_mantle,
+                lithosphere_km=lab)
+    return (T if T.size > 1 else float(T[0])), info
 
 
 def scaled_column(crust_km, mantle_km=None, column=DEFAULT_COLUMN):
