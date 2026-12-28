@@ -11,6 +11,13 @@ that every figure renders on GitHub without anyone installing a thing.
     python tools/build_notebooks.py            # build + execute all
     python tools/build_notebooks.py T00 T06    # only these
     python tools/build_notebooks.py --no-exec  # build only
+    python tools/build_notebooks.py T13 --text-only   # prose changed, code did not
+
+``--text-only`` is for an edit that touches markdown cells alone. It rebuilds
+the notebook from its source and carries every output over from the executed
+notebook already on disk, without running anything. It refuses if any code cell
+differs, because outputs that no longer belong to the code beside them are
+worse than no outputs.
 """
 
 import argparse
@@ -60,10 +67,41 @@ def build(path):
     return nb
 
 
+def keep_outputs(nb, dest):
+    """Copy outputs from the executed notebook at ``dest`` into ``nb``.
+
+    Returns ``None`` on success, or a message saying why the outputs cannot be
+    kept. The code cells must match one for one, in order and to the character.
+    """
+    if not dest.exists():
+        return "no executed notebook on disk to take outputs from"
+    old = nbformat.read(dest, as_version=4)
+    old_code = [c for c in old.cells if c.cell_type == "code"]
+    new_code = [c for c in nb.cells if c.cell_type == "code"]
+    if len(old_code) != len(new_code):
+        return (f"{len(new_code)} code cells in the source, "
+                f"{len(old_code)} in the executed notebook")
+    for k, (a, b) in enumerate(zip(old_code, new_code), start=1):
+        if a.source != b.source:
+            return f"code cell {k} differs from the executed notebook"
+        if not a.get("outputs") and a.get("execution_count") is None:
+            return f"code cell {k} of the notebook on disk was never executed"
+    for a, b in zip(old_code, new_code):
+        b.outputs = a.outputs
+        b.execution_count = a.execution_count
+    for key in ("kernelspec", "language_info"):
+        if key in old.metadata:
+            nb.metadata[key] = old.metadata[key]
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("which", nargs="*", help="notebook number prefixes to build")
     ap.add_argument("--no-exec", action="store_true")
+    ap.add_argument("--text-only", action="store_true",
+                    help="refresh the markdown cells and keep the outputs of the "
+                         "executed notebook on disk; refuses if a code cell changed")
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
 
@@ -80,6 +118,16 @@ def main():
     for src in sources:
         nb = build(src)
         dest = OUT / (src.stem + ".ipynb")
+
+        if args.text_only:
+            problem = keep_outputs(nb, dest)
+            if problem:
+                failures.append((src.stem, problem + "; re-execute instead"))
+                print(f"{src.stem}: {problem}")
+                continue
+            nbformat.write(nb, dest)
+            print(f"  refreshed the text of {dest.relative_to(ROOT)}, outputs kept")
+            continue
 
         if not args.no_exec:
             from nbclient import NotebookClient
