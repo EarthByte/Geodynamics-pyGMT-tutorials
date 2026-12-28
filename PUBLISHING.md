@@ -161,7 +161,7 @@ under your own namespace first as a test:
 * in `.binder/Dockerfile`, change the `FROM` line to match
 * in `Dockerfile`, update the `org.opencontainers.image.source` label
 
-That proves the whole pipeline, and you can move it to the org later — accepting
+That proves the whole workflow, and you can move it to the org later — accepting
 that the moved package will need its repo link set explicitly.
 
 ## Step 6 — Test on Nectar — **needs your access**

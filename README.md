@@ -264,7 +264,7 @@ two kinds of content in a teaching notebook are licensed separately:
 ## Acknowledgements
 
 The numerical ladder in Part 1 follows the structure of
-[GeoModBox.jl](https://github.com/LukasFuchs/GeoModBox.jl) (Lukas Fuchs, Goethe
+[GeoModBox.jl](https://github.com/GeoSci-FFM/GeoModBox.jl) (Lukas Fuchs, Goethe
 Universität Frankfurt, MIT), reimplemented in Python. Part 2 wraps the demo
 notebooks of [G-ADOPT](https://github.com/g-adopt/g-adopt) (ANU / ARDC / AuScope,
 MIT). Benchmark values are from Blankenbach et al. (1989). Colour maps are Fabio
