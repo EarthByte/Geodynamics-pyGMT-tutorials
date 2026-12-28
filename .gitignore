@@ -19,6 +19,9 @@ external/
 *.log
 rift_long*
 product_rift*
+# ...except the record of the run that tools/LONG-RUN.md analyses, which is kept
+!tools/long-run/*
+tools/long-run/*.npz
 
 # private working notes: kept locally, never published
 CLAUDE.md
