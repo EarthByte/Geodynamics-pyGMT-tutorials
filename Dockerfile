@@ -23,9 +23,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && ln -sf "$lib" "$(dirname "$lib")/libgmt.so" \
  && test -e "$(dirname "$lib")/libgmt.so"
 
-RUN pip install --no-cache-dir \
+# Every pip line below installs against image-constraints.txt, which fixes the
+# version of each package these layers add. G-ADOPT is the reason it cannot be
+# left to pip: each G-ADOPT release needs the Firedrake release of the same
+# number, the FROM line above fixes Firedrake, and an unpinned `pip install
+# gadopt` therefore breaks the build the day G-ADOPT's next release appears.
+# The file stays in the image as the record of what it was built from.
+COPY image-constraints.txt /opt/image-constraints.txt
+
+# jupyterhub is NOT optional for a BinderHub image: it provides the
+# `jupyterhub-singleuser` executable that the hub exec's to start the server.
+# Without it the image builds, pushes and runs perfectly by hand, and then
+# fails on Binder with
+#   exec: "jupyterhub-singleuser": executable file not found in $PATH
+# which says nothing about the actual omission.
+RUN pip install --no-cache-dir -c /opt/image-constraints.txt \
         gadopt pygmt xarray netCDF4 imageio imageio-ffmpeg \
-        jupyterlab notebook nbgitpuller
+        jupyterhub jupyterlab notebook nbgitpuller
 
 # pyGPlates, for T15. The wheel links against libGL even though nothing here
 # draws anything, so libgl1 is not optional -- without it the import fails with
@@ -33,7 +47,8 @@ RUN pip install --no-cache-dir \
 # manylinux x86_64 and aarch64, which is what keeps this image multi-arch.
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 \
  && rm -rf /var/lib/apt/lists/* \
- && pip install --no-cache-dir pygplates plate-model-manager
+ && pip install --no-cache-dir -c /opt/image-constraints.txt \
+        pygplates plate-model-manager
 
 # The Muller et al. (2022) 1 Ga reconstruction, baked in at build time so the
 # notebooks need no network. About 57 MB against a 7.5 GB image, and the
@@ -52,7 +67,8 @@ ARG NB_UID=1000
 # Ubuntu 24.04 base images already ship a UID-1000 'ubuntu' user; remove it first.
 RUN if id -u ${NB_UID} >/dev/null 2>&1; then userdel -r "$(id -un ${NB_UID})" || true; fi \
  && useradd -m -s /bin/bash -u ${NB_UID} ${NB_USER}
-ENV HOME=/home/${NB_USER} \
+ENV NB_USER=${NB_USER} \
+    HOME=/home/${NB_USER} \
     PYGMT_USE_EXTERNAL_DISPLAY=false
 WORKDIR ${HOME}
 USER ${NB_USER}

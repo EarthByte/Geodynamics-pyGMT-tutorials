@@ -213,6 +213,19 @@ The image is built on `firedrakeproject/firedrake-vanilla-default`, which is
 Ubuntu 24.04 — whose apt GMT is 6.5.0, exactly pyGMT's minimum. That means
 Firedrake, G-ADOPT and pyGMT coexist in one image with **no conda at all**.
 
+Every Python package the image adds to that base is pinned in
+`image-constraints.txt`, so a build made today holds the same versions the
+notebooks were run against. G-ADOPT is the pin that matters most: each G-ADOPT
+release needs the Firedrake release of the same number, and the base image
+fixes Firedrake.
+
+`tools/image-checks/check_image.sh <image>` checks an image, built locally or
+pulled: the whole stack imports in one interpreter, the image is fit to start
+on a BinderHub, it carries no stray CA certificates, and its packages are the
+pinned ones. Followed by JupyterHub versions (`check_image.sh <image> 6.3.0
+5.6.0`), it also starts the image's notebook server behind a real Hub of each
+version, logs in through it and runs a cell.
+
 ### Publishing the image
 
 Don't push an image built on a laptop. Tag a release and let CI do it:

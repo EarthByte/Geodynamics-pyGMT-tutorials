@@ -3,12 +3,14 @@
 # never triggers an image rebuild. (Pattern borrowed from
 # underworldcode/uw3-binder-launcher.)
 #
-# BUMP THIS WITH EVERY IMAGE RELEASE. It was left at 0.1.0 through the whole of
-# 0.1.1, which means Binder kept building from the image that lacked
-# `jupyterhub-singleuser` -- the very thing 0.1.1 was released to fix. The
-# published image being correct is not enough if this line still points at the
-# broken one, and that is almost certainly why the Nectar retest never worked.
-FROM ghcr.io/earthbyte/geodyn-pygmt:0.1.2
+# BUMP THIS WITH EVERY IMAGE RELEASE, together with every other place that names
+# the tag. Publishing a corrected image changes nothing on Binder while this
+# line still points at the previous one. tests/test_image.py fails when the
+# places disagree.
+FROM ghcr.io/earthbyte/geodyn-pygmt:0.1.3
 
+# NB_USER and HOME are exported by the image (the ENV instruction in the main
+# Dockerfile). They have to be: an empty ${NB_USER} here would mean `USER` with
+# no argument, which is root, and a BinderHub does not run images as root.
 USER ${NB_USER}
 WORKDIR ${HOME}
