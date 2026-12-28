@@ -177,8 +177,13 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
           free_surface=False, cluster_x=0.0, cluster_y=0.0,
           fs_bug="none", thermal=False, crust_km=40.0, t_base=1613.0,
           seed_mode="centre", seed_amp=1.0, dt_max=2e-3,
-          mode="extension"):
-    """Assemble mesh, fields, rheology and solvers. Returns a dict of handles."""
+          mode="extension", heat_flow=None):
+    """Assemble mesh, fields, rheology and solvers. Returns a dict of handles.
+
+    The geotherm is set by ``t_base`` unless ``heat_flow`` (W/m2 at the
+    surface) is given, in which case that is used and the basal temperature
+    follows from it.
+    """
     mesh = RectangleMesh(nx, ny, aspect, 1.0, quadrilateral=True)
 
     # MESH GRADING, in place of adaptive refinement.
@@ -262,7 +267,8 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     # temperature drift from 1060 to 1940 C across a sweep, which is not a
     # geotherm experiment.
     column = LI.scaled_column(crust_km)
-    heat_flow = LI.heat_flow_for_base_temperature(t_base, column)
+    if heat_flow is None:
+        heat_flow = LI.heat_flow_for_base_temperature(t_base, column)
     y_uc = 1.0 - (crust_km / 2.0) * 1e3 / H
     y_lc = 1.0 - crust_km * 1e3 / H
 
@@ -482,8 +488,26 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
             0, mu=viscosity, g=1.0, RaB=BUOY, delta_rho=rho - rho_ref_buoy)
 
     if free_surface:
-        # delta_rho_fs is the contrast across the surface: rock against nothing.
-        bcs[boundary.top] = {"free_surface": {"RaFS": BUOY, "delta_rho_fs": rho}}
+        # THE DENSITY THE SURFACE LOADS THE FLOW WITH.
+        #
+        # Topography of height eta presses on the model with rho_surface*g*eta,
+        # the weight of the rock above the reference level. G-ADOPT assembles
+        # that load from two pieces (`free_surface_terms` in approximations.py):
+        #
+        #     RaFS * delta_rho_fs * eta   +   RaB * delta_rho * eta
+        #
+        # The second piece is the interior buoyancy evaluated at the boundary,
+        # here (rho - rho_ref). So `delta_rho_fs` has to be the REFERENCE
+        # density against the exterior -- G-ADOPT's docstring says exactly that
+        # -- and the two then sum to the density of whatever rock is at the
+        # surface:  rho_ref + (rho - rho_ref) = rho.
+        #
+        # Checked against the analytic relaxation of a cosine load (Kramer et
+        # al. 2012): the measured decay time gives a load density of 2700.7
+        # kg/m3 for a 2700 kg/m3 surface with rho_ref = 3300. T17 runs that
+        # test.
+        bcs[boundary.top] = {"free_surface": {"RaFS": BUOY,
+                                              "delta_rho_fs": rho_ref_buoy}}
 
     kw = dict(bcs=bcs)
     if free_surface:
@@ -960,6 +984,11 @@ if __name__ == "__main__":
     ap.add_argument("--t-base", type=float, default=1613.0,
                     help="temperature at the base of the column, K (the mantle "
                          "adiabat). Held fixed across a sweep")
+    ap.add_argument("--heatflow", type=float, default=None,
+                    help="surface heat flow, W/m2. If given it sets the "
+                         "geotherm and --t-base is ignored; 0.055 with the "
+                         "default 40 km crust is the same column as the default "
+                         "--t-base")
     ap.add_argument("--seed-km", type=float, default=25.0,
                     help="seed half-width in km")
     ap.add_argument("--damper", type=float, default=1e21,
@@ -1005,6 +1034,7 @@ if __name__ == "__main__":
     m = build(args.nx, args.ny, damper=args.damper,
               seed_halfwidth_km=args.seed_km,
               crust_km=args.crust_km, t_base=args.t_base,
+              heat_flow=args.heatflow,
               seed_mode=args.seed_mode, seed_amp=args.seed_amp,
               dt_max=args.dt_max, mode=args.mode,
               reini_steps=args.reini_steps,
