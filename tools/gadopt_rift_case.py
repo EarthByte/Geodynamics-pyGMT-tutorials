@@ -1115,6 +1115,9 @@ if __name__ == "__main__":
     m["strain_initial_grid"] = np.asarray(
         ev.evaluate(Function(P1).interpolate(m["strain_initial"]))
     ).reshape(nys, nxs)[::-1]
+    # Saved as well, so that whatever reads the file can tell the strain a run
+    # added from the strain it was seeded with.
+    out["strain_initial"] = m["strain_initial_grid"]
 
     uu = np.asarray(ev.evaluate(m["u"])).reshape(nys, nxs, 2)[::-1]
     out["vx"], out["vz"] = uu[..., 0], -uu[..., 1]

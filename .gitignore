@@ -23,3 +23,6 @@ product_rift*
 # private working notes: kept locally, never published
 CLAUDE.md
 CHANGELOG.md
+
+# per-step histories the notebooks write next to themselves
+Notebooks/*.json
