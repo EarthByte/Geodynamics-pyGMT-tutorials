@@ -20,6 +20,8 @@ __all__ = [
     "quiver",
     "streamlines",
     "set_headless",
+    "check_text",
+    "FigureTextError",
     "SCM",
 ]
 
@@ -48,6 +50,104 @@ def set_headless():
     import pygmt
 
     pygmt.set_display(method="none")
+
+
+# --------------------------------------------------------------------------
+# Line plots: a check that the lettering is legible
+# --------------------------------------------------------------------------
+class FigureTextError(ValueError):
+    """Raised by :func:`check_text` for colliding or unreadably small lettering."""
+
+
+def _lettering(fig):
+    """Every piece of text matplotlib will actually draw in ``fig``."""
+    found = []
+
+    def add(text, what):
+        if text is not None and text.get_visible() and text.get_text().strip():
+            found.append((what, text))
+
+    def add_legend(legend):
+        if legend is not None and legend.get_visible():
+            add(legend.get_title(), "legend title")
+            for entry in legend.get_texts():
+                add(entry, "legend entry")
+
+    for text in fig.texts:
+        add(text, "figure text")
+    for legend in fig.legends:
+        add_legend(legend)
+    for ax in fig.axes:
+        if not ax.get_visible():
+            continue
+        add(ax.title, "title")
+        add(getattr(ax, "_left_title", None), "title")
+        add(getattr(ax, "_right_title", None), "title")
+        for axis, name in ((ax.xaxis, "x"), (ax.yaxis, "y")):
+            add(axis.label, f"{name}-axis label")
+            add(axis.get_offset_text(), f"{name}-axis offset")
+            lo, hi = sorted(axis.get_view_interval())
+            slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+            for tick in list(axis.get_major_ticks()) + list(axis.get_minor_ticks()):
+                # A tick outside the view keeps its label object but is not drawn.
+                if lo - slack <= tick.get_loc() <= hi + slack:
+                    add(tick.label1, f"{name} tick label")
+                    add(tick.label2, f"{name} tick label")
+        for text in ax.texts:
+            add(text, "annotation")
+        add_legend(ax.get_legend())
+    return found
+
+
+def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0):
+    """Check the lettering of a matplotlib figure, and raise if it is not legible.
+
+    Two things make a figure unreadable however good the data are: text set on
+    top of other text, and text too small to read at the size it is printed.
+    Both are easy to produce and easy to miss by eye, so this looks for them
+    after the figure is laid out. It walks every piece of text matplotlib will
+    draw — tick labels, axis labels, legend entries, annotations, panel letters —
+    and raises :class:`FigureTextError` naming the offenders if
+
+    * the bounding boxes of any two overlap, or
+    * any is smaller than ``min_points``.
+
+    ``print_width_cm`` is the width the figure will be reproduced at. A figure
+    drawn 28 cm wide and printed in an 18 cm column shrinks its lettering by the
+    same ratio, and it is the printed size that has to clear ``min_points``.
+    Leave it as ``None`` to judge the figure at the size it was drawn.
+
+    Returns the number of text items checked, so a caller can confirm the check
+    looked at something.
+    """
+    fig.canvas.draw()                      # lay everything out first
+    renderer = fig.canvas.get_renderer()
+    scale = 1.0
+    if print_width_cm is not None:
+        scale = print_width_cm / (fig.get_figwidth() * 2.54)
+
+    boxes, problems = [], []
+    for what, text in _lettering(fig):
+        box = text.get_window_extent(renderer)
+        if box.width <= 0 or box.height <= 0:
+            continue
+        label = " ".join(text.get_text().split())[:40]
+        size = text.get_fontsize() * scale
+        if size < min_points - 1e-9:
+            problems.append(f"{what} '{label}' is {size:.1f} pt, below {min_points:g} pt")
+        boxes.append((what, label, box))
+
+    t = tolerance_px
+    for i, (what_a, label_a, a) in enumerate(boxes):
+        for what_b, label_b, b in boxes[i + 1:]:
+            if (a.x0 + t < b.x1 and b.x0 + t < a.x1
+                    and a.y0 + t < b.y1 and b.y0 + t < a.y1):
+                problems.append(f"{what_a} '{label_a}' overlaps {what_b} '{label_b}'")
+
+    if problems:
+        raise FigureTextError("figure lettering is not legible:\n  "
+                              + "\n  ".join(problems))
+    return len(boxes)
 
 
 # --------------------------------------------------------------------------
@@ -93,14 +193,19 @@ def to_grid(field, x, z, name="field"):
 # --------------------------------------------------------------------------
 # Cartesian box geometry
 # --------------------------------------------------------------------------
-def box_projection(box_x, box_z, width_cm=15.0, depth_down=True):
+def box_projection(box_x, box_z, width_cm=15.0, depth_down=True,
+                   height_cm=None):
     """Return ``(region, projection)`` for a true-aspect box section.
 
     A **negative height reverses the y-axis**, which is how you get depth
     increasing downwards. This is the key non-obvious idiom for geodynamic
     sections and is not called out in the pyGMT docs.
+
+    Give ``height_cm`` when the two axes are not both distances — a depth-time
+    section, say — and a true aspect ratio would mean nothing.
     """
-    height_cm = width_cm * float(box_z) / float(box_x)
+    if height_cm is None:
+        height_cm = width_cm * float(box_z) / float(box_x)
     region = [0.0, float(box_x), 0.0, float(box_z)]
     sign = "-" if depth_down else ""
     return region, f"X{width_cm}c/{sign}{height_cm}c"
@@ -115,7 +220,8 @@ def box_frame(title="", xlabel="distance (km)", ylabel="depth (km)",
     """
     xspec = f"xa{xa}f{xf}" if xa is not None else "xaf"
     yspec = f"ya{ya}f{yf}" if ya is not None else "yaf"
-    return [f"WSne+t{title}", f"{xspec}+l{xlabel}", f"{yspec}+l{ylabel}"]
+    sides = f"WSne+t{title}" if title else "WSne"
+    return [sides, f"{xspec}+l{xlabel}", f"{yspec}+l{ylabel}"]
 
 
 # --------------------------------------------------------------------------
@@ -197,11 +303,14 @@ def field_panel(field, x, z, kind="temperature", title="", label=None,
                 unit="", series=None, contours=None, highlight=None,
                 vx=None, vz=None, every=10, stamp=None, width_cm=15.0,
                 xlabel="distance (km)", ylabel="depth (km)",
-                depth_down=True, interpolation="n", cmap=None, reverse=None):
+                depth_down=True, interpolation="n", cmap=None, reverse=None,
+                height_cm=None):
     """Build one publication-grade panel: raster + contours + arrows + colourbar.
 
     ``kind`` picks a sensible Crameri colour map from :data:`SCM`; override
     with ``cmap``/``reverse`` if you want something else.
+
+    The panel is drawn at true aspect ratio unless ``height_cm`` is given.
 
     Returns the ``pygmt.Figure`` so the caller can add layers or save it.
     """
@@ -217,7 +326,8 @@ def field_panel(field, x, z, kind="temperature", title="", label=None,
     label = label if label is not None else kind.replace("_", " ")
 
     grid = to_grid(field, x, z, name=label)
-    region, projection = box_projection(x.max(), z.max(), width_cm, depth_down)
+    region, projection = box_projection(x.max(), z.max(), width_cm, depth_down,
+                                        height_cm)
 
     if series is None:
         lo, hi = float(np.nanmin(field)), float(np.nanmax(field))

@@ -106,8 +106,8 @@ def steady_geotherm(z, column, T_top=273.0, T_bottom=1613.0):
 
 def evolve_column(T0, z, dt, nsteps, *, conductivity, heat_production,
                   density=2800.0, cp=1000.0, T_top=273.0, T_bottom=None,
-                  q_bottom=None, melt=None, pressure=None, scheme="secant",
-                  passes=4, save_every=1):
+                  q_bottom=None, melt=None, pressure=None, melt_mask=None,
+                  scheme="secant", passes=4, save_every=1):
     """March a thermal column forward in time.
 
     Parameters
@@ -123,6 +123,9 @@ def evolve_column(T0, z, dt, nsteps, *, conductivity, heat_production,
         through it.
     melt : a ``geodynkit.melting.MeltModel``, or ``None`` for no melting. Needs
         ``pressure`` (Pa at each cell).
+    melt_mask : per-cell booleans, ``True`` where the melting model applies.
+        The default is everywhere. A crustal solidus says nothing about the
+        mantle beneath, so a lithospheric column passes the crustal cells here.
     scheme : how the latent heat is integrated.
 
         ``"lagged"`` evaluates the effective heat capacity ``cp + L dM/dT`` at
@@ -168,15 +171,22 @@ def evolve_column(T0, z, dt, nsteps, *, conductivity, heat_production,
     g_top = 2.0 * k[0] / dz
     g_bot = 2.0 * k[-1] / dz if T_bottom is not None else 0.0
 
+    melts_here = (np.ones(n, dtype=bool) if melt_mask is None
+                  else np.broadcast_to(np.asarray(melt_mask, dtype=bool), (n,)))
+
     def fraction(temp):
-        return np.zeros(n) if melt is None else melt.fraction(temp, pressure)
+        if melt is None:
+            return np.zeros(n)
+        return np.where(melts_here, melt.fraction(temp, pressure), 0.0)
 
     def capacity(T_old, T_new):
         if melt is None:
             return np.full(n, cp)
         if scheme == "lagged":
-            return melt.effective_heat_capacity(T_old, pressure, cp)
-        return melt.secant_heat_capacity(T_old, T_new, pressure, cp)
+            c = melt.effective_heat_capacity(T_old, pressure, cp)
+        else:
+            c = melt.secant_heat_capacity(T_old, T_new, pressure, cp)
+        return np.where(melts_here, c, cp)
 
     def solve(T_old, c):
         """One backward-Euler step with heat capacity ``c``."""
@@ -221,7 +231,8 @@ def evolve_column(T0, z, dt, nsteps, *, conductivity, heat_production,
 
     Ts = np.array(saved_T)
     melts = (np.zeros_like(Ts) if melt is None
-             else melt.fraction(Ts, np.asarray(pressure)[None, :]))
+             else np.where(melts_here[None, :],
+                           melt.fraction(Ts, np.asarray(pressure)[None, :]), 0.0))
     return ColumnHistory(z=z, time=np.array(saved_t), T=Ts, melt=melts,
                          budget_error=np.array(saved_err),
                          heat_exchanged=np.array(saved_q))

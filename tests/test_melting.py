@@ -135,6 +135,22 @@ def test_melting_front_matches_similarity_solution(scheme, front_tol, budget_tol
     assert abs(h.budget_error[-1]) < budget_tol
 
 
+def test_melt_mask_confines_melting_to_the_crust():
+    """A crustal solidus must not melt the mantle, however hot the mantle is."""
+    n = 40
+    z = CO.cell_centres(40.0, n)
+    crust = z < 20e3
+    P = 2800.0 * 9.81 * z
+    h = CO.evolve_column(np.full(n, 1100.0), z, 0.05 * MYR, 40, conductivity=2.5,
+                         heat_production=2e-6, density=2800.0, T_top=1100.0,
+                         T_bottom=1300.0, melt=ME.CRUST, pressure=P,
+                         melt_mask=crust)
+    assert h.melt[-1][crust].max() > 0.1          # the crust does melt
+    assert np.all(h.melt[:, ~crust] == 0.0)       # the mantle never does
+    assert h.T[-1][~crust].min() > ME.CRUST.T_solidus(P[~crust]).max()
+    assert abs(h.budget_error[-1]) < 1e-4         # and the books still balance
+
+
 # ------------------------------------------------------------------- the column
 def test_column_relaxes_to_the_analytic_layered_geotherm():
     """Steady state must be ``lithosphere.geotherm`` — an independent solution."""
