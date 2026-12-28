@@ -67,7 +67,7 @@ localisation, a free surface, and large finite strain.
 | 09 | Visco-plasticity and shear bands: what localises, and what only looks like it | **about 3 min (measured)** |
 | 10 | A rift, and the point at which it stops being one | **13 min (measured)** |
 | 11 | A free surface: letting the rift subside, and two traps on the way | **18 min (measured)** |
-| 12 | What you seed is what you get: mode selection, and three things that do not help | **11 min (measured)** |
+| 12 | What you seed is what you get: mode selection, and three things that do not help | **14 min (measured)** |
 | 13 | The other sign: mountains, and why extension is the harder direction | **9 min (measured)** |
 
 Part 3 is complete. A lithospheric deformation model with advected layered
@@ -75,10 +75,11 @@ materials, accumulated plastic strain, strain weakening, a solved geotherm and a
 deformable surface, in **both** extension and shortening, with invariants that
 stop it when the material description stops meaning anything.
 
-The edge of the suite is the **level-set representational ceiling at
-15–25% strain on a 2 km mesh**, and it is what blocks both of Part 3's unreached
-targets — rifting modes (T12) and critical taper (T13). That is a resolution
-problem, not a physics one.
+The edge of Part 3 is the **level-set representational ceiling**. On a 4 km
+mesh the description of the layers fails at 9% extension where deformation has
+localised (T13) and a little past 20% where it has not (T12), and that is what
+blocks both of Part 3's unreached targets — rifting modes (T12) and critical
+taper (T13). It is a resolution problem, not a physics one.
 
 > **On narrow versus wide rifting.** T12 set out to reproduce Buck's (1991) mode
 > diagram and does not, which is the notebook's subject rather than a gap in it.
@@ -87,8 +88,9 @@ problem, not a physics one.
 > noise below the weakening onset of 0.5 switches the feedback loop off entirely;
 > raising the extension rate cannot buy finite strain because U₀ cancels out of
 > the non-dimensionalisation; and pushing the timestep to reach 30% stretching
-> hits the level-set representational ceiling at 15–25%. The measurements are in
-> the notebook.
+> hits the level-set representational ceiling a little past 20% in crust of
+> 35 km or more. The measurements are in the notebook, and the sweeps behind its
+> tables are rerun by `tools/t12_sweeps.py`.
 
 > **On adaptive refinement.** T11 was intended to cover mesh adaptivity as well.
 > It does not, and says so: `adapt` drives Mmg through PETSc, the Firedrake image's

@@ -55,7 +55,7 @@ One driver, `tools/gadopt_rift_case.py`, grows through these five notebooks.
 | `T09_visco_plastic_localisation` | a yield stress: Drucker–Prager plasticity, Picard then Newton | the dip of the shear band against Coulomb, Roscoe and Arthur angles | **~3 min** |
 | `T10_rifting` | time: advected layers, accumulated plastic strain, strain weakening | the invariant a conservative level set obeys, enforced at every step | **13 min** |
 | `T11_free_surface` | a deformable surface, and the buoyancy it needs | two deliberately wrong runs, each with a signature to recognise | **18 min** |
-| `T12_mode_selection` | an evolving geotherm; narrow against wide rifting | a width metric tested on synthetic fields before it is trusted | **11 min** |
+| `T12_mode_selection` | an evolving geotherm; narrow against wide rifting | a width metric tested on synthetic fields before it is trusted | **14 min** |
 | `T13_shortening` | the other sign: the same model driven together | the direction the surface moves, predicted from mass conservation | **9 min** |
 
 ## Cluster E — Mantle scale

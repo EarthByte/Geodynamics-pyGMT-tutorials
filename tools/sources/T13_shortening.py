@@ -269,8 +269,10 @@ for m, r in res.items():
 # What it does not do is reach the large finite strains at which the interesting
 # classification problems live — rifting modes (T12), critical taper (this
 # notebook). Both are blocked by the same thing: the level-set representational
-# ceiling at 15–25% strain on a 2 km mesh. That is the honest edge of this suite,
-# and it is a resolution problem rather than a physics one.
+# ceiling, reached at 9% extension here, where the deformation is localised, and
+# a little past 20% in T12, where it is not, on the same 4 km mesh. That is the
+# honest edge of Part 3, and it is a resolution problem rather than a physics
+# one.
 
 # %% [markdown]
 # ## Extend this
