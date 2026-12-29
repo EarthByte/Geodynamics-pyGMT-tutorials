@@ -43,9 +43,10 @@ import time
 
 import numpy as np
 
-# PETSc reads the command line when Firedrake is imported; hide ours meanwhile.
+# As in the rift driver: hide our flags from PETSc, and keep G-ADOPT quiet.
 _ARGV = sys.argv[:]
 sys.argv = sys.argv[:1]
+os.environ.setdefault("GADOPT_LOGLEVEL", "WARNING")
 from gadopt import *  # noqa: E402,F401,F403
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -124,8 +125,9 @@ def relaxation(nx=64, ny=32, steps=40, rho=2700.0, rho_ref=3300.0, theta=0.5):
 def surface_nodes(m):
     """Indices of the free-surface unknowns that lie on the top boundary."""
     if "_top_nodes" not in m:
-        Z = m["z"].function_space()
-        m["_top_nodes"] = DirichletBC(Z.sub(2), 0.0, m["boundary"].top).nodes
+        height = m["z"].function_space().sub(2)
+        nodes = DirichletBC(height, 0.0, m["boundary"].top).nodes
+        m["_top_nodes"] = nodes[nodes < height.node_set.size]    # those we own
     return m["_top_nodes"]
 
 
@@ -135,35 +137,46 @@ def topography_km(m):
     return eta * R.H / 1e3
 
 
-def record_topography(n, m, rec):
-    topo = topography_km(m)
-    top = m["boundary"].top
-    mean = assemble(m["z"].subfunctions[2] * ds(top)) / m["aspect"]
-    u = m["u"].dat.data_ro
-    fastest = int(np.argmax(np.hypot(u[:, 0], u[:, 1])))
+def fastest_flow(m):
+    """The largest velocity in the box: ``(speed, x, y, ux, uy)``, model units."""
     if "_u_xy" not in m:
         V = m["u"].function_space()
         m["_u_xy"] = Function(V).interpolate(m["X"]).dat.data_ro.copy()
-    rec.update(topo_min_km=round(float(topo.min()), 4),
-               topo_max_km=round(float(topo.max()), 4),
+    u, xy = m["u"].dat.data_ro, m["_u_xy"]
+    speed = np.hypot(u[:, 0], u[:, 1])
+    k = int(np.argmax(speed)) if speed.size else None
+    here = (-1.0,) * 5 if k is None else (
+        float(speed[k]), float(xy[k, 0]), float(xy[k, 1]),
+        float(u[k, 0]), float(u[k, 1]))
+    return max(m["mesh"].comm.allgather(here))
+
+
+def record_topography(n, m, rec):
+    comm, top = m["mesh"].comm, m["boundary"].top
+    topo = topography_km(m)
+    mean = assemble(m["z"].subfunctions[2] * ds(top)) / m["aspect"]
+    speed, x, y, ux, uy = fastest_flow(m)
+    rec.update(topo_min_km=round(R.smallest(topo, comm), 4),
+               topo_max_km=round(R.largest(topo, comm), 4),
                topo_mean_km=round(float(mean) * R.H / 1e3, 5),
                time_myr=round(model_time_myr(m), 6),
-               u_max_cm_yr=round(float(np.hypot(*u[fastest])) * R.RATE_CM_YR, 4),
-               u_max_at_km=[round(float(m["_u_xy"][fastest, 0]) * R.H / 1e3, 1),
-                            round(float(1.0 - m["_u_xy"][fastest, 1]) * R.H / 1e3, 1)],
-               u_max_direction=[round(float(u[fastest, 0]), 3),
-                                round(float(u[fastest, 1]), 3)])
+               u_max_cm_yr=round(speed * R.RATE_CM_YR, 4),
+               u_max_at_km=[round(x * R.H / 1e3, 1),
+                            round((1.0 - y) * R.H / 1e3, 1)],
+               u_max_direction=[round(ux, 3), round(uy, 3)])
     if n == 0 and m.get("_first_out"):
         path, nx, ny = m["_first_out"]
-        np.savez(path, time_myr=rec["time_myr"],
-                 **R.sample(m, nx, ny, extra={"pressure": m["p"] * R.STRESS}))
+        fields = R.sample(m, nx, ny, extra={"pressure": m["p"] * R.STRESS})
+        if comm.rank == 0:
+            np.savez(path, time_myr=rec["time_myr"], **fields)
     every = m.get("_snapshot_every")
     if every and (n + 1) % every == 0:
-        x = m["_top_x_km"]
-        order = np.argsort(x)
+        x_km = np.concatenate(comm.allgather(m["_top_x_km"]))
+        profile = np.concatenate(comm.allgather(topo))
+        order = np.argsort(x_km)
         m.setdefault("_snapshots", []).append(dict(
-            time_myr=rec["time_myr"], x_km=np.round(x[order], 3).tolist(),
-            topography_km=np.round(topo[order], 4).tolist()))
+            time_myr=rec["time_myr"], x_km=np.round(x_km[order], 3).tolist(),
+            topography_km=np.round(profile[order], 4).tolist()))
 
 
 def model_time_myr(m):
@@ -263,7 +276,7 @@ def plateau(m, nx, ny, width_km, ramp_km, factor, geotherm):
         # has not been one. Solve once at rest, take its pressure, undo the
         # surface's first move, and settle again with the melt that pressure
         # gives. One pass is enough: the second changes the load by metres.
-        R.solve_stokes(m, picard_iters=4 * m["picard_cap"], cold=True)
+        R.solve_stokes(m, max_iters=4 * m["max_iters"], cold=True)
         for copy, field in m["lagged_stokes"]:
             copy.assign(field)
         floating = settle()
@@ -293,7 +306,6 @@ def slab_drop(nx=32, ny=16, steps=12, eta0_km=2.0, theta=1.0, crust_km=35.0):
     m = R.build(nx, ny, free_surface=True, thermal=False, crust_km=crust_km,
                 mode="static", base="open", fs_theta=theta,
                 seed_mode="random", seed_amp=0.0)
-    m["picard_cap"] = 10
     set_topography(m, eta0_km)
     hist, secs = R.run(m, steps, each_step=record_topography)
     rho_c = m["layers"][2].density
@@ -333,7 +345,6 @@ def still_column(geotherm, crust_km=70.0, heat_production=None, time_myr=10.0,
                 seed_mode="random", seed_amp=0.0, geotherm=geotherm,
                 heat_production=heat_production, melt="ramp",
                 melt_feedbacks=("latent",) if latent else (), dt_max=dt_max)
-    m["picard_cap"] = 10
     x_km, depth_km, grid, _ = R.sampler(m, nx, ny)
     mid = x_km.size // 2
     start_T = grid(m["Tfield"])[:, mid]
@@ -346,7 +357,7 @@ def still_column(geotherm, crust_km=70.0, heat_production=None, time_myr=10.0,
         start_temperature=start_T, start_melt=start_M,
         steps=len(hist), seconds=round(secs, 1),
         time_myr=round(model_time_myr(m), 6),
-        u_max=float(np.abs(m["u"].dat.data_ro).max()),
+        u_max=R.largest(np.abs(m["u"].dat.data_ro), m["mesh"].comm),
         thermal=dict(conductivity=2.5, density=float(LI_MANTLE_DENSITY),
                      heat_capacity=1000.0,
                      heat_production=[l.heat_production for l in m["column"]],
@@ -416,7 +427,12 @@ def main():
     ap.add_argument("--seed-amp", type=float, default=1.0)
     ap.add_argument("--no-thermal", action="store_true",
                     help="hold the geotherm fixed instead of solving for it")
-    ap.add_argument("--picard-iters", type=int, default=40)
+    ap.add_argument("--max-iters", type=int, default=40,
+                    help="most iterations for the flow in one step; the first "
+                         "step gets four times as many")
+    ap.add_argument("--tol", type=float, default=1e-4,
+                    help="relative change in velocity at which the iteration for "
+                         "the flow stops")
     ap.add_argument("--ls-tol", type=float, default=0.05)
     ap.add_argument("--no-strict", action="store_true")
     ap.add_argument("--eta0-km", type=float, default=2.0,
@@ -471,10 +487,10 @@ def main():
     R.set_rate(args.rate_cm_yr)               # before anything reads the scales
 
     if args.benchmark == "relaxation":
-        print("RESULT " + json.dumps(relaxation(theta=args.fs_theta)))
+        R.say("RESULT " + json.dumps(relaxation(theta=args.fs_theta)))
         return
     if args.benchmark == "slab-drop":
-        print("RESULT " + json.dumps(slab_drop(
+        R.say("RESULT " + json.dumps(slab_drop(
             eta0_km=args.eta0_km, theta=args.fs_theta, crust_km=args.crust_km)))
         return
     if args.benchmark == "still-column":
@@ -484,11 +500,11 @@ def main():
                          time_myr=args.time_myr, ny=args.ny,
                          latent="latent" in args.melt_feedbacks,
                          dt_max=args.dt_max)
-        np.savez(args.out, **{k: v for k, v in r.items()
-                              if isinstance(v, np.ndarray)})
-        print("RESULT " + json.dumps({k: v for k, v in r.items()
-                                      if not isinstance(v, np.ndarray)}
-                                     | dict(output=args.out)))
+        arrays = {k: v for k, v in r.items() if isinstance(v, np.ndarray)}
+        if COMM_WORLD.rank == 0:
+            np.savez(args.out, **arrays)
+        R.say("RESULT " + json.dumps({k: v for k, v in r.items()
+                                      if k not in arrays} | dict(output=args.out)))
         return
 
     m = R.build(args.nx, args.ny, aspect=args.width_km * 1e3 / R.H,
@@ -501,7 +517,7 @@ def main():
                 heat_production=args.heat_production,
                 melt=args.melt, melt_feedbacks=tuple(args.melt_feedbacks),
                 mu_window=(args.mu_min, args.mu_max))
-    m["picard_cap"] = args.picard_iters
+    m.update(max_iters=args.max_iters, tol=args.tol)
     layering = R.check_layering(m)
     if not all(v["ok"] for v in layering.values()):
         raise SystemExit(f"layer ordering wrong: {layering}")
@@ -541,11 +557,10 @@ def main():
                            strict=not args.no_strict,
                            each_step=record_topography, until=until,
                            growth=args.dt_growth)
-    except (R.AdvectionBroke, R.MaterialNotConserved, R.PicardDiverged) as exc:
+    except (R.AdvectionBroke, R.MaterialNotConserved, R.FlowDiverged) as exc:
         failure = f"{type(exc).__name__}: {exc}"
         hist, secs = m.setdefault("_hist", []), time.perf_counter() - t0
-        print(f"\nRUN ABANDONED -- {failure}\nSaving the state at failure.",
-              flush=True)
+        R.say(f"\nRUN STOPPED: {failure}\nSaving the state it stopped in.")
 
     rho_ref = m["rho_ref"]
     if isinstance(rho_ref, float):            # rigid base: a single number
@@ -557,23 +572,20 @@ def main():
     moho, upper, isostatic = columns(m, out)
     out["moho_km"], out["upper_km"], out["isostatic_km"] = moho, upper, isostatic
     out.update(start)
-    np.savez(args.out, **out)
-    if args.history:
+    first = m["mesh"].comm.rank == 0             # one process does the writing
+    if first:
+        np.savez(args.out, **out)
+    if args.history and first:
         with open(args.history, "w") as fh:
             json.dump(dict(steps=hist, snapshots=m.get("_snapshots", [])),
                       fh, indent=1)
 
     topo = out["topography_km"]
-    increment = out["strain"] - m["strain_initial_grid"]
-    col = np.maximum(increment, 0.0).sum(axis=0)
-    share = np.sort(col / col.sum())[::-1] if col.sum() > 0 else None
-    w50 = (None if share is None else
-           round(float((np.searchsorted(np.cumsum(share), 0.5) + 1) / share.size), 4))
     ls_range = R.level_set_range(m)
     excursion = max(max(-lo for lo, _ in ls_range),
                     max(hi - 1.0 for _, hi in ls_range), 0.0)
     done = len(hist)
-    print("RESULT " + json.dumps(dict(
+    R.say("RESULT " + json.dumps(dict(
         failure=failure, steps_completed=done, steps_requested=args.steps,
         mode=args.mode, base=args.base, fs_theta=args.fs_theta,
         nx=args.nx, ny=args.ny, width_km=args.width_km,
@@ -596,11 +608,12 @@ def main():
                                       / np.ptp(out["x_km"])), 4),
         moho_km=[round(float(moho.min()), 2), round(float(moho.max()), 2)],
         root_km=round(float(moho.max() - args.crust_km), 2),
-        w50=w50,
+        half_width_km=hist[-1]["half_width_km"] if hist else None,
         strain_max_final=round(hist[-1]["strain_max"], 3) if hist else None,
         level_set_excursion=round(excursion, 5),
-        newton_fraction=(round(float(np.mean([h["newton"] for h in hist])), 3)
-                         if hist else None),
+        iterations_per_step=(round(float(np.mean([h["iterations"] for h in hist])), 1)
+                             if hist else None),
+        steps_not_converged=sum(not h["converged"] for h in hist),
         seconds=round(secs, 1), output=args.out,
     )))
 

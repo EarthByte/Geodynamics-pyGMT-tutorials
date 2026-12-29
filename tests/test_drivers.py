@@ -116,6 +116,123 @@ def test_slab_on_an_open_base_settles_to_the_airy_fraction():
 
 
 # ---------------------------------------------------------------------------
+# Rheology and the solution for the flow
+# ---------------------------------------------------------------------------
+def test_creep_in_the_driver_is_the_lithosphere_module():
+    """The creep viscosity of the driver, cell by cell, against NumPy.
+
+    Same laws, same temperature, same weight of rock, and the strain rate of
+    the model itself. Across an interface the driver takes the geometric mean of
+    the two layers with the level set as the weight, and the test does too, so
+    the two have to agree to rounding everywhere.
+    """
+    import numpy as np
+    import gadopt_rift_case as RC
+    from geodynkit import lithosphere as LI
+
+    RC.set_rate(0.25)
+    m = RC.build(8, 20, aspect=0.4, seed_mode="random", seed_amp=0.0)
+    m["z"].subfunctions[0].interpolate(
+        fd.as_vector([m["X"][0], -m["X"][1]]))            # uniform stretching
+    W = fd.FunctionSpace(m["mesh"], "DG", 0)              # one value per cell
+    at = lambda expr: fd.Function(W).interpolate(expr).dat.data_ro.copy()
+    depth_km = (1.0 - at(m["X"][1])) * RC.H / 1e3
+    T, rate = at(m["Tfield"]), at(m["epsii"]) * RC.SR
+    P = LI.lithostatic_pressure(depth_km, m["column"])
+    upper, lower, mantle = (
+        np.log(LI.dislocation_creep_viscosity(layer, T, rate, P))
+        for layer in m["column"])
+    moho, middle = (at(psi) for psi in m["ls"])           # 1 above each interface
+    expected = np.exp(middle * upper + (1.0 - middle)
+                      * (moho * lower + (1.0 - moho) * mantle))
+    assert np.allclose(at(m["mu_creep"]) * RC.MU0, expected, rtol=1e-8)
+
+
+@pytest.mark.parametrize("free_surface", [False, True])
+def test_acceleration_changes_the_path_and_not_the_flow(free_surface):
+    """Plain and accelerated iteration must end at the same velocity field.
+
+    The tolerance limits the last change, and what is left to go is larger than
+    that by the number of iterations it would still take, so the two fields are
+    compared at a hundred times the tolerance and more.
+    """
+    import numpy as np
+    import gadopt_rift_case as RC
+
+    RC.set_rate(0.25)
+    flow, count = {}, {}
+    for memory in (0, 5):
+        m = RC.build(24, 12, seed_halfwidth_km=15.0, free_surface=free_surface)
+        m.update(memory=memory, tol=1e-7, max_iters=600)
+        n, converged, residuals = RC.solve_stokes(m, cold=True)
+        assert converged and residuals[-1] < 1e-7
+        flow[memory], count[memory] = m["u"].dat.data_ro.copy(), n
+    difference = np.linalg.norm(flow[5] - flow[0]) / np.linalg.norm(flow[0])
+    assert difference < 5e-5
+    assert count[5] < count[0]
+
+
+def test_every_mesh_starts_from_the_same_seed():
+    """The random seed has a length scale of its own and belongs to the box.
+
+    Compared at the nodes a mesh shares with one twice as fine. With a random
+    number drawn at every node instead, a finer mesh would start from another
+    model, and a resolution test would compare nothing.
+    """
+    import numpy as np
+    import gadopt_rift_case as RC
+
+    RC.set_rate(0.25)
+    seeds = {}
+    for nx in (16, 32):
+        m = RC.build(nx, nx // 2, crust_km=40.0, seed_mode="random")
+        xy = fd.Function(fd.VectorFunctionSpace(m["mesh"], "CG", 2)).interpolate(
+            m["X"]).dat.data_ro.round(6)
+        seeds[nx] = {tuple(p): s for p, s in zip(xy, m["strain"].dat.data_ro)}
+    shared = seeds[16].keys() & seeds[32].keys()
+    assert len(shared) == len(seeds[16])
+    coarse, fine = (np.array([seeds[n][p] for p in sorted(shared)]) for n in (16, 32))
+    assert np.allclose(coarse, fine, atol=1e-12)
+    assert coarse.max() > 0.9 and np.unique(coarse).size > 100
+
+
+def test_a_flow_that_has_not_converged_says_so():
+    import gadopt_rift_case as RC
+
+    RC.set_rate(0.25)
+    m = RC.build(16, 8, seed_halfwidth_km=15.0)
+    m["tol"] = 1e-9
+    n, converged, residuals = RC.solve_stokes(m, max_iters=3, cold=True)
+    assert (n, converged, len(residuals)) == (3, False, 3)
+
+
+@pytest.mark.parametrize("base", ["rigid", "open"])
+def test_total_pressure_at_rest_is_the_weight_of_the_rock_above(base):
+    """What the yield stress is given, in a column that carries nothing else.
+
+    With the walls still and nothing out of balance the pressure can only be
+    lithostatic. The model puts it together from a reference state and what the
+    Stokes solve returns, and which reference state depends on the base, so this
+    is the check that the two belong together.
+    """
+    import numpy as np
+    import gadopt_rift_case as RC
+    from geodynkit import lithosphere as LI
+
+    RC.set_rate(0.25)
+    m = RC.build(8, 20, aspect=0.4, free_surface=True, base=base, mode="static",
+                 seed_mode="random", seed_amp=0.0)
+    m["dt"].assign(1e-6)                                  # no time to subside
+    RC.solve_stokes(m, cold=True)
+    P1 = fd.FunctionSpace(m["mesh"], "CG", 1)
+    at = lambda expr: fd.Function(P1).interpolate(expr).dat.data_ro.copy()
+    depth_km = (1.0 - at(m["X"][1])) * RC.H / 1e3
+    weight = LI.lithostatic_pressure(depth_km, m["column"])
+    deep = depth_km > 10.0
+    assert np.allclose(at(m["total_pressure"])[deep], weight[deep], rtol=0.01)
+
+
+# ---------------------------------------------------------------------------
 # Melt
 # ---------------------------------------------------------------------------
 def hot_column():
@@ -165,7 +282,6 @@ def test_run_stops_at_the_time_asked_for():
     m = RC.build(8, 8, aspect=1.0, free_surface=True, thermal=False,
                  crust_km=35.0, mode="static", base="open", seed_mode="random",
                  seed_amp=0.0, dt_max=4e-3)
-    m["picard_cap"] = 10
     hist, _ = RC.run(m, 20, until=0.01)
     assert len(hist) == 3                              # 0.004 + 0.004 + 0.002
     assert abs(m["time"] - 0.01) < 1e-12
@@ -232,7 +348,6 @@ def test_plateau_starts_afloat_and_at_rest():
                    crust_km=35.0, mode="static", base="open", seed_mode="random",
                    seed_amp=0.0, dt_max=1e-3, melt="ramp",
                    melt_feedbacks=("density",), mu_window=(1e19, 1e26))
-    m["picard_cap"] = 20
     z0 = np.linspace(0.0, 110.0, 221)
     x_km, floating = OC.plateau(m, nx, ny, 150.0, 60.0, 2.0,
                                 (z0, 273.0 + np.minimum(1340.0, 13.5 * z0)))
