@@ -32,3 +32,6 @@ Notebooks/*.json
 
 # geotherms the notebooks hand to the driver
 Notebooks/*.txt
+
+# what the notebooks run and keep beside themselves
+Notebooks/runs/

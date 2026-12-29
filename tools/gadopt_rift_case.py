@@ -1065,7 +1065,9 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True, each_step=None,
         vdrift = volume_drift(m)
 
         strain_max = largest(m["strain"].dat.data_ro, comm)
-        rec = dict(step=n, time=round(m["time"], 9), iterations=iterations,
+        rec = dict(step=n, time=round(m["time"], 9),
+                   time_myr=round(m["time"] * T_SCALE / YEAR / 1e6, 6),
+                   iterations=iterations,
                    converged=converged, residuals=[float(f"{r:.3g}") for r in res],
                    strain_max=strain_max,
                    half_width_km=round(LI.half_width(*surface_velocity(m)), 2),
@@ -1288,6 +1290,9 @@ if __name__ == "__main__":
                     help="report a level set outside its range but keep going")
     ap.add_argument("--history", default=None,
                     help="write the per-step record to this JSON file")
+    ap.add_argument("--keep", type=int, nargs="*", default=[],
+                    help="keep the fields after these steps as well; they are "
+                         "saved with the last ones, as step12_strain and so on")
     args = ap.parse_args()
 
     set_rate(args.rate_cm_yr)          # before build(): it reads the scales
@@ -1318,10 +1323,16 @@ if __name__ == "__main__":
 
     # The output is written whether or not the run gets to its end: the state in
     # which a level set left its range is the most informative one there is.
-    failure = None
+    failure, kept = None, {}
+
+    def keep(n, m, record):
+        if n + 1 in args.keep:
+            kept.update({f"step{n + 1}_{name}": field for name, field
+                         in sample(m, args.nx, args.ny).items()})
+
     t0 = time.perf_counter()
     try:
-        hist, secs = run(m, args.steps, ls_tol=args.ls_tol,
+        hist, secs = run(m, args.steps, ls_tol=args.ls_tol, each_step=keep,
                          vol_tol=args.vol_tol, strict=not args.no_strict)
     except (AdvectionBroke, MaterialNotConserved, FlowDiverged) as exc:
         failure = f"{type(exc).__name__}: {exc}"
@@ -1333,7 +1344,7 @@ if __name__ == "__main__":
     out = sample(m, args.nx, args.ny)
     first = m["mesh"].comm.rank == 0            # one process does the writing
     if first:
-        np.savez(args.out, **out)
+        np.savez(args.out, **out, **kept)
 
     excursion = max(max(-lo for lo, _ in ls_range),
                     max(hi - 1.0 for _, hi in ls_range), 0.0)

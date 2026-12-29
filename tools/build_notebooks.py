@@ -150,7 +150,9 @@ def main():
             try:
                 client.execute()
             except Exception as exc:                      # noqa: BLE001
-                failures.append((src.stem, str(exc).splitlines()[0][:160]))
+                # the end of a traceback is the part that says what went wrong
+                failures.append((src.stem, "\n    ".join(
+                    line[:200] for line in str(exc).strip().splitlines()[-14:])))
                 print(f"  FAILED after {time.time() - t0:.1f}s")
                 nbformat.write(nb, dest)
                 continue

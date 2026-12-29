@@ -31,6 +31,7 @@ from . import convection  # noqa: F401
 from . import lithosphere  # noqa: F401
 from . import melting  # noqa: F401
 from . import column  # noqa: F401
+from . import launch  # noqa: F401
 
 __all__ = [
     "plotting",
@@ -42,4 +43,5 @@ __all__ = [
     "lithosphere",
     "melting",
     "column",
+    "launch",
 ]
