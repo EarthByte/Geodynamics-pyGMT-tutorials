@@ -29,3 +29,6 @@ CHANGELOG.md
 
 # per-step histories the notebooks write next to themselves
 Notebooks/*.json
+
+# geotherms the notebooks hand to the driver
+Notebooks/*.txt

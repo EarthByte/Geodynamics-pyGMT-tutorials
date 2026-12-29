@@ -195,6 +195,75 @@ which carries pyGPlates and the reconstruction so the notebooks need no network.
 > Nusselt ratio right to half a percent, so for that quantity the hundredfold
 > tighter tolerance buys nothing.
 
+### Part 5 — orogens
+
+Part 3 ended with a mountain belt on a floor that could not move, where every
+kilometre of thickening appeared at the surface. Part 5 lets the lithosphere
+float, and then asks what kind of belt a given lithosphere makes: cold or hot,
+strong or partly molten.
+
+| # | Notebook | Runtime |
+|---|---|---|
+| 16 | Thickened crust and the thermal clock: when an orogen gets hot enough to melt | **35 s (measured)** |
+| 17 | Mountains have roots: isostasy as a boundary condition | **15 min (measured)** |
+| 18 | Cold and hot orogens: the same convergence at four Moho temperatures | **23 min (measured)** |
+| 19 | Melt, and what it does to thick crust | **12 min (measured)** |
+
+T16 needs no flow solver: conduction, heat production and melting in one
+dimension, in NumPy, with the crustal melting model the later notebooks use
+(`geodynkit.melting`). Latent heat is tested against a similarity solution for a
+melting front, which both integration schemes reach to within half a percent,
+and against an enthalpy budget, which the secant scheme closes to one part in a
+hundred thousand. What comes out is a clock. Doubled crust of ordinary heat
+production does not melt in 80 Myr while its mantle root is in place; take the
+root away and five of six published columns do, the most radiogenic after
+24 Myr.
+
+T17 opens the base of the box. Buoyancy is written against the layered column
+the model starts from and the bottom boundary condition is removed, and that is
+Airy isostasy. Each boundary is checked alone before a mountain is built on
+them: a relaxing cosine load returns a surface load density of 2700.7 kg/m³ for
+rock of 2700, and a slab laid on the floating column settles to 0.184 of its
+thickness against Airy's 0.182. The second test also decides the time stepping.
+With the surface advanced implicitly and the interfaces explicitly, the scheme
+converges only if the surface is weighted more than ρ_m/2ρ_c = 0.61 towards the
+new time level, and the driver refuses anything less. The belt that results is
+6 km high on a root three times as deep, between two foreland basins and two
+forebulges that nothing was added to produce.
+
+T18 changes one number, the temperature at the Moho, and puts the same 32 km
+of convergence into four lithospheres. Before any solver runs, the geotherm
+and the strength profile say what to expect: at 450 °C the plate is 126 km
+thick and supports 45 TN/m, most of it in the mantle; at 850 °C it is 58 km
+thick and supports 9, none of it in the mantle. The coldest plate shortens
+across a broad zone over a root 11 km deep. The two in the middle break along
+a single dipping shear zone. The hottest thickens its crust into a narrow
+upright keel 20 km deep, under a summit half as high, which stands below the
+height at which its own column would float. One thing the temperature cannot
+change is the mean height of the surface, set by how much crust went in: it
+varies by 3% across runs whose summits differ by 65%, and that is the
+notebook's check. The four runs are then read against the regime diagram of
+Toussaint, Burov & Jolivet (2004).
+
+T19 puts melt into the flow model: a melt fraction from temperature and total
+pressure, and a viscosity, a density and a heat capacity that respond to it. A
+column in which nothing moves reproduces the column solver of T16 to 0.4 K,
+through a 64 K warming of which latent heat holds back 19 K. The model is then
+a plateau that starts afloat, 6.5 km high on crust thickened fifty million
+years before, between walls that stand still, run under three rules for what
+melt does to viscosity. With weakening, the lower crust under the plateau's
+edge sets off at 4 or at 18 cm/yr. Two million years later it has levelled the
+plateau's root, lowered its top by 150 to 270 m and built the flank of the root
+into a front 3 to 9 km further out, and the margin at the surface is where it
+would have been with no melt at all, because the weak layer ends where the melt
+ends. A diffusion law for channel flow, given the model's own weak layer,
+predicts a margin 280 km wide; the model's is 17 km. The runs conserve crust to
+a part in a thousand and stay afloat, on average, to two metres.
+
+One driver, `tools/gadopt_orogen_case.py`, serves T17 to T19. It imports the
+rift driver's solver instead of copying it, and the notebooks start their runs
+side by side, one process each.
+
 ## Installation
 
 ### Part 1 only
@@ -252,6 +321,10 @@ verification is part of the teaching material rather than hidden in a test suite
 | G-ADOPT (independent code) | Blankenbach case 1a | Nu **4.9187**, v_rms **42.865** — agrees with our extrapolation |
 | Diffusion | Analytic spreading of a Gaussian | 2nd order in space |
 | Marker projection | Viscosity averaging comparison | arithmetic, geometric and harmonic agree exactly at unit contrast |
+| 1-D conduction with melting | Similarity solution for a melting front; enthalpy budget | front position within **0.5%**; budget closed to **1e-5** by the secant scheme |
+| Free surface in the lithosphere drivers | Analytic decay time of a cosine load (Kramer et al. 2012) | decay time **0.9997** of analytic; load density **2700.7** for rock of 2700 kg/m³ |
+| Open, isostatic base | Airy fraction of a slab laid on a floating column | **0.184** against 0.182 |
+| Melt in the flow model | The 1-D column with melting, in a model where nothing moves; conservation in a closed, floating box | temperature within **0.4 K** through a 64 K warming, of which latent heat holds back 19 K; crust area to **0.1%**, mean surface within **2 m** of the mean floating height |
 
 Run them all with `pytest`.
 

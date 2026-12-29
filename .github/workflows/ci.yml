@@ -55,7 +55,7 @@ jobs:
           PYGMT_USE_EXTERNAL_DISPLAY: "false"
         run: |
           pytest --nbmake --nbmake-timeout=300 -v \
-            Notebooks/T0[0-5]*.ipynb
+            Notebooks/T0[0-5]*.ipynb Notebooks/T16*.ipynb
       - name: Blankenbach notebook — 20 minute ceiling
         if: github.event_name == 'schedule'
         shell: bash -el {0}

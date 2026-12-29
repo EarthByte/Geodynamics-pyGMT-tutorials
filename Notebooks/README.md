@@ -65,6 +65,18 @@ One driver, `tools/gadopt_rift_case.py`, grows through these five notebooks.
 | `T14_annulus` | a periodic annulus, unequal boundaries, a rotational nullspace | the ratio of the two Nusselt numbers, which must equal r_max / r_min | **8 min** |
 | `T15_plate_driven_annulus` | surface velocities from the Müller et al. (2022) reconstruction, read with pyGPlates | the cell Péclet number, computed before the energy equation is trusted | **8 min** |
 
+## Cluster F — Orogens
+
+T16 is NumPy only. From T17 on, one driver, `tools/gadopt_orogen_case.py`,
+builds on the rift driver of Cluster D.
+
+| Notebook | Adds | Checked against | Runtime |
+|---|---|---|---|
+| `T16_thickened_crust_thermal_clock` | melting: a melt fraction, latent heat, and the time thick crust takes to get hot | a similarity solution for a melting front, and the enthalpy budget | **35 s** |
+| `T17_isostasy` | a base the lithosphere floats on, so that mountains have roots | a relaxing load's decay time; the Airy fraction of a slab laid on the column | **15 min** |
+| `T18_cold_and_hot_orogens` | the Moho temperature as the control: four lithospheres, one convergence | the mean height of the surface, which the temperature cannot change | **23 min** |
+| `T19_melt_and_thick_crust` | melt in the flow model, and a plateau that starts afloat | the column of T16 for melt and latent heat; what a closed, floating box conserves | **12 min** |
+
 ---
 
 ## Per-notebook conventions
