@@ -17,6 +17,7 @@ __all__ = [
     "box_projection",
     "box_frame",
     "field_panel",
+    "field_stack",
     "quiver",
     "streamlines",
     "set_headless",
@@ -360,6 +361,67 @@ def field_panel(field, x, z, kind="temperature", title="", label=None,
     if stamp:  # drawn last so it sits above every layer
         fig.text(x=0.04 * x.max(), y=0.06 * z.max(), text=stamp, justify="LT",
                  font="12p,Helvetica-Bold,white", no_clip=True)
+    return fig
+
+
+def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
+                unit="", series=None, each=None, width_cm=15.0, gap_cm=0.35,
+                xlabel="distance (km)", ylabel="depth (km)", depth_down=True,
+                interpolation="n", cmap=None, reverse=None, height_cm=None,
+                stamp_colour="white"):
+    """Several fields of one kind, one above the other, on one colour scale.
+
+    For the same quantity from a set of runs, where the comparison is the
+    point: every panel shares the grid, the colour scale and the colourbar, and
+    only the bottom one carries the distance axis.
+
+    ``stamps`` labels the panels (a panel letter and what distinguishes the
+    run), in ``stamp_colour``: white for dark colour maps, black for light
+    ones. ``each(fig, i)``, if given, is called after panel ``i`` is drawn and
+    while its region and projection are current, to add contours or lines.
+
+    Returns the ``pygmt.Figure``.
+    """
+    import pygmt
+
+    x = np.asarray(x, dtype=float)
+    z = np.asarray(z, dtype=float)
+    fields = [np.asarray(f, dtype=float) for f in fields]
+    default_cmap, default_rev = SCM.get(kind, ("SCM/batlow", False))
+    cmap = cmap or default_cmap
+    reverse = default_rev if reverse is None else reverse
+    label = label if label is not None else kind.replace("_", " ")
+    region, projection = box_projection(x.max(), z.max(), width_cm, depth_down,
+                                        height_cm)
+    panel_cm = height_cm if height_cm is not None else width_cm * z.max() / x.max()
+
+    if series is None:
+        lo = min(float(np.nanmin(f)) for f in fields)
+        hi = max(float(np.nanmax(f)) for f in fields)
+        if hi <= lo:
+            hi = lo + 1.0
+        series = [lo, hi, (hi - lo) / 50.0]
+
+    fig = pygmt.Figure()
+    pygmt.makecpt(cmap=cmap, series=series, continuous=True, reverse=reverse)
+    last = len(fields) - 1
+    for i, field in enumerate(fields):
+        if i:
+            fig.shift_origin(yshift=f"-{panel_cm + gap_cm}c")
+        frame = (box_frame("", xlabel, ylabel) if i == last
+                 else ["Wsne", "xaf", f"yaf+l{ylabel}"])
+        fig.grdimage(grid=to_grid(field, x, z, name=label), region=region,
+                     projection=projection, cmap=True,
+                     interpolation=interpolation, nan_transparent=True,
+                     frame=frame)
+        if each is not None:
+            each(fig, i)
+        if stamps:
+            fig.text(x=0.012 * x.max(), y=0.07 * z.max(), text=stamps[i],
+                     justify="LT", font=f"11p,Helvetica-Bold,{stamp_colour}",
+                     no_clip=True)
+    frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
+    fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)
     return fig
 
 

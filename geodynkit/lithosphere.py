@@ -316,19 +316,23 @@ def effective_viscosity(layer, T, strain_rate, pressure, plastic_strain=0.0,
 
 
 def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
-                      plastic_strain=0.0, **kw):
+                      plastic_strain=0.0, temperature=None, **kw):
     """Differential stress supported at each depth — the classic sanity check.
 
     Returns a dict with depth, temperature, pressure, the ductile and brittle
     stresses separately, and the governing (weaker) one. Plotting this is the
     first thing to do with any lithospheric setup: if the brittle-ductile
     transitions are in the wrong place, nothing downstream will be right.
+
+    The temperature is the steady geotherm of the column unless ``temperature``
+    (K, at ``depth_km``) is given.
     """
     if depth_km is None:
         depth_km = np.linspace(0.0, sum(l.thickness_km for l in column), 400)
     depth_km = np.asarray(depth_km, dtype=float)
 
-    T = np.atleast_1d(geotherm(depth_km, column, **kw))
+    T = (np.atleast_1d(geotherm(depth_km, column, **kw)) if temperature is None
+         else np.broadcast_to(np.asarray(temperature, dtype=float), depth_km.shape))
     P = np.atleast_1d(lithostatic_pressure(depth_km, column))
 
     boundaries, acc = [], 0.0

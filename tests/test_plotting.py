@@ -1,8 +1,9 @@
 """
-Tests for the figure checks in ``geodynkit.plotting``.
+Tests for the figure checks and the stacked panels in ``geodynkit.plotting``.
 
 ``check_text`` is a guard, so each test asks the question that matters for a
 guard: does it stay quiet on a good figure, and does it speak up on a bad one?
+``field_stack`` draws with pyGMT and is tested where pyGMT is installed.
 """
 
 import matplotlib
@@ -74,3 +75,31 @@ def test_check_text_ignores_labels_that_are_not_drawn():
     fig.tight_layout()
     assert plotting.check_text(fig) > 0
     plt.close(fig)
+
+
+
+def test_field_stack_draws_one_panel_per_field(tmp_path):
+    pygmt = pytest.importorskip("pygmt")
+    x = np.linspace(0.0, 400.0, 81)
+    z = np.linspace(0.0, 100.0, 21)
+    X, Z = np.meshgrid(x, z)
+    fields = [np.sin(X / 60.0 + k) * Z for k in range(3)]
+
+    seen = []
+    fig = plotting.field_stack(fields, x, z, stamps=["a  first", "b  second", "c  third"],
+                               kind="temperature", label="a field", unit="K",
+                               each=lambda fig, i: seen.append(i), width_cm=12.0)
+
+    assert isinstance(fig, pygmt.Figure)
+    assert seen == [0, 1, 2]                    # once per panel, top to bottom
+
+    # Each further panel adds its own height and one gap to the page, and
+    # nothing else: the colourbar and the distance axis are drawn once.
+    dpi, width_cm, gap_cm = 50, 12.0, 0.35
+    panel_cm = width_cm * z.max() / x.max()
+    one, three = tmp_path / "one.png", tmp_path / "three.png"
+    plotting.field_stack(fields[:1], x, z, width_cm=width_cm,
+                         gap_cm=gap_cm).savefig(one, dpi=dpi)
+    fig.savefig(three, dpi=dpi)
+    added = plt.imread(three).shape[0] - plt.imread(one).shape[0]
+    assert added == pytest.approx(2 * (panel_cm + gap_cm) / 2.54 * dpi, abs=3)
