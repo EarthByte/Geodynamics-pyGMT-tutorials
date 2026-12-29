@@ -1,384 +1,500 @@
 # %% [markdown]
-# # T10 — A rift, and the point at which it stops being one
+# # T10 — A rift that makes itself: strain weakening and what it needs
 #
 # **Cluster D — Part 3, lithospheric deformation.** Requires the container.
 #
-# T09 left the model one ingredient short of a rift. The Spiegelman benchmark is
-# *instantaneous*: one nonlinear solve, nothing moves, no strain accumulates, and
-# so nothing rewards a shear band for having formed. Its band width turned out to
-# be set by the seed, because there was no feedback to drive localisation any
-# further.
-#
-# This notebook closes the loop:
+# The shear bands of T09 were snapshots. One solution for the flow, and nothing
+# that happened in a band could make a difference to the band. In rock it does.
+# A fault zone that has slipped is full of broken grains and clay and is weaker
+# than the rock beside it, so the next increment of deformation goes there too:
 #
 # $$\text{yielding} \;\rightarrow\; \text{plastic strain} \;\rightarrow\;
 #   \text{weaker rock} \;\rightarrow\; \text{more yielding}$$
 #
-# and the model does then localise — a symmetric conjugate pair beneath the axis
-# with a multi-strand fault array through the brittle crust.
-#
-# It also runs out of validity after about forty steps, in two independent ways,
-# and finding out *why* is at least as much of the notebook as the rift is. A
-# model that tells you when to stop believing it is worth more than one that
-# doesn't.
+# This notebook stretches a layered lithosphere for four million years with that
+# loop closed, and once with it cut. Then it asks the two questions that decide
+# whether the result is worth anything: is it a property of the model or of its
+# mesh, and for how long does the set-up stay meaningful?
 #
 # ## Learning objectives
 #
-# 1. Assemble a time-dependent lithospheric model: advected materials, accumulated plastic strain, strain weakening.
-# 2. State the invariant a conservative level set obeys, and enforce it rather than print it.
-# 3. Read a localisation diagnostic without being fooled by it.
-# 4. Work out, from the boundary conditions and the mesh, how long your own model is entitled to run.
+# 1. Read a strength envelope: which layers break, which flow, and what that
+#    means for the way a lithosphere can stretch.
+# 2. Assemble a model that evolves: advected materials, accumulated strain, and
+#    a strength that depends on it.
+# 3. Show with a control experiment what causes localisation.
+# 4. Say what sets the width of a shear zone in a visco-plastic model, and choose
+#    the regularisation and the mesh to go with each other.
+# 5. Work out from the boundary conditions how long a model may run.
 #
 # ## Prerequisites and runtime
 #
 # * T09. **Requires the container.**
-# * **Measured runtime: 11 minutes.** Two model runs, one of which is
-#   supposed to fail.
+# * **Measured runtime: about 3 minutes** on two cores. Eight model runs, side
+#   by side where the machine has the cores.
 
 # %%
 # === USER CONFIGURATION ===
-NX, NY = 64, 32           # 96x48 results are quoted where they differ
-STEPS = 36                # why 36 and not 400 is section 6
-HEATFLOW = 0.055          # W/m2 at the surface; section 7 explains the value
-SEED_KM = 10.0            # half-width of the weak seed
+NX, NY = 64, 32           # cells across and down a box of 200 km by 100 km
+CRUST_KM = 35.0           # half upper, half lower crust
+SEED_KM = 10.0            # half-width of the weak patch in the crust
+DT = 4e-3                 # longest timestep, in units of H/U0 = 40 Myr
+STEPS, SHOW = 25, 10      # length of the main runs; the step the figures show
+STUDY = 5                 # length of the runs that compare meshes
 
 # %%
-import json
 import os
-import subprocess
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, lithosphere as LI
+from geodynkit import launch, lithosphere as LI, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_rift_case.py")
-
-
-def run(tag, **kw):
-    """Run the rift driver. Returns (RESULT dict, per-step history)."""
-    cmd = [sys.executable, DRIVER, "--nx", str(NX), "--ny", str(NY),
-           "--out", f"{tag}.npz", "--history", f"{tag}_history.json"]
-    for k, v in kw.items():
-        cmd += [f"--{k.replace('_', '-')}", str(v)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    res = None
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            res = json.loads(line[len("RESULT "):])
-    if res is None:
-        raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-    hist = json.load(open(f"{tag}_history.json"))
-    return res, hist
-
+MODEL = dict(nx=NX, ny=NY, crust_km=CRUST_KM, seed_km=SEED_KM, dt_max=DT)
+RATE_CM_YR = 0.25         # each wall moves outwards at this speed
+YEAR = 86400 * 365.25
 
 # %% [markdown]
-# ## 1. The three pieces
+# ## 1. What the lithosphere is made of
 #
-# **Materials that keep their identity.** Three layers — 20 km upper crust,
-# 20 km lower crust, 60 km mantle lithosphere — carried by two **conservative
-# level sets** through `LevelSetSolver`. A conservative level set $\psi$ is a
-# smoothed indicator function: $\psi$ is the volume fraction of material above the
-# interface, so $\psi \in [0, 1]$ by construction. Remember that; section 3 is
-# about what happens when it stops being true.
+# Three layers, 100 km in all: 17.5 km of upper crust with the creep strength of
+# wet quartzite, 17.5 km of lower crust (wet anorthite) and mantle lithosphere
+# (dry olivine). `geodynkit.lithosphere` holds their flow laws, derived there
+# from the laboratory constants, and the friction, cohesion and weakening that go
+# with them, after Naliboff & Buiter (2015).
 #
-# **Strain that accumulates and travels.** `GenericTransportSolver` advects a
-# scalar plastic-strain field with a source term equal to the plastic strain rate
-# where the plastic branch governs:
+# The base of the column is held at the temperature of the mantle adiabat,
+# 1340 °C, and the surface heat flow follows from that. Before running anything,
+# look at the **strength envelope**: how much differential stress each depth can
+# carry when the column is stretched at the rate of the model.
+
+# %%
+column = LI.scaled_column(CRUST_KM)
+heat_flow = LI.heat_flow_for_base_temperature(1613.0, column)
+rate = 2 * RATE_CM_YR * 1e-2 / YEAR / 200e3              # 5 mm/yr over 200 km
+env = LI.strength_envelope(np.linspace(0.0, 100.0, 1001), strain_rate=rate,
+                           column=column, surface_heat_flow=heat_flow)
+z, creeps = env["depth_km"], env["ductile_MPa"] < env["brittle_MPa"]
+
+print(f"surface heat flow {1e3 * heat_flow:.1f} mW/m2, Moho at "
+      f"{np.interp(CRUST_KM, z, env['temperature']) - 273.15:.0f} °C, mean strain rate {rate:.1e} 1/s\n")
+print(f"{'':>20} {'depth (km)':>13} {'breaks down to':>15} {'strength at its base':>21}")
+top, flow_starts, base_strength = 0.0, {}, {}
+for layer in column:
+    here = (z >= top) & (z < top + layer.thickness_km - 1e-9)
+    flow_starts[layer.name] = z[here & creeps][0] if (here & creeps).any() else np.nan
+    base_strength[layer.name] = env["strength_MPa"][here][-1]
+    print(f"{layer.name:>20} {top:6.1f}-{top + layer.thickness_km:5.1f} "
+          f"{flow_starts[layer.name]:12.1f} km {base_strength[layer.name]:17.0f} MPa")
+    top += layer.thickness_km
+
+assert flow_starts["upper crust"] < CRUST_KM / 2          # quartzite flows at its base
+assert CRUST_KM / 2 < flow_starts["lower crust"] < CRUST_KM
+
+# %%
+fig, ax = plt.subplots(1, 2, figsize=(9, 4.6), sharey=True)
+ax[0].plot(env["temperature"] - 273.15, z, "k-")
+ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400))
+ax[1].plot(env["brittle_MPa"], z, "C3--", lw=1, label="breaking")
+ax[1].plot(env["ductile_MPa"], z, "C0--", lw=1, label="creep")
+ax[1].plot(env["strength_MPa"], z, "k-", lw=2, label="the weaker of the two")
+ax[1].set(xlabel="differential stress (MPa)", xlim=(0, 1500))
+ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+for a in ax:
+    a.set_ylim(100, 0)
+    a.grid(alpha=0.3)
+    for depth in (CRUST_KM / 2, CRUST_KM):
+        a.axhline(depth, color="0.6", lw=0.8)
+plotting.letter(ax, ["geotherm", "strength"])
+plotting.finish(fig)
+
+# %% [markdown]
+# Near the surface strength rises with depth, because friction does. It stops
+# rising where creep becomes the easier way to deform, and from there it falls
+# steeply with temperature. That crossing is a **brittle–ductile transition**, and
+# this column has three of them, one in each layer. Between the strong parts lie
+# two weak ones, at the base of the upper crust and at the base of the lower
+# crust. Crust and mantle are therefore coupled only loosely, and the thicker or
+# hotter the crust, the looser it gets. T12 makes an experiment of that.
+#
+# ## 2. One timestep
+#
+# The driver `tools/gadopt_rift_case.py` does four things in each step.
+#
+# **It finds the flow.** The walls move outwards at 2.5 mm/yr each. The
+# viscosity is the smaller of the creep viscosity and the plastic viscosity
+# $\sigma_y / 2\dot\varepsilon_{II}$ of T09. Both depend on the flow, so the
+# solution is iterated; section 5 looks at how.
+#
+# **It moves the layers.** Two **level sets** mark the base of the upper crust and
+# the Moho. Each holds the volume fraction $\psi$ of the rock above its interface:
+# 1 above, 0 below, and a smooth step over one cell in between. Moving $\psi$
+# with the flow moves the interface, and a *reinitialisation* after every step
+# restores the shape of the step.
+#
+# **It adds up the plastic strain** where rock yields, and carries it along:
 #
 # $$\frac{\partial \varepsilon_p}{\partial t} + \mathbf{u}\cdot\nabla\varepsilon_p
-#   = \dot\varepsilon_{II}\,\big[\mu_{\text{plast}} < \mu_{\text{creep}}\big]$$
+#   = \dot\varepsilon_{II}\,\big[\text{yielding}\big]$$
 #
-# Strain has to be *advected*, not just accumulated in place, or a fault would
-# stay behind while the rock that broke moves away.
+# Without the second term a fault would stay where it formed while the rock that
+# broke moved away from it.
 #
-# **A weakening law.** Cohesion and friction fall linearly from full strength at
-# $\varepsilon_p = 0.5$ to a quarter of it at $\varepsilon_p = 1.5$, after
-# Naliboff & Buiter (2015). That is the arrow that closes the loop.
+# **It weakens the rock.** Friction and cohesion fall linearly to a quarter of
+# their values as $\varepsilon_p$ goes from 0.5 to 1.5. This is the arrow that
+# closes the loop, and the only one of the four that can be left out without
+# breaking the model, which makes for a good control experiment.
 #
-# The layer properties, flow laws and weakening parameters live in
-# `geodynkit.lithosphere` with their provenance. Start, as always with a
-# lithospheric model, by looking at the strength envelope rather than the solver.
+# To give the rift a place to start, a patch 20 km wide in the middle of the
+# crust begins with a random plastic strain between 0.5 and 1.5. The random field
+# varies over 5 km and is the same on every mesh.
+#
+# ## 3. Is it the loop that makes the rift?
+#
+# Run the model as described, and again with weakening switched off
+# (`weakest=1`: rock keeps all of its strength). The other six runs belong to
+# sections 4 and 5 and go along at the same time.
 
 # %%
-env = LI.strength_envelope(surface_heat_flow=HEATFLOW)
-fig, ax = plt.subplots(1, 2, figsize=(9, 4.5))
-ax[0].plot(env["temperature"] - 273.15, env["depth_km"], "k-")
-ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", title="geotherm")
-ax[1].plot(env["brittle_MPa"], env["depth_km"], "r--", lw=1, label="brittle")
-ax[1].plot(env["ductile_MPa"], env["depth_km"], "b--", lw=1, label="ductile")
-ax[1].plot(env["strength_MPa"], env["depth_km"], "k-", lw=2, label="governing")
-ax[1].set(xlabel="differential stress (MPa)", title="strength envelope",
-          xlim=(0, min(1500, 1.1 * np.nanmax(env["strength_MPa"]))))
-ax[1].legend(fontsize=8)
-for a in ax:
-    a.invert_yaxis()
-    a.grid(alpha=0.3)
-    for b in (20, 40):
-        a.axhline(b, color="0.7", lw=0.8)
-fig.tight_layout()
-plt.show()
+runs = launch.launch_all(DRIVER, {
+    "weakening": dict(steps=STEPS, keep=[1, STUDY, SHOW]),
+    "no weakening": dict(steps=STEPS, weakest=1, keep=[SHOW]),
+    "3e21, 32 cells": dict(steps=STUDY, nx=32, ny=16),
+    "3e21, 96 cells": dict(steps=STUDY, nx=96, ny=48),
+    "1e21, 32 cells": dict(steps=STUDY, nx=32, ny=16, damper=1e21),
+    "1e21, 64 cells": dict(steps=STUDY, damper=1e21),
+    "1e21, 96 cells": dict(steps=STUDY, nx=96, ny=48, damper=1e21),
+    "plain iteration": dict(steps=SHOW, memory=0, max_iters=100),
+}, **MODEL)
+rift, control = runs["weakening"], runs["no weakening"]
+assert all(r.result["failure"] is None for r in runs.values())
 
-print(f"surface heat flow {HEATFLOW} W/m2 -> "
-      f"{float(LI.geotherm(100.0, surface_heat_flow=HEATFLOW)) - 273.15:.0f} °C "
-      "at 100 km (the base of the lithosphere should be ~1300 °C)")
+print(f"{'time (Myr)':>11} {'width that takes up half of the stretching (km)':>50}")
+print(f"{'':>11} {'with weakening':>25} {'without':>24}")
+for a, b in list(zip(rift.steps, control.steps))[:SHOW:3]:
+    print(f"{a['time_myr']:11.2f} {a['half_width_km']:25.1f} {b['half_width_km']:24.1f}")
+
+assert all(s["half_width_km"] > 99.0 for s in control.steps)
+assert all(s["half_width_km"] < 30.0 for s in rift.steps[:SHOW])
+assert rift.steps[SHOW - 1]["half_width_km"] < rift.steps[0]["half_width_km"] - 2.0
 
 # %% [markdown]
-# The dashed lines cross where the deformation mechanism changes. Each crossing is
-# a **brittle–ductile transition**, and where they sit relative to the layer
-# boundaries is what decides whether the crust and mantle deform together or
-# independently — the classical control on narrow versus wide rifting.
+# The number in the table sums up a rift in one length. Take the horizontal
+# velocity along the surface, collect the fastest-stretching pieces first, and
+# ask how many kilometres it takes until they account for half of the stretching.
+# Even stretching needs half of the 200 km.
 #
-# ## 2. Why the geotherm is not a free parameter
-#
-# It is tempting to treat the surface heat flow as a knob and tune it until the
-# model does something interesting. Resist that, and the check is one line: a
-# 100 km lithosphere should have its base near the mantle adiabat, about 1300 °C.
-#
-# | $q_0$ (W/m²) | T(20 km) | T(40 km) | T(100 km) | |
-# |---|---|---|---|---|
-# | 0.040 | 240 °C | 380 °C | 740 °C | far too cold |
-# | 0.048 | 304 °C | 508 °C | 1060 °C | still cold |
-# | **0.055** | 360 °C | 620 °C | **1340 °C** | about right |
-#
-# When this suite was built, a parameter sweep chose $q_0 = 0.040$ because it
-# scored highest on total accumulated strain. That is exactly backwards: at
-# 0.040 the mantle lithosphere is so cold it sits pinned at the $10^{26}$ Pa s
-# viscosity ceiling and cannot deform at all, so the entire extension is forced
-# into the crust, which then fails everywhere — 74% of the domain fully weakened.
-# A rigid mantle *maximises* crustal strain. The metric rewarded the failure it
-# was meant to detect, which is a theme of this notebook and of section 7.
-
-# %% [markdown]
-# ## 3. An invariant, enforced
-#
-# $\psi \in [0, 1]$ is not a guideline. `material_field` blends layer properties by
-# interpolating in $\psi$, so $\psi = 3$ produces a density no rock has. The first
-# production run of this model finished 400 steps in 2 h 22 min with level sets
-# spanning $[-1.72, 3.02]$, and its density field had mantle at 5 km depth and
-# crustal density at 90 km. Every figure made from it was meaningless.
-#
-# The range had been measured all along. It was printed once, at the end.
-#
-# **A diagnostic that only prints is not a check.** The driver now tests the bound
-# every step and raises. Here is that happening: the same model, deliberately
-# starved of reinitialisation and given a tight tolerance.
+# **Without weakening the lithosphere stretches evenly, from the first step to the
+# last.** The patch in the middle carries the same random strain as before, but
+# strain that has no consequence is no seed. With weakening, half of the
+# stretching goes into a zone some 25 km wide from the start, and the zone narrows
+# as it works.
 
 # %%
-bad, bad_hist = run("rift_bad", steps=20, heatflow=HEATFLOW, seed_km=SEED_KM,
-                    reini_steps=2, ls_tol=0.005)
-print(f"\nfailure: {bad['failure']}")
-print(f"stopped after {bad['steps_completed']} of {bad['steps_requested']} steps")
+states = [(control.states[SHOW], "a  no weakening, 1.6 Myr"),
+          (rift.states[1], "b  weakening, 0.16 Myr"),
+          (rift.states[SHOW], "c  weakening, 1.6 Myr")]
 
-# %% [markdown]
-# Reinitialisation is what restores the $\tanh$ interface profile that advection
-# smears. Two sweeps per timestep is not enough; twelve is, and the difference is
-# almost free because the Stokes solve dominates the cost:
-#
-# | reinitialisation sweeps | $\psi$ excursion beyond [0,1] at step 20 | wall clock |
-# |---|---|---|
-# | 2 | 0.0277 | 481 s |
-# | 6 | 0.0148 | 493 s |
-# | 12 | **0.0048** | 506 s |
-#
-# ## 4. The model
-#
-# Now the real run: 36 steps, twelve reinitialisation sweeps, the invariants armed.
 
-# %%
-res, hist = run("rift", steps=STEPS, heatflow=HEATFLOW, seed_km=SEED_KM,
-                reini_steps=12, picard_iters=40)
-print(f"\nfailure      {res['failure']}")
-print(f"psi range    {res['level_set_range']}")
-print(f"excursion    {res['level_set_excursion']:.5f}")
-print(f"strain       in-seed {res['strain_in_seed']:.3f}   "
-      f"outside {res['strain_outside']:.3f}   "
-      f"max {res['strain_max_final']:.3f} (seeded max {res['strain_max_initial']:.3f})")
-print(f"fully weakened fraction {res['weak_fraction_final']:.4%}")
+def interfaces(fig, i):
+    """Draw the base of the upper crust and the Moho on panel i."""
+    s = states[i][0]
+    grid = plotting.to_grid(s["density"], s["x_km"], s["depth_km"])
+    fig.grdcontour(grid=grid, levels=[2800, 3100], pen="0.8p,white", annotation="n")
 
-# %%
-d = np.load("rift.npz")
-fig = plotting.field_panel(
-    d["strain"], d["x_km"], d["depth_km"], kind="strain_rate",
-    title="Accumulated plastic strain", label="plastic strain",
-    vx=d["vx"], vz=d["vz"], every=40, width_cm=17.0,
-)
+
+fig = plotting.field_stack(
+    [np.log10(s["strain_rate"]) for s, _ in states],
+    rift.fields["x_km"], rift.fields["depth_km"], stamps=[t for _, t in states],
+    kind="strain_rate", series=[-16.5, -14, 0.05], each=interfaces,
+    label="log@-10@- strain rate", unit="1/s", width_cm=15.0)
 fig.show()
 
+
+def lower_crust(s, x_km):
+    """Thickness of the lower crust at x, from the densities of the layers."""
+    rho = s["density"][:, np.argmin(np.abs(s["x_km"] - x_km))]
+    depth = lambda value: np.interp(value, rho, s["depth_km"])
+    return depth(3100.0) - depth(2800.0)
+
+
+for (s, stamp) in states:
+    print(f"{stamp[3:]:>22}: lower crust {lower_crust(s, 100.0):4.1f} km thick on the axis, "
+          f"{lower_crust(s, 20.0):4.1f} km at x = 20 km")
+assert lower_crust(rift.states[SHOW], 100.0) < 0.8 * lower_crust(rift.states[SHOW], 20.0)
+assert abs(lower_crust(control.states[SHOW], 100.0) - lower_crust(control.states[SHOW], 20.0)) < 0.1
+
+# %% [markdown]
+# White lines are the base of the upper crust and the Moho. In (a) every part of
+# the box deforms at the same rate and the layers thin evenly. In (c) two shear
+# zones dip towards each other through the crust, cross in the lower crust and go
+# on through the mantle as two broad bands. Where they cross, the lower crust is
+# being pulled into a neck.
+
 # %%
+s = rift.states[SHOW]
 fig = plotting.field_panel(
-    np.log10(np.maximum(d["viscosity"], 1e18)), d["x_km"], d["depth_km"],
-    kind="viscosity", title="Effective viscosity",
-    label="log@-10@- viscosity", unit="Pa s", width_cm=17.0,
-)
+    np.log10(s["viscosity"]), s["x_km"], s["depth_km"], kind="viscosity",
+    label="log@-10@- viscosity", unit="Pa s", vx=s["vx"], vz=s["vz"], every=20,
+    width_cm=15.0)
 fig.show()
 
 # %% [markdown]
-# A symmetric pair of conjugate shear zones dips inward from the base of the crust
-# and converges beneath the axis, with steeper faults carrying the deformation up
-# through the brittle upper crust. At 96×48 the upper-crustal part resolves into
-# three or four distinct strands rather than one — a fault *population*.
+# The viscosity shows the loop from the inside. Rock in the shear zones is one to
+# two orders of magnitude weaker than the blocks on either side, which hardly
+# deform and are carried along. The arrows are the velocity. The blocks move apart
+# and down, and rock comes in through the top to replace what leaves, a point
+# section 6 returns to.
 #
-# ## 5. Is it actually localised?
+# ## 4. The model or the mesh?
 #
-# Four questions, none of which is a ratio:
+# A plastic material that weakens has no reason to stop localising. In the
+# equations a shear zone would shrink to a line, and on a mesh it shrinks until it
+# is one cell wide. Refine the mesh and the rift gets narrower, for no reason that
+# has anything to do with rock.
 #
-# 1. Is strain in the seed much larger than outside it?
-# 2. Does peak strain grow **past the value the seed was given**? If not, you are looking at the seed, not at a fault.
-# 3. Is the fully-weakened fraction small *and* non-zero? Small means localised; zero means nothing yielded.
-# 4. Is mean strain low? A high mean means the whole domain failed.
+# The remedy is a viscosity in parallel with the plastic element, a **damper**
+# (Duretz et al., 2019). A zone of width $w$ across which the velocity changes by
+# $\Delta V$ then carries an extra stress $\eta_d \Delta V / w$. The narrower the
+# zone, the more it resists, until that makes up for the strength
+# $\Delta\sigma$ it has lost by weakening:
+#
+# $$w \approx \frac{\eta_d\,\Delta V}{\Delta\sigma}$$
+#
+# With $\Delta V$ = 2.5 mm/yr and $\Delta\sigma$ = 25 MPa that gives a length to
+# compare with the cells:
 
 # %%
-print(f"1. in-seed / outside          {res['strain_in_seed']:.3f} vs "
-      f"{res['strain_outside']:.3f}")
-print(f"2. peak vs seeded maximum     {res['strain_max_final']:.3f} vs "
-      f"{res['strain_max_initial']:.3f}  "
-      f"{'GREW' if res['strain_max_final'] > res['strain_max_initial'] else 'did not grow'}")
-print(f"3. fully weakened fraction    {res['weak_fraction_final']:.4%}")
-print(f"4. mean strain                {res['strain_mean_final']:.4f}")
+dV, dsigma = RATE_CM_YR * 1e-2 / YEAR, 25e6
+print("cells of " + ", ".join(f"{200 / n:.1f} km ({n} across)" for n in (32, 64, 96)))
+for damper in (1e21, 3e21):
+    print(f"damper {damper:.0e} Pa s: shear zones about "
+          f"{damper * dV / dsigma / 1e3:.0f} km wide")
+
+study = {(d, n): runs.get(f"{d}, {n} cells", rift) for d in ("1e21", "3e21") for n in (32, 64, 96)}
+
+
+def state(run):
+    """The fields after STUDY steps, wherever that run keeps them."""
+    return run.states.get(STUDY, run.fields)
+
+
+def stretching(s):
+    """Rate of stretching along the surface, relative to the mean."""
+    x, v = s["x_km"], s["vx"][0]
+    return x, np.gradient(v, x) / ((v[-1] - v[0]) / (x[-1] - x[0]))
+
+
+print(f"\nafter {rift.steps[STUDY - 1]['time_myr']:.1f} Myr")
+print(f"{'damper':>8} {'cells':>6} {'half of the stretching in':>26} {'fastest stretching / mean':>26}")
+width = {}
+for (d, n), r in study.items():
+    width[d, n] = r.steps[STUDY - 1]["half_width_km"]
+    print(f"{d:>8} {n:6d} {width[d, n]:23.1f} km {stretching(state(r))[1].max():26.1f}")
+
+assert abs(width["3e21", 96] / width["3e21", 64] - 1.0) < 0.03
+assert width["1e21", 96] < 0.97 * width["1e21", 64] < 0.97 * 0.95 * width["1e21", 32]
+assert width["3e21", 96] > 1.4 * width["1e21", 96]
 
 # %%
-s = np.array([h["strain_max"] for h in hist])
-w = np.array([h["weak_fraction"] for h in hist])
-e = np.array([h["ls_excursion"] for h in hist])
-fig, ax = plt.subplots(1, 3, figsize=(13, 3.6))
-ax[0].plot(s, "k-")
-ax[0].axhline(res["strain_max_initial"], color="r", ls="--", lw=1,
-              label="seeded maximum")
-ax[0].set(xlabel="step", ylabel="peak plastic strain", title="the fault grows")
-ax[0].legend(fontsize=8)
-ax[1].plot(100 * w, "k-")
-ax[1].set(xlabel="step", ylabel="% of domain fully weakened",
-          title="and stays narrow")
-ax[2].semilogy(np.maximum(e, 1e-6), "k-")
-ax[2].set(xlabel="step", ylabel="psi excursion beyond [0,1]",
-          title="while the invariant holds")
-for a in ax:
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+for a, d in zip(ax, ("1e21", "3e21")):
+    for n, colour in zip((32, 64, 96), ("0.7", "C0", "k")):
+        a.plot(*stretching(state(study[d, n])), color=colour, lw=1.4, label=f"{n} cells across")
+    a.set(xlabel="distance (km)", xlim=(50, 150))
     a.grid(alpha=0.3)
-fig.tight_layout()
-plt.show()
+ax[0].set_ylabel("stretching rate / mean")
+ax[0].legend(fontsize=8, frameon=False)
+plotting.letter(ax, [r"damper $10^{21}$ Pa s", r"damper $3\times10^{21}$ Pa s"])
+plotting.finish(fig)
 
 # %% [markdown]
-# ## 6. How long is this model entitled to run?
+# With the larger damper the rift is the same on 64 and on 96 cells, to within a
+# few percent, and even 32 cells come close. The zones it asks for are 10 km wide,
+# three cells of the mesh with 64. With the smaller damper the rift narrows every
+# time the mesh is refined, because zones of 3 km fit into none of these meshes and
+# the cells decide in their place.
 #
-# Not as long as you would like, and neither limit is numerical stubbornness. Both
-# are consequences of what was left out, and they are worth deriving rather than
-# discovering.
+# So the damper is part of the model, and it goes together with the mesh. The
+# cookbook this set-up comes from uses $10^{21}$ Pa s, which needs cells of a
+# kilometre or less. For cells of 3 km the driver's default is
+# $3\times10^{21}$ Pa s. The price is a rift two thirds wider than the smaller
+# damper gives on the finest mesh here. That price can be stated and measured,
+# which cannot be said of a result that belongs to the mesh.
 #
-# ### The lid imports rock
+# ## 5. How the flow is found
 #
-# The mesh is Eulerian and fixed. Both walls are driven outward, the base is
-# no-flux, so by incompressibility whatever leaves through the sides must enter
-# through the top. Do not take that on trust — measure it:
+# The viscosity has to be known to find the flow, and the flow to know the
+# viscosity. The simplest way out is to guess one, compute the other, and repeat:
+# the **Picard iteration** of T09. Its last step there was Newton's method, which
+# this rheology does not suit. The yield stress depends on the pressure of the
+# solution itself, the case in which Newton failed in T09, and here weakened and
+# unweakened rock lie side by side as well.
+#
+# The driver stays with Picard and makes better use of what it has already
+# computed. Successive solutions approach the answer along much the same
+# direction, so a weighted mean of the last few is closer to it than the latest
+# one. **Anderson acceleration** (Anderson, 1965; Walker & Ni, 2011) picks the
+# weights that would cancel the remaining change if the problem were linear.
+# Pollock et al. (2023) use it for a viscoplastic fluid. The weights add up to
+# one, so the mean of several incompressible flows is incompressible too.
+#
+# Each iteration costs one linear solve. The iteration ends when one more of them
+# changes the velocity by less than one part in ten thousand.
 
 # %%
-top = 0
-side = abs(d["vx"][:, 0]).mean() * 100.0 + abs(d["vx"][:, -1]).mean() * 100.0
-inflow = abs(d["vz"][top]).mean() * 200.0
-print(f"vz on the top boundary: mean {d['vz'][top].mean():+.4f} "
-      "(non-dimensional; +ve is downward, boundary velocity is 1)")
-print(f"outflow through the sides {side:.1f}   inflow through the top {inflow:.1f}")
-print(f"mass balance closes to {100 * abs(side - inflow) / side:.2f}%")
+plain = runs["plain iteration"]
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+for a, step in zip(ax, (0, SHOW - 1)):
+    for r, colour, name in ((plain, "0.6", "plain"), (rift, "C0", "accelerated")):
+        res = r.steps[step]["residuals"]
+        a.semilogy(range(1, len(res) + 1), res, "o-", ms=3, lw=1, color=colour, label=name)
+    a.axhline(1e-4, color="k", ls=":", lw=1)
+    a.set_xlabel("iteration")
+    a.grid(alpha=0.3)
+ax[0].set_ylabel("relative change in velocity")
+ax[0].legend(fontsize=8, frameon=False)
+plotting.letter(ax, ["first step", f"step {SHOW}"])
+plotting.finish(fig)
 
-H_KM, U0_CM_YR = 100.0, 0.25
-T_MYR = H_KM * 1e5 / U0_CM_YR / 1e6          # H / U0 in Myr
-dt_nd = 2e-3
-step_myr = dt_nd * T_MYR
-descent_m = (U0_CM_YR / 100.0) * (step_myr * 1e6)      # m/yr times yr
-print(f"\ntime scale H/U0            {T_MYR:.1f} Myr")
-print(f"one step at dt = {dt_nd:.0e}     {step_myr:.3f} Myr")
-print(f"descent through the top     {descent_m:.0f} m per step")
-print(f"after {STEPS} steps               {STEPS * descent_m / 1e3:.1f} km imported "
-      f"({STEPS * descent_m / 20e3:.0%} of the upper crust)")
-print(f"steps to replace the 20 km upper crust  {20e3 / descent_m:.0f}")
-
-# %% [markdown]
-# The top boundary imports rock at the full boundary velocity, uniformly, from
-# nowhere. A real rift *subsides*; this one is held flat by a lid. After 36 steps
-# roughly 7 km has come in — a third of the upper crust — and you can see it in the
-# output: on the flanks the 20 km and 40 km interfaces now sit at about 26 and
-# 46 km, pushed down bodily.
-#
-# ### The neck reaches the mesh
-#
-# The second limit is sharper. At 96×48 the same model aborts at step 40 with the
-# excursion jumping from +0.0005 per step to +0.009 per step between steps 36 and
-# 37 — eighteen-fold, with Courant number, iteration count and peak strain all
-# moving smoothly through it. The geometry at that moment says why:
-#
-# | x (km) | upper crust | lower crust |
-# |---|---|---|
-# | 10 | 26.0 km | 20.3 km |
-# | 70 | 25.5 km | 19.8 km |
-# | **101.6 (axis)** | 30.2 km | **7.3 km** |
-# | 130 | 26.0 km | 19.3 km |
-#
-# The lower crust has necked from 20 km to **7.3 km, which is 3.5 vertical cells.**
-# A conservative level set carries its $\tanh$ profile over roughly one cell either
-# side of the interface, so at 3.5 cells the two interfaces bounding that layer are
-# touching, and the reinitialisation of each corrupts the other. **You cannot
-# resolve a layer thinner than a few interface thicknesses**, and no amount of
-# tuning changes that.
-#
-# Refining uniformly postpones rather than solves: 128×64 halves the cell, so the
-# layer could neck to about 5.5 km instead of 7.3 before hitting the same wall, at
-# 2.3× the cost per step.
-#
-# Notice that the two limits — the imported lid and the necking — arrive at almost
-# the same run length from completely different directions. That is a reasonably
-# strong hint that forty steps is simply what this configuration supports, and that
-# the way forward is different physics rather than more of the same.
+count = {name: [s["iterations"] for s in r.steps[:SHOW]]
+         for name, r in (("plain", plain), ("accelerated", rift))}
+for name, n in count.items():
+    print(f"{name:>12}: {n[0]:3d} iterations in the first step, "
+          f"{np.mean(n[1:]):4.1f} on average in the next {SHOW - 1}, {sum(n):3d} in all")
+last = plain.steps[SHOW - 1]["residuals"]
+shrink = (last[-1] / last[-11]) ** 0.1
+print(f"\nplain iteration, step {SHOW}: each change is {shrink:.2f} of the one before, so the "
+      f"changes still to come\nadd up to {shrink / (1 - shrink):.0f} times the last one")
+assert sum(count["accelerated"]) < 0.7 * sum(count["plain"])
+assert all(s["converged"] for s in rift.steps)
+assert 4 < shrink / (1 - shrink) < 20
 
 # %% [markdown]
-# ## 7. Three metrics that lied
+# The plain iteration closes in on the answer at a steady rate, a straight line on
+# these axes. The accelerated one starts badly: far from the solution the problem
+# is not linear at all, and weights that assume it is throw some of the early
+# iterates off. Then it overtakes. Over ten steps it needs about half the number
+# of solves, which is where most of the computing time goes. Later steps start
+# from the flow of the step before, so they begin closer and take fewer.
 #
-# This is the part to take away, because it generalises well beyond rifting.
+# A change below the tolerance does not mean an error below the tolerance. The
+# printed line adds up what the plain iteration still had ahead of it when it
+# stopped. That is another reason to prefer the method that gets there faster:
+# its last change says more about what is left.
 #
-# Every diagnostic below was defeated by the same mechanism: **it was maximised by
-# the failure mode it was supposed to detect.**
+# ## 6. How long the model may run
 #
-# **The localisation ratio** — in-seed strain divided by outside strain — was used
-# to choose parameters for several rounds. It is maximised by a run in which
-# nothing deforms outside the seed, which includes every run in which nothing
-# deforms at all. One configuration scored 15.9 while producing no deformation
-# whatsoever. It has been removed from the output entirely.
-#
-# **Total accumulated strain**, used to choose the geotherm, picked $q_0 = 0.040$
-# — the value at which the mantle lithosphere is too rigid to deform, so all the
-# strain is forced into the crust. Section 2.
-#
-# **A layering check on fixed depth windows.** Comparing mean density in
-# 22–38 km against 2900 kg/m³ is exactly right at $t = 0$, for catching a
-# mis-ordered material list, and wrong by construction as a runtime check: *a model
-# that extends moves its layers out of the windows*. It failed at step 39 with
-# lower crust 2858 kg/m³ both at the old reinitialisation setting and at one that
-# cut the level-set drift tenfold — the same step, the same digit. That
-# coincidence is what exposed it.
-#
-# The invariant that survived is the one that is true regardless of how much the
-# model deforms: $\psi \in [0, 1]$. When you design a check, ask what it does on a
-# *successful* run, not just on a broken one.
-#
-# A fourth, for completeness, because it is the same error in the solver: the
-# Picard iteration used to restore whichever iterate had the smallest update norm.
-# That is the iterate immediately after the isoviscous warm-up, whose update is
-# small because the starting field was smooth — and which, measured by
-# $\|\nabla\cdot\mathbf{u}\| / \|\nabla\mathbf{u}\|$, is the *least* incompressible
-# field in the whole iteration (0.52, against 0.11 for simply keeping the last
-# one). Fixing that, and rolling back after a failed Newton step, is most of why
-# this model localises at all.
+# Two checks belong to every step, and the driver makes them. The flow has to
+# have converged. And the level sets have to stay between 0 and 1, because they
+# are volume fractions: at $\psi = 1.3$ the blend of the layers' densities is a
+# rock that does not exist. A run whose level sets stray by more than 0.05 is
+# stopped.
+
+# %%
+accelerated = [r for name, r in runs.items() if name != "plain iteration"]
+print(f"steps whose flow did not converge: "
+      f"{sum(r.result['steps_not_converged'] for r in accelerated)} of "
+      f"{sum(len(r.steps) for r in accelerated)}, and "
+      f"{plain.result['steps_not_converged']} of {len(plain.steps)} with the plain "
+      "iteration, which gives up after 100")
+assert sum(r.result["steps_not_converged"] for r in accelerated) == 0
+print(f"furthest a level set strayed outside [0, 1]: "
+      f"{max(s['ls_excursion'] for r in runs.values() for s in r.steps):.4f}")
+
+end = rift.fields
+out = 100.0 * (np.trapezoid(end["vx"][:, -1] - end["vx"][:, 0], end["depth_km"]) / 100.0)
+inflow = np.trapezoid(end["vz"][0], end["x_km"])
+print(f"\nrock leaving through the sides {out:.1f}, entering through the top {inflow:.1f} "
+      "(km times the speed of a wall)")
+assert abs(inflow / out - 1.0) < 0.01
 
 # %% [markdown]
+# The last line is the set-up's weak point. The base is closed and the top is a
+# level that rock may cross, so everything that leaves through the sides has to be
+# replaced from above, as if every basin were filled the moment it opened. The
+# walls move apart at 5 mm/yr over a box twice as wide as it is deep, so rock comes
+# in at 2.5 mm/yr all along the top: 2.5 km in a million years. That rock has
+# never been strained. It is laid over the rift, and it is strong.
+
+# %%
+t = np.array([s["time_myr"] for s in rift.steps])
+w = np.array([s["half_width_km"] for s in rift.steps])
+fig, a = plt.subplots(figsize=(7.5, 3.9))
+a.plot(t, w, "C0-", lw=1.6, label="with weakening")
+a.plot(t, [s["half_width_km"] for s in control.steps], "0.6", lw=1.6, label="without")
+a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)", ylim=(0, 110),
+      xlim=(0, t[-1]))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, loc="center left")
+above = a.secondary_xaxis("top", functions=(lambda v: 10 * RATE_CM_YR * v, lambda v: v / (10 * RATE_CM_YR)))
+above.set_xlabel("rock laid on top (km)")
+plotting.finish(fig)
+
+k = int(np.argmin(w))
+print(f"narrowest {w[k]:.0f} km after {t[k]:.1f} Myr; {w[-1]:.0f} km after {t[-1]:.1f} Myr, "
+      f"with {10 * RATE_CM_YR * t[-1]:.0f} km of new rock on top")
+assert 1.0 < t[k] < 2.2 and w[-1] > 1.5 * w[k]
+
+# %% [markdown]
+# For a million and a half years the zone narrows, as it should. Then the new rock
+# makes itself felt. It has buried the weakened crust under a strong lid of 4 km,
+# and later 10 km, and the stretching at the surface spreads out again. Nothing
+# in the numerics complains: the flow converges, the level sets behave, mass is
+# conserved. **The model goes on working long after it has stopped describing a
+# rift.** How long a run means something has to be worked out from its boundary
+# conditions, and here the answer is about two million years.
+#
 # ## Extend this
 #
-# * Set `--heatflow 0.070` and look at the strength envelope first. Where does the brittle–ductile transition move, and does the rift get wider?
-# * Halve `--seed-km`. Does the fault population change, or only its position?
-# * Run with `--reini-steps 6` and find the step at which the invariant fires. Does it scale the way the table in section 3 suggests?
-# * Turn off strain weakening (set the final weakening factor to 1.0 in `geodynkit.lithosphere`) and re-run. How much of the localisation was the seed, and how much was the feedback?
-# * Compute the brittle–ductile transition depths from `strength_envelope` for several geotherms and predict, before running, which will give a narrow rift and which a wide one.
+# * Change `CRUST_KM` to 30 and to 50, look at the strength envelope first, and
+#   predict which rift will be narrower. Then run both.
+# * Set `SEED_KM` to 3 and to 25. When does the patch stop being a place for a
+#   rift to start and become a weak province?
+# * Run the model without a patch, with noise all through the crust
+#   (`seed_mode="random"`). Does a rift still form, and does another random field
+#   (`rng=1`) put it somewhere else?
+# * Give rock a memory that saturates later or weakens less: `weakest=0.5`. Is
+#   half of the weakening enough for a rift?
 #
-# **Next:** T11 takes the two limits found in section 6 seriously — adaptive mesh
-# refinement so the neck stays resolved, and a free surface so the model can
-# subside instead of importing rock through a lid.
+# **Next:** T11 takes the level top away and lets the surface move. The rift gets
+# a basin, the rock gets a weight, and the lithosphere has something to float on.
+#
+# ## References
+#
+# Anderson, D. G. (1965). Iterative procedures for nonlinear integral equations.
+# *Journal of the ACM*, 12(4), 547–560. https://doi.org/10.1145/321296.321305
+#
+# Duretz, T., de Borst, R., & Le Pourhiet, L. (2019). Finite thickness of shear
+# bands in frictional viscoplasticity and implications for lithosphere dynamics.
+# *Geochemistry, Geophysics, Geosystems*, 20(11), 5598–5616.
+# https://doi.org/10.1029/2019GC008531
+#
+# Gleason, G. C., & Tullis, J. (1995). A flow law for dislocation creep of quartz
+# aggregates determined with the molten salt cell. *Tectonophysics*, 247(1–4),
+# 1–23. https://doi.org/10.1016/0040-1951(95)00011-B
+#
+# Hirth, G., & Kohlstedt, D. (2003). Rheology of the upper mantle and the mantle
+# wedge: A view from the experimentalists. In J. Eiler (Ed.), *Inside the
+# Subduction Factory* (Geophysical Monograph 138, pp. 83–105). American
+# Geophysical Union. https://doi.org/10.1029/138GM06
+#
+# Naliboff, J., & Buiter, S. J. H. (2015). Rift reactivation and migration during
+# multiphase extension. *Earth and Planetary Science Letters*, 421, 58–67.
+# https://doi.org/10.1016/j.epsl.2015.03.050
+#
+# Pollock, S., Rebholz, L. G., & Vargun, D. (2023). Anderson acceleration for a
+# regularized Bingham model. *Numerical Methods for Partial Differential
+# Equations*, 39(5), 3874–3896. https://doi.org/10.1002/num.23028
+#
+# Rybacki, E., Gottschalk, M., Wirth, R., & Dresen, G. (2006). Influence of water
+# fugacity and activation volume on the flow properties of fine-grained anorthite
+# aggregates. *Journal of Geophysical Research*, 111, B03203.
+# https://doi.org/10.1029/2005JB003663
+#
+# Walker, H. F., & Ni, P. (2011). Anderson acceleration for fixed-point
+# iterations. *SIAM Journal on Numerical Analysis*, 49(4), 1715–1735.
+# https://doi.org/10.1137/10078356X
