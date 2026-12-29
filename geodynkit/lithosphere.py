@@ -1,33 +1,34 @@
 """
 Rheological and thermal scaffolding for lithospheric extension and shortening.
 
-Part 3 of the suite needs a *geologically defensible* lithosphere, not just a
-solver. This module holds that: layer structure, dislocation-creep flow laws,
-Drucker-Prager yielding with strain weakening, and a conductive geotherm.
-
-Everything here is pure NumPy. That is deliberate — it means the setup can be
+What the lithosphere models of Parts 3 and 5 are made of: layer structure,
+dislocation creep, Drucker-Prager yielding with strain weakening, and
+conductive geotherms. Everything here is plain NumPy, so a set-up can be
 inspected, plotted and tested before any finite-element code runs, and the
-classic first check on a lithospheric model (the strength envelope) needs no
-solver at all.
+first check on any lithosphere model, its strength envelope, needs no solver.
 
-Parameter provenance
---------------------
-The values follow the standard continental-extension setup of
+Where the numbers come from
+---------------------------
+The column, its friction and cohesion and the way they weaken follow the
+continental-extension set-up of
 
     Naliboff, J. and Buiter, S. (2015), Rift reactivation and migration during
     multiphase extension, Earth Planet. Sci. Lett. 421, 58-67.
     https://doi.org/10.1016/j.epsl.2015.03.050
 
-as configured in ASPECT's `continental_extension` cookbook. The flow laws
-themselves come from the experimental rock-mechanics literature:
+as configured in ASPECT's `continental_extension` cookbook. The flow laws are
+those of the laboratory:
 
-    wet quartzite   — Rutter & Brodie (2004), J. Struct. Geol. 26, 2011-2023
-    wet anorthite   — Rybacki et al. (2006), J. Geophys. Res. 111, B03203
-    dry olivine     — Hirth & Kohlstedt (2004), AGU Geophys. Monogr. 138, 83-105
+    wet quartzite   Gleason & Tullis (1995), Tectonophysics 247, 1-23,
+                    https://doi.org/10.1016/0040-1951(95)00011-B
+    wet anorthite   Rybacki et al. (2006), J. Geophys. Res. 111, B03203, at a
+                    water fugacity of 1 MPa,
+                    https://doi.org/10.1029/2005JB003663
+    dry olivine     Hirth & Kohlstedt (2003), AGU Geophys. Monogr. 138, 83-105,
+                    https://doi.org/10.1029/138GM06
 
-Numerical *parameter values* are facts from the published literature and are
-reproduced here with citation. No code is taken from ASPECT, which is GPL-2 and
-therefore incompatible with this suite's BSD-3 licence.
+`laboratory_prefactor` converts their constants to the form a model needs. The
+values are taken from these publications; no code is taken from ASPECT.
 """
 
 from dataclasses import dataclass
@@ -36,15 +37,33 @@ import numpy as np
 
 __all__ = [
     "Layer", "UPPER_CRUST", "LOWER_CRUST", "MANTLE_LITHOSPHERE", "ASTHENOSPHERE",
-    "DEFAULT_COLUMN", "R_GAS",
+    "DEFAULT_COLUMN", "R_GAS", "laboratory_prefactor",
     "geotherm", "heat_flow_for_base_temperature", "scaled_column",
     "heat_flow_for_moho_temperature", "plate_geotherm",
     "dislocation_creep_viscosity", "drucker_prager_yield_stress",
     "strain_weakening_factor", "effective_viscosity", "strength_envelope",
+    "half_width",
 ]
 
 #: Universal gas constant, J/(mol K).
 R_GAS = 8.314
+
+
+def laboratory_prefactor(A, n):
+    """The prefactor of a published flow law, in the form the models use.
+
+    A creep experiment squeezes a cylinder and reports its axial strain rate as
+    ``A`` (MPa^-n s^-1) times the differential stress to the power ``n``. A model
+    works with the second invariants of strain rate and stress instead. For a
+    cylinder in compression the differential stress is sqrt(3) times the stress
+    invariant and the axial strain rate 2 / sqrt(3) times the strain-rate
+    invariant, so the same law written in invariants has
+
+        A_II = 3^((n + 1) / 2) / 2 * A
+
+    and a factor 10^(-6 n) takes MPa to Pa. Returns A_II in Pa^-n s^-1.
+    """
+    return 3.0 ** ((n + 1.0) / 2.0) / 2.0 * A * 1e-6 ** n
 
 
 @dataclass(frozen=True)
@@ -56,7 +75,8 @@ class Layer:
         eta = 0.5 * A^(-1/n) * epsII^((1-n)/n) * exp((E + P V) / (n R T))
 
     with ``A`` the prefactor, ``n`` the stress exponent, ``E`` the activation
-    energy and ``V`` the activation volume.
+    energy, ``V`` the activation volume and epsII the second invariant of the
+    strain rate, sqrt(0.5 e:e).
     """
 
     name: str
@@ -72,26 +92,32 @@ class Layer:
     cohesion: float = 20e6     # Pa
 
 
-# Naliboff & Buiter (2015) column, as in ASPECT's continental_extension cookbook.
+# The column of Naliboff & Buiter (2015): wet quartzite over wet anorthite over
+# dry olivine. The creep rate of wet anorthite is proportional to the fugacity of
+# water, which is in the units of its prefactor and taken as 1 MPa here.
 UPPER_CRUST = Layer("upper crust", 20.0, 2700.0,
-                    prefactor=1.37e-26, stress_exponent=4.0,
+                    prefactor=laboratory_prefactor(1.1e-4, 4.0),
+                    stress_exponent=4.0,
                     activation_energy=223e3, activation_volume=0.0,
                     heat_production=1.00e-6)
 
 LOWER_CRUST = Layer("lower crust", 20.0, 2900.0,
-                    prefactor=5.71e-23, stress_exponent=3.0,
+                    prefactor=laboratory_prefactor(10**0.2, 3.0),
+                    stress_exponent=3.0,
                     activation_energy=345e3, activation_volume=0.0,
                     heat_production=0.25e-6)
 
 MANTLE_LITHOSPHERE = Layer("mantle lithosphere", 60.0, 3300.0,
-                           prefactor=7.37e-15, stress_exponent=3.5,
+                           prefactor=laboratory_prefactor(1.1e5, 3.5),
+                           stress_exponent=3.5,
                            activation_energy=530e3, activation_volume=18e-6,
                            heat_production=0.0)
 
 #: Same flow law as the mantle lithosphere; separated because it is
 #: thermally, not compositionally, distinct.
 ASTHENOSPHERE = Layer("asthenosphere", 0.0, 3300.0,
-                      prefactor=7.37e-15, stress_exponent=3.5,
+                      prefactor=laboratory_prefactor(1.1e5, 3.5),
+                      stress_exponent=3.5,
                       activation_energy=530e3, activation_volume=18e-6,
                       heat_production=0.0)
 
@@ -113,10 +139,9 @@ def geotherm(depth_km, column=DEFAULT_COLUMN, surface_T=273.0,
 
     Returns temperature in K at each ``depth_km``.
 
-    The alternative — a linear geotherm — is a common shortcut and a bad one
-    for extension models: it puts the brittle-ductile transition in the wrong
-    place, because the crustal heat production that steepens the shallow
-    geotherm is precisely what weakens the lower crust.
+    A straight line between the same two end temperatures would make the crust
+    too cold: heat production is what steepens the geotherm near the surface,
+    and so what brings the brittle-ductile transitions up.
     """
     depth_km = np.atleast_1d(np.asarray(depth_km, dtype=float))
     T = np.empty_like(depth_km)
@@ -150,16 +175,13 @@ def heat_flow_for_base_temperature(T_base, column=DEFAULT_COLUMN,
                                    surface_T=273.0):
     """Surface heat flow that puts ``T_base`` at the bottom of ``column``.
 
-    Specifying a surface heat flow and reading off whatever basal temperature
-    results is backwards for a comparative experiment: it lets the mantle
-    potential temperature drift between cases, so a "geotherm sweep" quietly
-    becomes a sweep over different planets. Pin the base -- it is the mantle
-    adiabat, around 1600 K -- and let the surface flux be whatever the column
-    requires.
+    For comparing columns this is the way round to work. The temperature at the
+    base belongs to the mantle adiabat, around 1600 K, and is the same under
+    all of them; the surface heat flow is what differs. Prescribing the heat
+    flow would give each column a mantle of its own.
 
-    The steady conductive geotherm is affine in the surface flux, so this is
-    exact rather than iterative: evaluate the profile at q0 = 0 and q0 = 1 and
-    invert.
+    The steady geotherm is a linear function of the surface heat flow, so two
+    evaluations determine it exactly.
     """
     depth = sum(l.thickness_km for l in column)
     a = float(np.atleast_1d(geotherm(depth, column, surface_T, 0.0))[0])
@@ -259,9 +281,9 @@ def dislocation_creep_viscosity(layer, T, strain_rate, pressure=0.0):
 
         eta = 0.5 A^(-1/n) epsII^((1-n)/n) exp((E + P V) / (n R T))
 
-    Strongly non-Newtonian: with n ~ 3-4, doubling the strain rate drops the
-    viscosity by roughly a factor of two, which is what allows shear zones to
-    run away.
+    With n between 3 and 4, doubling the strain rate lowers the viscosity by
+    about 40 percent: rock that shears faster is weaker, which helps shear zones
+    to localise.
     """
     n = layer.stress_exponent
     return (0.5 * layer.prefactor ** (-1.0 / n)
@@ -317,12 +339,16 @@ def effective_viscosity(layer, T, strain_rate, pressure, plastic_strain=0.0,
 
 def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
                       plastic_strain=0.0, temperature=None, **kw):
-    """Differential stress supported at each depth — the classic sanity check.
+    """Differential stress supported at each depth at a given strain rate.
 
     Returns a dict with depth, temperature, pressure, the ductile and brittle
-    stresses separately, and the governing (weaker) one. Plotting this is the
-    first thing to do with any lithospheric setup: if the brittle-ductile
-    transitions are in the wrong place, nothing downstream will be right.
+    stresses separately, and the governing (weaker) one. Plot it before running
+    any lithosphere model: it shows where the brittle-ductile transitions are and
+    which layers can flow.
+
+    Both stresses are differential stresses. In plane strain that is twice the
+    second invariant, so creep supports 4 eta epsII and rock yields at
+    2 (C cos phi + P sin phi).
 
     The temperature is the steady geotherm of the column unless ``temperature``
     (K, at ``depth_km``) is given.
@@ -346,7 +372,7 @@ def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
         k = min(np.searchsorted(boundaries, d, side="right"), len(column) - 1)
         lay = column[k]
         eta = dislocation_creep_viscosity(lay, T[i], strain_rate, P[i])
-        ductile[i] = 2.0 * eta * strain_rate
+        ductile[i] = 4.0 * eta * strain_rate
         w = strain_weakening_factor(plastic_strain)
         brittle[i] = 2.0 * drucker_prager_yield_stress(
             P[i], lay.friction_deg, lay.cohesion, w)
@@ -355,3 +381,31 @@ def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
                 ductile_MPa=ductile / 1e6, brittle_MPa=brittle / 1e6,
                 strength_MPa=np.minimum(ductile, brittle) / 1e6,
                 strain_rate=strain_rate)
+
+
+# --------------------------------------------------------------------------
+# Reading a deformed model
+# --------------------------------------------------------------------------
+def half_width(x_km, vx):
+    """Width (km) of the part of a profile that takes up half its deformation.
+
+    ``vx`` is the horizontal velocity along ``x_km``, at the surface for
+    instance. Its gradient is the local rate of stretching, or of shortening
+    where the ends approach each other. The fastest-deforming parts are
+    collected first, wherever they are, until together they account for half of
+    the total; the answer is how much of the profile that took. It is half the
+    profile when everything deforms alike and the width of the outcrop when
+    one shear zone does all the work. Parts that deform the other way are left
+    out.
+    """
+    x, v = np.asarray(x_km, float), np.asarray(vx, float)
+    size = np.diff(x)
+    taken = np.maximum(np.diff(v) * np.sign(v[-1] - v[0]), 0.0)
+    order = np.argsort(taken / size)[::-1]
+    size, taken = size[order], taken[order]
+    before = np.concatenate([[0.0], np.cumsum(taken)])
+    half = 0.5 * before[-1]
+    k = min(int(np.searchsorted(before, half, side="left")), taken.size) - 1
+    k = max(k, 0)
+    part = (half - before[k]) / taken[k] if taken[k] > 0 else 0.0
+    return float(size[:k].sum() + part * size[k])

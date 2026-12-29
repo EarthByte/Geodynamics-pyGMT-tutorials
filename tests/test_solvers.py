@@ -454,6 +454,69 @@ def test_strength_envelope_has_three_layer_structure():
     assert e["strength_MPa"].max() > 100           # a real strength peak
 
 
+def test_flow_laws_are_the_published_ones():
+    """The layers' prefactors, against two set-ups that use the same laws.
+
+    ASPECT's continental-extension cookbook lists the three prefactors, in the
+    same form as here; Beaumont et al. (2004, their Table 1) write wet
+    quartzite as eta = B e^((1-n)/n) exp(Q/nRT) with B = 2.92e6 Pa s^(1/4). A slip
+    in the units or in the change from a laboratory cylinder to invariants
+    shows up here and nowhere else: a model with the wrong constant runs just
+    as happily.
+    """
+    from geodynkit.lithosphere import LOWER_CRUST, MANTLE_LITHOSPHERE, UPPER_CRUST
+    for layer, published in ((UPPER_CRUST, 8.57e-28), (LOWER_CRUST, 7.13e-18),
+                             (MANTLE_LITHOSPHERE, 6.51e-16)):
+        assert layer.prefactor == pytest.approx(published, rel=2e-3)
+    B = 0.5 * UPPER_CRUST.prefactor ** (-1.0 / UPPER_CRUST.stress_exponent)
+    assert B == pytest.approx(2.92e6, rel=2e-3)
+
+
+def test_laboratory_prefactor_reproduces_the_experiment():
+    """Squeeze a cylinder: the invariant law must return its axial strain rate."""
+    from geodynkit.lithosphere import laboratory_prefactor
+    A, n, stress = 1.1e-4, 4.0, 80.0                    # MPa^-n/s, -, MPa
+    axial = A * stress**n
+    e = np.diag([axial, -axial / 2.0, -axial / 2.0])     # incompressible cylinder
+    s = np.diag([2.0, -1.0, -1.0]) / 3.0 * stress * 1e6  # its deviatoric stress, Pa
+    second = lambda t: np.sqrt(0.5 * (t * t).sum())
+    assert laboratory_prefactor(A, n) * second(s)**n == pytest.approx(second(e))
+
+
+def test_strength_envelope_is_what_the_models_support():
+    """The envelope and the viscosity the models use must be the same rock.
+
+    In plane strain the differential stress is 4 eta e. With eta the weaker of
+    creep and yielding, as the solver takes it, that has to be the envelope,
+    at every depth where the viscosity is inside its limits.
+    """
+    from geodynkit import lithosphere as LI
+    rate = 1e-15
+    e = LI.strength_envelope(strain_rate=rate)
+    bounds = np.cumsum([l.thickness_km for l in LI.DEFAULT_COLUMN])
+    layer = np.minimum(np.searchsorted(bounds, e["depth_km"], side="right"), 2)
+    eta = np.array([LI.effective_viscosity(LI.DEFAULT_COLUMN[k], T, rate, P)
+                    for k, T, P in zip(layer, e["temperature"], e["pressure"])])
+    inside = (eta > 1.001e18) & (eta < 0.999e26)
+    assert inside.mean() > 0.9
+    assert np.allclose((4.0 * eta * rate / 1e6)[inside], e["strength_MPa"][inside])
+
+
+def test_half_width_of_known_profiles():
+    """Even stretching, one shear zone, two of them, and shortening."""
+    from geodynkit.lithosphere import half_width
+    x = np.linspace(0.0, 200.0, 401)
+    even = np.interp(x, [0, 200], [-1, 1])
+    assert half_width(x, even) == pytest.approx(100.0)
+    zone = lambda at, width: np.interp(x, [at - width / 2, at + width / 2], [0, 1])
+    assert half_width(x, zone(120.0, 20.0)) == pytest.approx(10.0)
+    assert half_width(x, zone(50.0, 10.0) + zone(150.0, 10.0)) == pytest.approx(10.0)
+    assert half_width(x, -zone(120.0, 20.0)) == pytest.approx(10.0)    # shortening
+    # a block that moves back against the trend does not count as deforming
+    backwards = zone(60.0, 20.0) - 0.3 * zone(100.0, 10.0) + 0.3 * zone(140.0, 60.0)
+    assert half_width(x, backwards) < 15.0
+
+
 def test_dislocation_creep_is_non_newtonian():
     """n ~ 4 means an order of magnitude in strain rate is ~3/4 in viscosity."""
     from geodynkit.lithosphere import UPPER_CRUST, dislocation_creep_viscosity
