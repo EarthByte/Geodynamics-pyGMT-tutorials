@@ -3,6 +3,7 @@ name: CI
 on:
   push: {branches: [main]}
   pull_request:
+  workflow_dispatch:            # and by hand, from the Actions page
   schedule:
     - cron: "0 15 * * 0"        # weekly full run, Sunday
 
