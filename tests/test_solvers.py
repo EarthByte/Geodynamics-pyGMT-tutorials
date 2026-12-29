@@ -11,7 +11,12 @@ import numpy as np
 import pytest
 
 from geodynkit.advection import advect_1d, courant_dt
-from geodynkit.convection import BLANKENBACH_1A, ConvectionModel
+from geodynkit.convection import (
+    BLANKENBACH_1A,
+    ConvectionModel,
+    heat_fluxes,
+    nusselt_number,
+)
 from geodynkit.diffusion import (
     diffusion_stability_dt,
     gaussian_analytic_1d,
@@ -350,26 +355,73 @@ def test_block_sinks_fastest_with_the_harmonic_mean():
 
 
 # ------------------------------------------------------------- convection
-@pytest.mark.slow
-def test_blankenbach_richardson_extrapolation():
-    """Two resolutions, extrapolated, must land on the published benchmark.
+def test_heat_budget_closes_for_any_field():
+    """What a step adds to the box is what crossed its top and bottom.
 
-    Neither resolution alone is close — that is the point, and the lesson of
-    notebook 06. The error roughly halves as the grid doubles, so the
-    Richardson estimate is worth far more than either raw number.
+    The fluxes are differences between neighbours, so this holds for any
+    temperature and any velocity, balanced or not, to round-off.
+    """
+    rng = np.random.default_rng(3)
+    model = ConvectionModel(nx=20, nz=12, Ra=3e4, aspect=1.5)
+    model.T = rng.uniform(0.0, 1.0, model.T.shape)
+    model.solve_flow()
+    dx, dz = model.grid.dx, model.grid.dz
+    start = model.T.copy()
+    qx, qz = heat_fluxes(start, model.vx, model.vz, dx, dz)
+    dt = model.timestep()
+    gained = (model.T.sum() - start.sum()) * dx * dz
+    through_walls = dt * (qz[0].sum() - qz[-1].sum()) * dx
+    assert abs(gained - through_walls) < 1e-12 * abs(through_walls)
+    assert np.abs(qx[:, [0, -1]]).max() < 1e-12
+    # the wall fluxes are the Nusselt numbers the model reports (q is positive downwards)
+    assert np.isclose(-qz[0].mean(), nusselt_number(start, dz))
+    assert np.isclose(-qz[-1].mean(), nusselt_number(start, dz, where="bottom"))
+
+
+def test_convection_steady_state_does_not_depend_on_the_timestep():
+    """Advection and conduction are applied in one step from one field, so a
+    field that has stopped changing solves the discrete steady equations."""
+    steady = []
+    for safety in (0.8, 0.4):
+        model = ConvectionModel(nx=12, nz=12, Ra=BLANKENBACH_1A["Ra"])
+        while model.rate > 1e-9 and model.step < 50000:
+            model.timestep(safety=safety)
+        assert model.rate <= 1e-9
+        steady.append((model.nusselt(), model.nusselt("bottom"), model.v_rms()))
+    assert np.allclose(steady[0], steady[1], rtol=1e-8)
+    assert np.isclose(steady[0][0], steady[0][1], rtol=1e-8)     # heat in equals heat out
+
+
+def test_blankenbach_richardson_extrapolation():
+    """Two grids and the scheme's order must land on the published benchmark.
+
+    Neither grid alone is within a tenth of a percent, and extrapolated at
+    second order they are within a twentieth of that: the lesson of T06.
     """
     results = {}
     for n in (16, 32):
         model = ConvectionModel(nx=n, nz=n, Ra=BLANKENBACH_1A["Ra"])
-        model.run(max_steps=4000, tol=1e-4)
-        results[n] = model.v_rms()
+        model.run(tol=1e-4)
+        assert model.rate < 1e-4
+        results[n] = np.array([model.nusselt(), model.v_rms()])
+    published = np.array([BLANKENBACH_1A["Nu"], BLANKENBACH_1A["v_rms"]])
+    alone = np.abs(results[32] / published - 1)
+    extrapolated = np.abs((4 * results[32] - results[16]) / 3 / published - 1)
+    assert np.all(alone > 1e-3) and np.all(alone < 1e-2)
+    assert np.all(extrapolated < 2e-4), extrapolated
 
-    extrapolated = results[32] - (results[16] - results[32])
-    rel = abs(extrapolated - BLANKENBACH_1A["v_rms"]) / BLANKENBACH_1A["v_rms"]
-    assert rel < 0.05, (
-        f"extrapolated v_rms {extrapolated:.3f} vs published "
-        f"{BLANKENBACH_1A['v_rms']:.3f} ({rel:.1%} off)"
-    )
+
+@pytest.mark.slow
+def test_convection_converges_at_second_order():
+    """Three grids, each twice as fine: the differences fall by four."""
+    values = []
+    for n in (16, 32, 64):
+        model = ConvectionModel(nx=n, nz=n, Ra=BLANKENBACH_1A["Ra"])
+        model.run(tol=1e-4)
+        values.append((model.nusselt(), model.v_rms()))
+    values = np.array(values)
+    order = np.log2((values[1] - values[0]) / (values[2] - values[1]))
+    assert np.all(order > 1.9) and np.all(order < 2.1), order
 
 
 # ------------------------------------------------------- lithosphere setup
