@@ -11,8 +11,18 @@ reproduces that inside the image, with no Kubernetes and no BinderHub:
   2. the Hub spawns the image's own `jupyterhub-singleuser` (the one on PATH,
      not the virtual environment's);
   3. a scripted browser logs in, waits for the server, opens JupyterLab through
-     the OAuth redirects, starts a kernel and runs a cell in it over the
-     websocket, and asks for the nbgitpuller page.
+     the OAuth redirects and fetches the scripts its page loads, starts a kernel
+     and runs a cell in it over the websocket, and asks for the nbgitpuller
+     page;
+  4. many more kernels are started one after another, and each is sent a cell
+     the moment its websocket opens.
+
+Step 4 is there because a kernel can fail to start in a way that a single try
+seldom shows. A cell that arrives while a new kernel is still answering the
+server's first questions is the hardest case for it, and a kernel that loses
+that cell looks idle and never runs it. The default of 150 kernels, with the
+two Hub versions the publish workflow asks for, makes 300 starts for each image:
+a fault that strikes one start in a hundred is caught 19 times in 20.
 
 Run it in the image, as the image's own user, once per Hub version of interest
 (check_image.sh does this for the versions it is given):
@@ -106,7 +116,13 @@ def step(name, ok, detail=""):
 
 
 def run_cell(base, session, kernel_id, code, timeout=120):
-    """Execute `code` in a kernel over the websocket, as a notebook does."""
+    """Execute `code` in a kernel over the websocket, as a notebook does.
+
+    The cell is sent once, the moment the websocket is open, and the kernel has
+    `timeout` seconds to reply. Returns the reply's status and what the cell
+    printed. With no reply the status says what the kernel did do, which tells
+    a cell that is slow from a request that was never read.
+    """
     import websocket  # websocket-client, a dependency of jupyter_server
 
     cookies = "; ".join(f"{c.name}={c.value}" for c in session.cookies)
@@ -114,34 +130,71 @@ def run_cell(base, session, kernel_id, code, timeout=120):
            + f"/user/{USER}/api/kernels/{kernel_id}/channels")
     ws = websocket.create_connection(url, header=[f"Cookie: {cookies}"],
                                      origin=base, timeout=timeout)
-    msg_id = uuid.uuid4().hex
-    ws.send(json.dumps({
-        "header": {"msg_id": msg_id, "msg_type": "execute_request",
-                   "username": USER, "session": uuid.uuid4().hex,
-                   "version": "5.3"},
-        "parent_header": {}, "metadata": {}, "channel": "shell",
-        "content": {"code": code, "silent": False, "store_history": False,
-                    "user_expressions": {}, "allow_stdin": False},
-    }))
-    printed, status = "", None
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        msg = json.loads(ws.recv())
-        if msg.get("parent_header", {}).get("msg_id") != msg_id:
-            continue
-        kind = msg["header"]["msg_type"]
-        if kind == "stream":
-            printed += msg["content"]["text"]
-        elif kind == "error":
-            printed += "\n".join(msg["content"]["traceback"])
-        elif kind == "execute_reply":
-            status = msg["content"]["status"]
-            break
-    ws.close()
-    return status, printed.strip()
+
+    def send(msg_type, content, channel="shell"):
+        msg_id = uuid.uuid4().hex
+        ws.send(json.dumps({
+            "header": {"msg_id": msg_id, "msg_type": msg_type, "username": USER,
+                       "session": uuid.uuid4().hex, "version": "5.3"},
+            "parent_header": {}, "metadata": {}, "channel": channel,
+            "content": content}))
+        return msg_id
+
+    def answers(msg_id, seconds):
+        """What comes back for msg_id: everything up to its reply and the
+        `idle` that follows the last output, whichever order they come in."""
+        got, replied, idle = [], False, False
+        deadline = time.time() + seconds
+        while time.time() < deadline and not (replied and idle):
+            ws.settimeout(max(0.1, deadline - time.time()))
+            try:
+                msg = json.loads(ws.recv())
+            except websocket.WebSocketTimeoutException:
+                break
+            if msg.get("parent_header", {}).get("msg_id") != msg_id:
+                continue
+            got.append(msg)
+            kind = msg["header"]["msg_type"]
+            if kind.endswith("_reply"):
+                # the reply is what counts; give trailing output ten seconds
+                replied, deadline = True, min(deadline, time.time() + 10)
+            elif kind == "status" and msg["content"]["execution_state"] == "idle":
+                idle = True
+        return got
+
+    try:
+        got = answers(send("execute_request", {
+            "code": code, "silent": False, "store_history": False,
+            "user_expressions": {}, "allow_stdin": False}), timeout)
+        kinds = [msg["header"]["msg_type"] for msg in got]
+        printed = "".join(
+            msg["content"]["text"] if kind == "stream"
+            else "\n".join(msg["content"]["traceback"]) if kind == "error" else ""
+            for kind, msg in zip(kinds, got)).strip()
+        if "execute_reply" in kinds:
+            return got[kinds.index("execute_reply")]["content"]["status"], printed
+        if "execute_input" in kinds:
+            did = "the kernel started the cell and did not finish it"
+        elif answers(send("kernel_info_request", {}, "control"), 10):
+            did = ("the kernel answers on its control channel and never read "
+                   "the request on its shell channel")
+        else:
+            did = "the kernel answers on neither its shell nor its control channel"
+        return f"no reply in {timeout} s: {did}", printed
+    finally:
+        ws.close()
 
 
-def browse(base, cell, wait):
+def outcome(status, printed):
+    """One line for the log: the cell's last line, or what went wrong."""
+    last = re.sub(r"\x1b\[[0-9;]*m", "", printed).splitlines()[-1] if printed else ""
+    if status == "ok":
+        return last or "status ok, nothing printed"
+    said = status if status.startswith("no reply") else f"status {status}"
+    return said + (f" -- {last}" if last else "")
+
+
+def browse(base, cell, wait, kernels):
     s = requests.Session()
 
     r = s.get(f"{base}/hub/login", timeout=30)
@@ -182,6 +235,26 @@ def browse(base, cell, wait):
          and "jupyter-config-data" in r.text and through_hub,
          f"HTTP {r.status_code} at {r.url}; redirects {hops}")
 
+    # The page is a shell: JupyterLab is the script it names and the extensions
+    # its configuration lists. A server that answers the page and refuses those
+    # shows the student a blank tab.
+    config = json.loads(re.search(
+        r'<script id="jupyter-config-data"[^>]*>(.*?)</script>', r.text, re.S).group(1))
+    wanted = re.findall(r'<script[^>]*\ssrc="([^"]+)"', r.text)
+    wanted += [f"{config['fullLabextensionsUrl']}/{ext['name']}/{ext['load']}"
+               for ext in config.get("federated_extensions") or []]
+    sizes, refused = [], []
+    for path in wanted:
+        got = s.get(base + path, timeout=60)
+        if got.status_code == 200 and got.content:
+            sizes.append(len(got.content))
+        else:
+            refused.append(f"HTTP {got.status_code} for {path}")
+    step("JupyterLab's scripts load", bool(wanted) and not refused,
+         "; ".join(refused) if refused else
+         f"{len(sizes)} files, {sum(sizes) / 1e6:.1f} MB" if wanted else
+         "the page names no script")
+
     r = s.get(f"{base}/user/{USER}/api/status", timeout=30)
     step("authenticated API call", r.status_code == 200 and "started" in r.text,
          f"HTTP {r.status_code}")
@@ -190,16 +263,40 @@ def browse(base, cell, wait):
                  if c.name == "_xsrf" and c.path.startswith(f"/user/{USER}")),
                 None)
     headers = {"X-XSRFToken": xsrf} if xsrf else {}
-    r = s.post(f"{base}/user/{USER}/api/kernels", json={"name": "python3"},
-               headers=headers, timeout=60)
+
+    def start_kernel():
+        return s.post(f"{base}/user/{USER}/api/kernels", json={"name": "python3"},
+                      headers=headers, timeout=60)
+
+    def stop_kernel(kernel_id):
+        s.delete(f"{base}/user/{USER}/api/kernels/{kernel_id}", headers=headers,
+                 timeout=60)
+
+    r = start_kernel()
     step("start a Python kernel", r.status_code == 201, f"HTTP {r.status_code}")
     kernel_id = r.json()["id"]
-
     status, printed = run_cell(base, s, kernel_id, cell)
-    step("run a cell over the websocket", status == "ok",
-         printed.splitlines()[-1] if printed else f"status {status}")
-    s.delete(f"{base}/user/{USER}/api/kernels/{kernel_id}", headers=headers,
-             timeout=30)
+    step("run a cell over the websocket", status == "ok", outcome(status, printed))
+    stop_kernel(kernel_id)
+
+    # The same again, many times, with a cell that takes no time: what is
+    # tested is the kernel's start, and each kernel is sent its cell at once.
+    slowest = 0.0
+    for n in range(1, kernels + 1):
+        t0 = time.time()
+        r = start_kernel()
+        if r.status_code != 201:
+            step(f"kernel {n} of {kernels} starts", False, f"HTTP {r.status_code}")
+        kernel_id = r.json()["id"]
+        status, printed = run_cell(base, s, kernel_id, "print(6 * 7)", timeout=60)
+        if (status, printed) != ("ok", "42"):
+            step(f"kernel {n} of {kernels} runs the cell it is sent as it starts",
+                 False, outcome(status, printed))
+        slowest = max(slowest, time.time() - t0)
+        stop_kernel(kernel_id)
+    if kernels:
+        step(f"{kernels} more kernels each ran the cell they were sent as they started",
+             True, f"the slowest took {slowest:.1f} s")
 
     r = s.get(f"{base}/user/{USER}/git-pull",
               params={"repo": "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials"},
@@ -222,6 +319,9 @@ def main():
         "print('firedrake', version('firedrake'), '| gadopt', "
         "version('gadopt'), '| pygmt', version('pygmt'))"),
         help="code to run in the kernel")
+    ap.add_argument("--kernels", type=int, default=150,
+                    help="further kernels to start, each sent a cell at once "
+                         "(default 150; 0 for a quick look)")
     ap.add_argument("--hub-requires", action="append", default=[],
                     metavar="REQUIREMENT",
                     help="extra requirement for the Hub's environment, for an "
@@ -272,7 +372,7 @@ def main():
             raise Failed("the Hub did not answer within 90 s")
         log(f"Hub {hub_version} is up; image's single-user server is "
             f"{jupyterhub.__version__}")
-        browse(base, args.cell, args.wait)
+        browse(base, args.cell, args.wait, args.kernels)
         ok = True
     except Failed as exc:
         log(f"FAILED: {exc}")

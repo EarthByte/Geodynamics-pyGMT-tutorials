@@ -10,7 +10,8 @@
 # argument is a JupyterHub version: for each one the image's own
 # `jupyterhub-singleuser` is launched behind a real Hub of that version and
 # logged in to (hub_launch_test.py), which needs network access from inside the
-# container to install the Hub.
+# container to install the Hub. A launch runs a cell in one kernel and then in
+# 150 more, each sent its cell as it starts, and takes about three minutes.
 #
 # The publish workflow runs this on each architecture's freshly built image and
 # only then creates the tag, so a tag that exists is an image that passed.

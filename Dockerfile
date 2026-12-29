@@ -37,9 +37,20 @@ COPY image-constraints.txt /opt/image-constraints.txt
 # fails on Binder with
 #   exec: "jupyterhub-singleuser": executable file not found in $PATH
 # which says nothing about the actual omission.
+#
+# ipykernel is named because the base image's own is replaced. Releases 7.0.0
+# to 7.3.0 read requests from the kernel's shell socket in one place and write
+# the replies to it in another, and a request that arrives during a reply can
+# stay unread for good: the kernel sits idle and the cell never runs. With the
+# base image's 7.2.0 that struck between 1 and 3 kernel starts in 100 behind a
+# Hub. The pin is 6.31.0, the last release in which one stream does both, and
+# it needs nothing newer than the base image holds; 7.4.0 repairs the 7 series
+# but asks for a newer tornado and jupyter_client than the base image's. Drop
+# ipykernel from this line and from image-constraints.txt when the base image
+# ships 7.4.0 or later.
 RUN pip install --no-cache-dir -c /opt/image-constraints.txt \
         gadopt pygmt xarray netCDF4 imageio imageio-ffmpeg \
-        jupyterhub jupyterlab notebook nbgitpuller
+        jupyterhub jupyterlab notebook nbgitpuller ipykernel
 
 # pyGPlates, for T15. The wheel links against libGL even though nothing here
 # draws anything, so libgl1 is not optional -- without it the import fails with

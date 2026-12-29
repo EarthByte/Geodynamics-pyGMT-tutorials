@@ -10,6 +10,8 @@ unrelated edit can remove without anything else noticing:
 * the image exports ``NB_USER``, which ``.binder/Dockerfile`` relies on;
 * every package the image adds is installed at a pinned version, and G-ADOPT's
   pin belongs to the Firedrake release the base image carries;
+* the kernel is not one of the ipykernel releases that can lose a request, in
+  the image and in the environment files a laptop installs from;
 * every place that names an image tag names the same one.
 
 The checks that do need Docker are in ``tools/image-checks/``.
@@ -19,10 +21,15 @@ import re
 from pathlib import Path
 
 import pytest
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "ghcr.io/earthbyte/geodyn-pygmt"
 CONSTRAINTS = "/opt/image-constraints.txt"
+# ipykernel 7.0.0 to 7.3.0 read the kernel's shell socket in one place and write
+# to it in another. A request that arrives while a reply goes out can stay unread
+# for good: the kernel is idle and the cell never runs (ipython/ipykernel#1529).
+LOSES_REQUESTS = SpecifierSet(">=7.0.0,<7.4.0")
 
 
 def instructions(path):
@@ -141,6 +148,35 @@ def test_gadopt_belongs_to_the_base_image_firedrake():
         "Firedrake from source and the image build fails")
 
 
+def test_the_image_kernel_is_named_and_does_not_lose_requests():
+    names = [normalise(n) for words in pip_installs(ROOT / "Dockerfile")
+             for n in requested(words)]
+    assert "ipykernel" in names, (
+        "the Dockerfile no longer names ipykernel, so the image runs whichever "
+        "release the base image ships; name it, or show here that the base "
+        "image's own is sound")
+    version = pins()["ipykernel"]
+    assert not LOSES_REQUESTS.contains(version), (
+        f"image-constraints.txt pins ipykernel=={version}, one of the releases "
+        "that can leave a new kernel idle with a cell unread")
+
+
+@pytest.mark.parametrize("name, pattern", [
+    ("environment.yml", r"^\s*-\s*ipykernel\b([^#\n]*)"),
+    ("requirements.txt", r"^ipykernel\b([^#\n]*)"),
+])
+def test_environment_files_keep_those_kernels_out(name, pattern):
+    found = re.findall(pattern, (ROOT / name).read_text(), flags=re.M)
+    assert len(found) == 1, f"{name} should name ipykernel once, with the releases to avoid"
+    allowed = SpecifierSet(found[0].strip())
+    refused = [v for v in ("7.0.0", "7.0.1", "7.1.0", "7.2.0", "7.3.0")
+               if allowed.contains(v)]
+    assert not refused, f"{name} allows ipykernel {refused}, which can lose a request"
+    assert all(not LOSES_REQUESTS.contains(v) and allowed.contains(v)
+               for v in ("6.31.0", "7.4.0")), (
+        f"{name} should still allow the kernels that are sound: {found[0].strip()}")
+
+
 def tagged_mentions():
     """Every ``ghcr.io/earthbyte/geodyn-pygmt:<tag>`` in the repository's text files."""
     suffixes = {".md", ".py", ".yml", ".yaml", ".txt", ".toml", ".sh", ".cff", ".ipynb"}
@@ -181,6 +217,42 @@ def test_image_check_covers_what_notebooks_take_from_the_image():
     text = (ROOT / "tools" / "image-checks" / "check_image.sh").read_text()
     assert "GEODYN_PLATE_DIR" in text, "the plate reconstruction T15 reads is not checked"
     assert "base_case.py" in text, "the G-ADOPT base case T07 runs is not checked"
+
+
+def launch_kernels():
+    """(further kernels one launch starts, Hub versions the workflow launches behind)."""
+    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text()
+    kernels = int(re.search(r'"--kernels", type=int, default=(\d+)', launch).group(1))
+    workflow = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text()
+    # the command, with its continuation line: the image, then the Hub versions
+    command = re.search(r"bash \S*check_image\.sh((?:[^\n]*\\\n)*[^\n]*)", workflow).group(1)
+    hubs = re.findall(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])", command)
+    assert hubs, "the publish workflow no longer passes JupyterHub versions to check_image.sh"
+    return kernels, hubs
+
+
+def test_launch_test_starts_enough_kernels_to_see_a_rare_fault():
+    """The kernels started for each image, over the Hub versions the workflow
+    asks for, must catch a fault that strikes one start in a hundred 19 times
+    in 20."""
+    kernels, hubs = launch_kernels()
+    starts = kernels * len(hubs)
+    assert 0.99 ** starts <= 0.05, (
+        f"{starts} kernel starts for each image miss a 1-in-100 fault "
+        f"{0.99 ** starts:.0%} of the time")
+
+
+def test_texts_give_the_number_of_kernels_the_launch_starts():
+    kernels, hubs = launch_kernels()
+    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text()
+    assert f"The default of {kernels} kernels" in launch
+    assert f"makes {kernels * len(hubs)} starts for each image" in " ".join(launch.split())
+    gate = " ".join((ROOT / "tools" / "image-checks" / "check_image.sh").read_text().split())
+    assert f"then in # {kernels} more" in gate, "check_image.sh's header gives another number"
+    readme = " ".join((ROOT / "README.md").read_text().split())
+    for phrase in (f"each of {kernels + 1} kernels", f"starts {kernels} more kernels",
+                   f"{kernels * len(hubs)} starts for each image"):
+        assert phrase in readme, f"README.md no longer says {phrase!r}"
 
 
 def test_publish_workflow_checks_before_it_tags():

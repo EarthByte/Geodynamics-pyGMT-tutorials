@@ -204,6 +204,11 @@ jupyter lab
 `pip install pygmt` is **not** sufficient — pyGMT is a wrapper around the GMT C
 library, which pip will not install for you. Use conda/mamba, or the container.
 
+`environment.yml` keeps out ipykernel 7.0 to 7.3. Those releases can leave a
+newly started kernel idle with its first cell unread: the cell shows `[*]` and
+never finishes, until the kernel is restarted. In an older environment,
+`conda env update -f environment.yml` replaces the kernel.
+
 ### Everything, including G-ADOPT
 ```bash
 docker build -f Dockerfile -t geodyn-pygmt .
@@ -217,14 +222,17 @@ Every Python package the image adds to that base is pinned in
 `image-constraints.txt`, so a build made today holds the same versions the
 notebooks were run against. G-ADOPT is the pin that matters most: each G-ADOPT
 release needs the Firedrake release of the same number, and the base image
-fixes Firedrake.
+fixes Firedrake. One package of the base image is replaced: its ipykernel 7.2.0
+is one of the releases that can lose a kernel's first cell, and the image runs
+6.31.0.
 
 `tools/image-checks/check_image.sh <image>` checks an image, built locally or
 pulled: the whole stack imports in one interpreter, the image is fit to start
 on a BinderHub, it carries no stray CA certificates, and its packages are the
 pinned ones. Followed by JupyterHub versions (`check_image.sh <image> 6.3.0
 5.6.0`), it also starts the image's notebook server behind a real Hub of each
-version, logs in through it and runs a cell.
+version, logs in through it, loads JupyterLab's scripts and runs a cell in each
+of 151 kernels, started one after another.
 
 ### Publishing the image
 
@@ -246,7 +254,10 @@ requests, and for the `EarthByte` org to allow Actions to publish packages.
 The checks include a launch: the image's own `jupyterhub-singleuser` is started
 behind a real JupyterHub — the Hub version the image holds and the newest of
 the previous major series — logged in to through the Hub, and made to run a
-cell. That is what a BinderHub with a login does, without the BinderHub.
+cell. That is what a BinderHub with a login does, without the BinderHub. Each
+launch then starts 150 more kernels and sends each a cell as it starts, 300
+starts for each image: a kernel that loses a request does so in about one start
+in a hundred, which a single try seldom shows and 300 show 19 times in 20.
 
 One check is that the image does not set `SSL_CERT_FILE`,
 `REQUESTS_CA_BUNDLE` or `PIP_CERT`. That is not paranoia: anyone building behind
