@@ -53,7 +53,7 @@ Docker image or on a BinderHub.
 
 | # | Notebook | Runtime |
 |---|---|---|
-| 07 | G-ADOPT: finite elements, and the same plots | **2 min 41 s (measured)** |
+| 07 | G-ADOPT: finite elements, and the same plots | **2 min (measured)** |
 | 08 | Parallelism, measured rather than assumed | **95 s (measured)** |
 
 ### Part 3 — lithospheric deformation

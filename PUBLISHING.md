@@ -178,7 +178,7 @@ right home for this — mybinder.org's 2 GB and one-CPU-hour cap would not survi
 notebook T06, let alone the annulus.
 
 **Open `Notebooks/T07_gadopt_base_case.ipynb` and run it.** It is the real test:
-it exercises Firedrake, G-ADOPT and pyGMT together, and it took 2 min 41 s here
+it exercises Firedrake, G-ADOPT and pyGMT together, and it took 2 minutes here
 on two slow cores. If Nectar is faster, that number goes in the README.
 
 ---

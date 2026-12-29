@@ -233,7 +233,7 @@ for nx in GRIDS:
 # %% [markdown]
 # ## 6. So when does this suite actually need MPI?
 #
-# T07's base case took 2 min 41 s serial. Nothing in Part 1 or Part 2 needs
+# T07's base case took two minutes serial. Nothing in Part 1 or Part 2 needs
 # parallelism to fit the suite's runtime budget — which is exactly why
 # parallelism is a *topic here* rather than an invisible requirement everywhere.
 #
