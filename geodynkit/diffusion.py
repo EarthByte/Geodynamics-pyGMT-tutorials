@@ -203,11 +203,12 @@ def _laplacian_2d_matrix(nz, nx, kappa, dx, dz, dt, fixed):
                 continue
 
             A[k, k] = 1.0 + 2.0 * sx + 2.0 * sz
-            # Insulating sides fold the ghost node back onto the interior.
-            A[k, idx(i, j - 1) if not on_left else idx(i, j + 1)] = -sx
-            A[k, idx(i, j + 1) if not on_right else idx(i, j - 1)] = -sx
-            A[k, idx(i - 1, j) if not on_top else idx(i + 1, j)] = -sz
-            A[k, idx(i + 1, j) if not on_bot else idx(i - 1, j)] = -sz
+            # An insulating side folds its ghost node back onto the interior, so
+            # the one neighbour it has counts twice. The entries accumulate.
+            A[k, idx(i, j - 1) if not on_left else idx(i, j + 1)] += -sx
+            A[k, idx(i, j + 1) if not on_right else idx(i, j - 1)] += -sx
+            A[k, idx(i - 1, j) if not on_top else idx(i + 1, j)] += -sz
+            A[k, idx(i + 1, j) if not on_bot else idx(i - 1, j)] += -sz
     return A
 
 

@@ -12,7 +12,14 @@ import pytest
 
 from geodynkit.advection import advect_1d, courant_dt
 from geodynkit.convection import BLANKENBACH_1A, ConvectionModel
-from geodynkit.diffusion import gaussian_analytic_1d, solve_1d_explicit, solve_1d_implicit
+from geodynkit.diffusion import (
+    diffusion_stability_dt,
+    gaussian_analytic_1d,
+    solve_1d_explicit,
+    solve_1d_implicit,
+    solve_2d_explicit,
+    solve_2d_implicit,
+)
 from geodynkit.markers import MarkerSet, markers_to_grid
 from geodynkit.stokes import (
     StokesGrid,
@@ -54,6 +61,44 @@ def test_implicit_is_stable_at_large_timestep():
     assert np.all(np.isfinite(hist))
     assert hist[-1].max() <= T0.max() + 1e-12       # no spurious growth
     assert hist[-1].max() < 0.5 * T0.max()          # it did actually diffuse
+
+
+def _hot_block(nz=41, nx=61):
+    T = np.zeros((nz, nx))
+    T[15:25, 20:40] = 100.0
+    return T
+
+
+def test_implicit_2d_conserves_heat_between_insulating_walls():
+    """With no fixed side nothing can leave: the heat content, counted with half
+    weight on the walls and a quarter at the corners, must not change. A wall
+    that leaks shows here at once, however plausible the field looks."""
+    T0 = _hot_block()
+    weight = np.ones_like(T0)
+    weight[[0, -1], :] *= 0.5
+    weight[:, [0, -1]] *= 0.5
+    T = solve_2d_implicit(T0, 1.0, 1.0, 1.0, dt=200.0, nsteps=50, fixed=())
+    assert (weight * T).sum() == pytest.approx((weight * T0).sum(), rel=1e-12)
+    # ... and given long enough it ends uniform, at the mean it started with
+    assert T == pytest.approx((weight * T0).sum() / weight.sum(), abs=1e-6)
+
+
+def test_implicit_2d_leaves_a_steady_state_alone():
+    """A linear profile between two fixed sides is steady; insulating walls
+    beside it must not disturb it, at any timestep."""
+    z = np.linspace(0.0, 1.0, 31)
+    T0 = np.repeat((273.0 + 1300.0 * z)[:, None], 41, axis=1)
+    T = solve_2d_implicit(T0, 1.0, 1.0 / 30, 1.0 / 30, dt=10.0, nsteps=3,
+                          fixed=("top", "bottom"))
+    assert np.abs(T - T0).max() < 1e-6
+
+
+def test_implicit_2d_agrees_with_explicit_at_a_small_timestep():
+    T0 = _hot_block()
+    dt = 0.4 * diffusion_stability_dt(1.0, 1.0, 1.0, safety=1.0)
+    explicit = solve_2d_explicit(T0, 1.0, 1.0, 1.0, dt, 200, fixed=("top", "bottom"))
+    implicit = solve_2d_implicit(T0, 1.0, 1.0, 1.0, dt, 200, fixed=("top", "bottom"))
+    assert np.abs(implicit - explicit).max() < 0.01 * T0.max()
 
 
 # ---------------------------------------------------------------- advection
