@@ -94,19 +94,26 @@ class StokesGrid:
                 f"lz={self.lz:g}, ndof={self.ndof})")
 
 
-def centre_to_corner(field_c):
+def centre_to_corner(field_c, average="arithmetic"):
     """Average a cell-centred field (nz, nx) onto corners (nz+1, nx+1).
 
-    Used to get the shear viscosity from the normal viscosity. Note this is an
-    *arithmetic* mean; for viscosity contrasts of many orders of magnitude the
-    harmonic or geometric mean behaves better, which is a good discussion point
-    in the notebook. Edges are extended by nearest-neighbour.
+    Used to get the shear viscosity from the normal viscosity: each corner
+    takes the mean of the four cells around it, the edge cells being repeated
+    outwards. ``average`` is ``"arithmetic"``, ``"geometric"`` or
+    ``"harmonic"``. For a smooth viscosity the arithmetic mean keeps the solver
+    second order (T04). Where the viscosity jumps by orders of magnitude the
+    three give different flows, and T05 measures by how much.
     """
+    to, back = {
+        "arithmetic": (lambda v: v, lambda v: v),
+        "geometric": (np.log, np.exp),
+        "harmonic": (np.reciprocal, np.reciprocal),
+    }[average]
     nz, nx = field_c.shape
-    padded = np.pad(field_c, 1, mode="edge")
-    return 0.25 * (
+    padded = np.pad(to(np.asarray(field_c, dtype=float)), 1, mode="edge")
+    return back(0.25 * (
         padded[:-1, :-1] + padded[:-1, 1:] + padded[1:, :-1] + padded[1:, 1:]
-    )[: nz + 1, : nx + 1]
+    ))[: nz + 1, : nx + 1]
 
 
 def solve_stokes(grid, eta_c, rho_c, gz=9.81, bc="free-slip",

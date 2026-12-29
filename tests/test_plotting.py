@@ -264,3 +264,21 @@ def test_field_stack_draws_one_panel_per_field(tmp_path):
     fig.savefig(three, dpi=dpi)
     added = plt.imread(three).shape[0] - plt.imread(one).shape[0]
     assert added == pytest.approx(2 * (panel_cm + gap_cm) / 2.54 * dpi, abs=3)
+
+
+def test_panels_span_the_box_for_nodes_and_for_cell_centres():
+    """A 500 km box is drawn to 500 km whichever way the field is sampled.
+
+    Node coordinates end at the box's edge. Cell centres end half a cell
+    short of it, and the frame used to end there with them.
+    """
+    pytest.importorskip("pygmt")
+    nodes = np.linspace(0.0, 500.0, 26)
+    centres = (np.arange(25) + 0.5) * 20.0
+    for coords in (nodes, centres):
+        field = np.add.outer(coords, coords)
+        fig = plotting.field_panel(field, coords, coords, label="f")
+        assert np.allclose(fig.region, [0.0, 500.0, 0.0, 500.0])
+        fig = plotting.field_stack([field, field], coords, coords, label="f")
+        assert np.allclose(fig.region, [0.0, 500.0, 0.0, 500.0])
+

@@ -288,6 +288,19 @@ def box_projection(box_x, box_z, width_cm=15.0, depth_down=True,
     return region, f"X{width_cm}c/{sign}{height_cm}c"
 
 
+def _box_length(c):
+    """Length of the box that a coordinate vector spans from zero.
+
+    Node coordinates run from zero to the length of the box. Cell centres, as
+    the finite-difference notebooks have them, stop half a cell short of it,
+    and the image GMT draws for them covers that half cell too.
+    """
+    c = np.asarray(c, dtype=float)
+    step = c[1] - c[0]
+    centres = np.isclose(c[0], 0.5 * step, rtol=1e-6, atol=0.0)
+    return float(c[-1] + 0.5 * step) if centres else float(c[-1])
+
+
 def box_frame(xlabel="distance (km)", ylabel="depth (km)",
               xa=None, xf=None, ya=None, yf=None, title=""):
     """Readable wrapper around GMT's ``-B`` syntax.
@@ -428,7 +441,8 @@ def field_panel(field, x, z, kind="temperature", label=None,
     label = label if label is not None else kind.replace("_", " ")
 
     grid = to_grid(field, x, z, name=label)
-    region, projection = box_projection(x.max(), z.max(), width_cm, depth_down,
+    box_x, box_z = _box_length(x), _box_length(z)
+    region, projection = box_projection(box_x, box_z, width_cm, depth_down,
                                         height_cm)
 
     if series is None:
@@ -462,7 +476,7 @@ def field_panel(field, x, z, kind="temperature", label=None,
 
     if stamp:  # drawn last so it sits above every layer
         _fits(stamp, 12, 0.92 * width_cm, "stamp")
-        _stamp(fig, 0.02 * x.max(), 0.04 * z.max(), stamp, 12, "white")
+        _stamp(fig, 0.02 * box_x, 0.04 * box_z, stamp, 12, "white")
     return fig
 
 
@@ -493,9 +507,10 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
     cmap = cmap or default_cmap
     reverse = default_rev if reverse is None else reverse
     label = label if label is not None else kind.replace("_", " ")
-    region, projection = box_projection(x.max(), z.max(), width_cm, depth_down,
+    box_x, box_z = _box_length(x), _box_length(z)
+    region, projection = box_projection(box_x, box_z, width_cm, depth_down,
                                         height_cm)
-    panel_cm = height_cm if height_cm is not None else width_cm * z.max() / x.max()
+    panel_cm = height_cm if height_cm is not None else width_cm * box_z / box_x
 
     if series is None:
         lo = min(float(np.nanmin(f)) for f in fields)
@@ -520,7 +535,7 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
             each(fig, i)
         if stamps:
             _fits(stamps[i], 11, 0.97 * width_cm, "stamp")
-            _stamp(fig, 0.012 * x.max(), 0.07 * z.max(), stamps[i], 11, stamp_colour)
+            _stamp(fig, 0.012 * box_x, 0.07 * box_z, stamps[i], 11, stamp_colour)
     _fits(label, 12, width_cm, "colour-bar label")
     frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
     fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)

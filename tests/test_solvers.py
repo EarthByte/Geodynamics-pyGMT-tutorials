@@ -23,6 +23,7 @@ from geodynkit.diffusion import (
 from geodynkit.markers import MarkerSet, markers_to_grid
 from geodynkit.stokes import (
     StokesGrid,
+    centre_to_corner,
     manufactured_solution,
     solve_stokes,
     velocity_to_centres,
@@ -308,10 +309,44 @@ def test_harmonic_average_is_bounded_by_arithmetic():
     swarm = MarkerSet.regular(L, L, n, n, per_cell=3, seed=0)
     swarm.set_phase_where(swarm.x > L / 2, 1)
     values = swarm.property_map([1e21, 1e27])
-    ari = markers_to_grid(swarm.x, swarm.z, values, grid.xc, grid.zc, "arithmetic")
-    har = markers_to_grid(swarm.x, swarm.z, values, grid.xc, grid.zc,
-                          average="harmonic")
-    assert np.all(har <= ari * (1 + 1e-9))
+    ari, geo, har = (markers_to_grid(swarm.x, swarm.z, values, grid.xc, grid.zc, average=a)
+                     for a in ("arithmetic", "geometric", "harmonic"))
+    assert np.all(har <= geo * (1 + 1e-9)) and np.all(geo <= ari * (1 + 1e-9))
+
+
+def test_corner_viscosity_takes_the_three_means():
+    """Corners from centres: equal for a uniform field, ordered across a jump."""
+    assert np.allclose(centre_to_corner(np.full((4, 5), 3e21), "harmonic"), 3e21, rtol=1e-12)
+    jump = np.where(np.arange(6)[None, :] < 3, 1e21, 1e27) * np.ones((4, 1))
+    ari, geo, har = (centre_to_corner(jump, a) for a in ("arithmetic", "geometric", "harmonic"))
+    assert ari.shape == (5, 7)
+    assert np.all(har <= geo * (1 + 1e-12)) and np.all(geo <= ari * (1 + 1e-12))
+    on_the_jump = (slice(None), 3)                      # corners between the two materials
+    assert np.allclose(ari[on_the_jump], 0.5 * (1e21 + 1e27))
+    assert np.allclose(geo[on_the_jump], 1e24)
+    assert np.allclose(har[on_the_jump], 2.0 / (1e-21 + 1e-27))
+    with pytest.raises(KeyError):
+        centre_to_corner(jump, "median")
+
+
+def test_block_sinks_fastest_with_the_harmonic_mean():
+    """The ordering every marker code reports, and T05 measures: the weaker the
+    mean, the smaller the stiff body and the faster it sinks."""
+    n, L = 32, 500e3
+    grid = StokesGrid(n, n, L, L)
+    swarm = MarkerSet.regular(L, L, n, n, per_cell=3, seed=0)
+    swarm.set_phase_where((np.abs(swarm.x - L / 2) < L / 8) & (np.abs(swarm.z - L / 4) < L / 8), 1)
+    rho = markers_to_grid(swarm.x, swarm.z, swarm.property_map([3200.0, 3300.0]),
+                          grid.xc, grid.zc)
+    X, Z = np.meshgrid(grid.xc, grid.zc)
+    block = (np.abs(X - L / 2) < L / 8) & (np.abs(Z - L / 4) < L / 8)
+    speed = []
+    for average in ("arithmetic", "geometric", "harmonic"):
+        eta = markers_to_grid(swarm.x, swarm.z, swarm.property_map([1e21, 1e27]),
+                              grid.xc, grid.zc, average=average)
+        _, vz, _ = solve_stokes(grid, eta, rho, gz=9.81)
+        speed.append(velocity_to_centres(grid, np.zeros((n, n + 1)), vz)[1][block].mean())
+    assert 0 < speed[0] < speed[1] < speed[2] < 3 * speed[0]
 
 
 # ------------------------------------------------------------- convection
