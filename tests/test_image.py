@@ -177,6 +177,12 @@ def test_image_check_tools_are_present(script):
     assert (ROOT / "tools" / "image-checks" / script).is_file()
 
 
+def test_image_check_covers_what_notebooks_take_from_the_image():
+    text = (ROOT / "tools" / "image-checks" / "check_image.sh").read_text()
+    assert "GEODYN_PLATE_DIR" in text, "the plate reconstruction T15 reads is not checked"
+    assert "base_case.py" in text, "the G-ADOPT base case T07 runs is not checked"
+
+
 def test_publish_workflow_checks_before_it_tags():
     text = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text()
     check = text.index("tools/image-checks/check_image.sh")

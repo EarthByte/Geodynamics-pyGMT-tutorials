@@ -29,6 +29,10 @@ ROOT=$(cd "$HERE/../.." && pwd)
 echo "== 1/4  Firedrake, G-ADOPT, pyGMT and pyGPlates in one interpreter =="
 # The program goes in on stdin: PETSc reads the interpreter's command line when
 # Firedrake is imported, and would report `python3 -c` as an unused option.
+# Two notebooks take something from the image besides the packages: T15 reads
+# the plate reconstruction, and T07 runs the base case that G-ADOPT installs
+# with its demos. An image without either builds and starts, and fails in a
+# student's hands.
 docker run --rm -i "$IMAGE" python3 - <<'PY'
 import os, subprocess
 import pygmt, firedrake, gadopt, numpy, xarray, pygplates
@@ -37,7 +41,11 @@ print('pygmt', pygmt.__version__, '| GMT', gmt, '| pygplates', pygplates.__versi
 assert tuple(int(p) for p in gmt.split('.')[:2]) >= (6, 5), 'GMT too old for pyGMT 0.19'
 plates = os.environ['GEODYN_PLATE_DIR']
 assert os.listdir(plates), 'no plate model in ' + plates
-print('OK: the whole stack imports, and the plate model is in', plates)
+demo = os.path.join(os.path.dirname(gadopt.__file__), 'demos', 'mantle_convection',
+                    'base_case', 'base_case.py')
+assert os.path.isfile(demo), 'G-ADOPT is installed without the base case T07 runs: ' + demo
+print('OK: the whole stack imports, the plate model is in', plates)
+print('    and the base case T07 runs is at', os.path.dirname(demo))
 PY
 
 echo "== 2/4  The image can start on a BinderHub =="
