@@ -28,8 +28,8 @@
 #
 # * All of Part 1, T06 especially.
 # * **Requires the container** — Firedrake and G-ADOPT are not in `environment.yml`.
-# * **Measured runtime: 2 min 50 s** for the solve (40×40, Ra = 1e4, 1233 steps to
-#   steady state, serial, on two cores) plus a few seconds for the plotting.
+# * **Measured runtime: 2 minutes.** The solve takes just under two (40×40,
+#   Ra = 1e4, 1233 steps to steady state, serial) and the plotting a few seconds.
 
 # %%
 # === USER CONFIGURATION ===
@@ -66,15 +66,17 @@ print("Firedrake and G-ADOPT are importable — this notebook is running in the 
 #
 # ## 2. Run the base case
 #
-# G-ADOPT ships its tutorials *as* notebooks. Rather than reimplement, we run
-# their base case as-is and take over at the output. That is the whole strategy of
-# Part 2: wrap, do not rewrite.
+# G-ADOPT ships its tutorials *as* notebooks, and installs them with the package.
+# Rather than reimplement, we run their base case as-is and take over at the
+# output. That is the whole strategy of Part 2: wrap, do not rewrite.
 
 # %%
 import pathlib
 import subprocess
 
-DEMO = pathlib.Path("/opt/g-adopt/demos/mantle_convection/base_case")
+# The demos are installed next to the code, so the base case is wherever
+# G-ADOPT is.
+DEMO = pathlib.Path(gadopt.__file__).parent / "demos" / "mantle_convection" / "base_case"
 work = pathlib.Path("gadopt_run")
 work.mkdir(exist_ok=True)
 
@@ -84,7 +86,7 @@ proc = subprocess.run([sys.executable, str(DEMO / "base_case.py")],
 wall = time.time() - t0
 print(f"exit code {proc.returncode}, wall clock {wall:.1f} s ({wall / 60:.1f} min)")
 if proc.returncode != 0:
-    print(proc.stderr[-2000:])
+    raise RuntimeError(f"the base case did not run:\n{proc.stderr[-2000:]}")
 
 # %% [markdown]
 # G-ADOPT writes a `params.log` of scalar diagnostics each timestep. Its columns
@@ -202,7 +204,7 @@ print(f"{'geodynkit, Richardson-extrapolated':>34} {'~4.91':>9} {'~42.85':>9}")
 # * **adjoint inversion** — run the convection backwards and invert for the initial condition;
 # * **pyGplatesConnector** — drive the surface with a real plate reconstruction (T11).
 #
-# The measured 2 min 50 s matters here too: it means all of that stays inside the
+# The measured two minutes matter here too: they mean all of that stays inside the
 # suite's runtime budget, which is not something we could assume before testing it.
 #
 # ## Extend this

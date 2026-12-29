@@ -43,7 +43,7 @@ pyGPlates, no conda).
 
 | Notebook | Adds | Checked against | Runtime |
 |---|---|---|---|
-| `T07_gadopt_base_case` | finite elements, and the FE → regular grid → pyGMT bridge | T06's finite-difference solution of the same convection problem | **2 min 41 s** |
+| `T07_gadopt_base_case` | finite elements, and the FE → regular grid → pyGMT bridge | T06's finite-difference solution of the same convection problem | **2 min** |
 | `T08_parallel_scaling` | MPI: one fixed amount of work on a growing number of processes | the run-to-run spread of repeated timings, which a single timing hides | **95 s** |
 
 ## Cluster D — Lithospheric deformation
