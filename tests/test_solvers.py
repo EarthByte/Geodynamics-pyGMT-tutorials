@@ -170,38 +170,92 @@ def test_semi_lagrangian_survives_above_courant_one():
 
 
 # ------------------------------------------------------------------- Stokes
-@pytest.mark.parametrize("resolutions", [(16, 32)])
-def test_stokes_converges_at_second_order(resolutions):
-    """Manufactured solution: doubling resolution must cut the error ~4x."""
-    errors = []
-    for n in resolutions:
-        grid = StokesGrid(n, n, 1.0, 1.0)
-        exact = manufactured_solution(grid, eta=1.0)
-        vx, vz, _ = solve_stokes(
-            grid, np.ones((n, n)), np.zeros((n, n)), gz=0.0,
-            fx_c=exact["fx"], fz_c=exact["fz"], bc="free-slip",
-        )
-        errors.append(np.sqrt(np.mean((vx - exact["vx"]) ** 2)))
+def _manufactured_errors(n, box, contrasts, corners):
+    """RMS errors in velocity and pressure of one manufactured-solution solve."""
+    grid = StokesGrid(n, n, *box)
+    exact = manufactured_solution(grid, contrast_x=contrasts[0], contrast_z=contrasts[1])
+    vx, vz, p = solve_stokes(
+        grid, exact["eta_c"], np.zeros((n, n)), gz=0.0,
+        fx_c=exact["fx"], fz_c=exact["fz"], bc="free-slip",
+        eta_n=exact["eta_n"] if corners == "exact" else None,
+    )
+    ev = np.sqrt(np.mean((vx - exact["vx"]) ** 2) + np.mean((vz - exact["vz"]) ** 2))
+    ep = np.sqrt(np.mean(((p - p.mean()) - (exact["p"] - exact["p"].mean())) ** 2))
+    return ev, ep
 
-    rate = np.log(errors[0] / errors[1]) / np.log(resolutions[1] / resolutions[0])
-    assert rate > 1.9, f"observed convergence rate {rate:.2f}, expected ~2"
+
+@pytest.mark.parametrize("box, contrasts, corners", [
+    ((1.0, 1.0), (1.0, 1.0), "exact"),        # constant viscosity, square cells
+    ((2.0, 1.0), (1e3, 1e3), "exact"),        # viscosity gradients, shear, dx != dz
+    ((2.0, 1.0), (1e3, 1e3), "averaged"),     # ... with corner viscosity from the centres
+])
+def test_stokes_converges_at_second_order(box, contrasts, corners):
+    """Manufactured solution: doubling resolution must cut both errors ~4x.
+
+    In a square box the manufactured flow has no shear strain rate, and at
+    constant viscosity no term with a viscosity gradient is exercised. The
+    wide box with a viscosity rising a thousandfold each way covers both.
+    """
+    coarse, fine = (_manufactured_errors(n, box, contrasts, corners) for n in (16, 32))
+    for name, c, f in zip(("velocity", "pressure"), coarse, fine):
+        rate = np.log2(c / f)
+        assert rate > 1.9, f"{name} converges at order {rate:.2f}, expected 2"
+
+
+def test_manufactured_body_force_matches_a_symbolic_derivation():
+    """The body force is derived by hand in the library; redo it with a CAS."""
+    sympy = pytest.importorskip("sympy")
+    x, z = sympy.symbols("x z")
+    lx, lz, eta0, cx, cz = 2.0, 1.0, 3.0, 50.0, 400.0
+    kx, kz = sympy.pi / lx, sympy.pi / lz
+    psi = sympy.sin(kx * x) * sympy.sin(kz * z)
+    vx, vz = sympy.diff(psi, z), -sympy.diff(psi, x)
+    eta = eta0 * sympy.exp(sympy.log(cx) * x / lx + sympy.log(cz) * z / lz)
+    pressure = eta * sympy.cos(kx * x) * sympy.cos(kz * z)
+    sxx, szz = 2 * eta * sympy.diff(vx, x), 2 * eta * sympy.diff(vz, z)
+    sxz = eta * (sympy.diff(vx, z) + sympy.diff(vz, x))
+    fx = sympy.diff(pressure, x) - sympy.diff(sxx, x) - sympy.diff(sxz, z)
+    fz = sympy.diff(pressure, z) - sympy.diff(sxz, x) - sympy.diff(szz, z)
+
+    grid = StokesGrid(12, 7, lx, lz)
+    made = manufactured_solution(grid, eta=eta0, contrast_x=cx, contrast_z=cz)
+    points = {"fx": np.meshgrid(grid.xn, grid.zc), "fz": np.meshgrid(grid.xc, grid.zn),
+              "p": np.meshgrid(grid.xc, grid.zc), "eta_n": np.meshgrid(grid.xn, grid.zn)}
+    for name, expr in (("fx", fx), ("fz", fz), ("p", pressure), ("eta_n", eta)):
+        ref = sympy.lambdify((x, z), expr, "numpy")(*points[name])
+        assert np.abs(made[name] - ref).max() < 1e-12 * np.abs(ref).max(), name
+
+
+def _flow_at_rest(scaling, n=48):
+    """Largest velocity, cm/yr, in a 500 km box of uniform rock under gravity."""
+    grid = StokesGrid(n, n, 500e3, 500e3)
+    vx, vz, _ = solve_stokes(grid, np.full((n, n), 1e21), np.full((n, n), 3300.0),
+                             gz=9.81, scaling=scaling)
+    return max(np.abs(vx).max(), np.abs(vz).max()) * 365.25 * 24 * 3600 * 100
 
 
 def test_hydrostatic_case_produces_no_flow():
     """Uniform density and viscosity: the exact answer is v = 0 everywhere.
 
-    This is the test that catches matrix-scaling bugs. In SI units the pressure
-    gradient must cancel gravity to ~10 significant figures, and if the matrix
-    is poorly conditioned what survives the cancellation is a spurious flow of
-    centimetres per year — which looks entirely plausible on a plot.
+    The pressure gradient has to cancel gravity, and what survives the
+    cancellation is spurious flow. With every row of the matrix divided by its
+    largest entry that is round-off.
     """
-    n = 32
-    grid = StokesGrid(n, n, 500e3, 500e3)
-    vx, vz, _ = solve_stokes(
-        grid, np.full((n, n), 1e21), np.full((n, n), 3300.0), gz=9.81
-    )
-    v_cm_yr = max(np.abs(vx).max(), np.abs(vz).max()) * 365.25 * 24 * 3600 * 100
-    assert v_cm_yr < 1e-6, f"spurious hydrostatic flow of {v_cm_yr:g} cm/yr"
+    assert _flow_at_rest("rows") < 1e-10
+
+
+def test_an_unbalanced_matrix_moves_a_box_at_rest():
+    """The two scalings T04 warns against, on the problem whose answer is zero.
+
+    One divisor per type of equation leaves the pinned rows far out of scale
+    and returns a flow of geological size; the coefficients as assembled
+    return an absurd one. Neither raises. Bounds are loose: the numbers are
+    round-off amplified, and differ between machines.
+    """
+    assert _flow_at_rest("type") > 1e-4
+    assert _flow_at_rest("none") > 1.0
+    with pytest.raises(ValueError, match="scaling"):
+        _flow_at_rest("columns")
 
 
 def test_incompressibility_is_satisfied():

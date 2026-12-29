@@ -273,7 +273,7 @@ for cfl in (0.1, 0.25, 0.5, 0.8, 1.0):
 # https://doi.org/10.1002/cpa.3160130205
 #
 # Staniforth, A., & Côté, J. (1991). Semi-Lagrangian integration schemes for
-# atmospheric models: a review. *Monthly Weather Review*, 119(9), 2206–2223.
+# atmospheric models—a review. *Monthly Weather Review*, 119(9), 2206–2223.
 # https://doi.org/10.1175/1520-0493(1991)119<2206:SLISFA>2.0.CO;2
 #
 # van Leer, B. (1974). Towards the ultimate conservative difference scheme. II.

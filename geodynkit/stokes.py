@@ -110,7 +110,7 @@ def centre_to_corner(field_c):
 
 
 def solve_stokes(grid, eta_c, rho_c, gz=9.81, bc="free-slip",
-                 eta_n=None, fx_c=None, fz_c=None):
+                 eta_n=None, fx_c=None, fz_c=None, scaling="rows"):
     """Assemble and solve the variable-viscosity Stokes system.
 
     Parameters
@@ -130,6 +130,13 @@ def solve_stokes(grid, eta_c, rho_c, gz=9.81, bc="free-slip",
     fx_c, fz_c : arrays, optional
         Extra body-force components, sampled at vx and vz points respectively.
         Used by the manufactured-solution verification.
+    scaling : {"rows", "type", "none"}
+        How the matrix is balanced before it is factorised. ``"rows"``, the
+        default and the one to use, divides every row by its largest entry.
+        The other two are there for T04 to show what an unbalanced system
+        returns: ``"type"`` divides every momentum row by one number and every
+        continuity row by another, the pinned rows among them, and ``"none"``
+        factorises the coefficients as assembled.
 
     Returns
     -------
@@ -152,22 +159,31 @@ def solve_stokes(grid, eta_c, rho_c, gz=9.81, bc="free-slip",
         eta_n = centre_to_corner(eta_c)
     if bc not in ("free-slip", "no-slip"):
         raise ValueError("bc must be 'free-slip' or 'no-slip'")
+    if scaling not in ("rows", "type", "none"):
+        raise ValueError("scaling must be 'rows', 'type' or 'none'")
     noslip = bc == "no-slip"
 
     # ------------------------------------------------------------------
-    # Scaling. This is not cosmetic: in SI units a lithospheric problem has
-    # viscous coefficients of order eta/h^2 ~ 1e13 sitting in the same matrix
-    # as pressure-gradient coefficients of order 1/h ~ 1e-4. Seventeen orders
-    # of magnitude defeats a direct sparse solve and returns confident
-    # nonsense. So we solve for a scaled pressure P' = P / pscale, scale the
-    # momentum rows to O(1), and scale the continuity rows to match.
+    # Scaling. In SI units a lithospheric problem has viscous coefficients of
+    # order eta/h^2 ~ 1e13 in the same matrix as pressure-gradient and
+    # continuity coefficients of order 1/h ~ 1e-4 and pinned rows holding a 1.
+    # Factorised as it stands, that matrix returns velocities of 1e16 cm/yr
+    # for a box of uniform rock, and no error. Two scalings are applied.
+    #
+    # Columns: the pressure unknown is P' = P / pscale, so that all unknowns
+    # have coefficients of similar size. A direct solve with row pivoting
+    # gives the same answer with or without it; it is here so that the matrix
+    # can be read, and handed to an iterative solver.
+    #
+    # Rows: after assembly, each row is divided by its own largest entry. This
+    # is the scaling the answer depends on.
     #
     # The geometric mean is the right reference viscosity here — with contrasts
     # of many decades the arithmetic mean is dominated by the stiffest phase.
     # ------------------------------------------------------------------
     h = min(dx, dz)
     eta_ref = float(np.exp(np.mean(np.log(np.clip(eta_c, 1e-300, None)))))
-    pscale = eta_ref / h          # column scaling: P = pscale * P'
+    pscale = 1.0 if scaling == "none" else eta_ref / h    # P = pscale * P'
 
     rows, cols, vals = [], [], []
     rhs = np.zeros(grid.ndof)
@@ -305,22 +321,29 @@ def solve_stokes(grid, eta_c, rho_c, gz=9.81, bc="free-slip",
 
     A = sp.coo_matrix((vals, (rows, cols)), shape=(grid.ndof, grid.ndof)).tocsr()
 
-    # Row equilibration: divide every row by its largest entry. Doing this by
-    # equation *type* instead is tempting and wrong — it rescales the pinned
-    # boundary rows along with the physical ones, leaving entries spanning
-    # 1e-13 to 1e4 and destroying the conditioning that the column scaling
-    # above was meant to buy.
-    row_max = np.maximum(np.abs(A).max(axis=1).toarray().ravel(), 1e-300)
-    A = sp.diags(1.0 / row_max) @ A
-    rhs = rhs / row_max
+    # Row equilibration: divide every row by its largest entry. One divisor
+    # for each *type* of equation (eta/h^2 for momentum, 1/h for continuity)
+    # looks equivalent and is not: the rows that pin a wall velocity or the
+    # reference pressure hold a 1, so they come out at 1e-13 and 1e4 among
+    # rows of order one, and the factorisation then returns centimetres per
+    # year of flow in a box of uniform rock. T04 shows all three.
+    if scaling == "rows":
+        row_scale = np.maximum(np.abs(A).max(axis=1).toarray().ravel(), 1e-300)
+    elif scaling == "type":
+        row_scale = np.concatenate([np.full(grid.n_vx + grid.n_vz, eta_ref / h**2),
+                                    np.full(grid.n_p, 1.0 / h)])
+    else:
+        row_scale = np.ones(grid.ndof)
+    A = sp.diags(1.0 / row_scale) @ A
+    rhs = rhs / row_scale
 
     lu = spla.splu(A.tocsc())
     sol = lu.solve(rhs)
 
-    # One step of iterative refinement. Cheap (the factorisation is reused) and
-    # worth it: for a hydrostatic problem the pressure gradient has to cancel
-    # gravity almost exactly, and what survives that cancellation is the flow
-    # we actually care about.
+    # One step of iterative refinement, which reuses the factorisation. In a
+    # hydrostatic column the pressure gradient has to cancel gravity, and what
+    # survives the cancellation is spurious flow: 3e-12 cm/yr in a 500 km box
+    # of uniform rock without this step, 2e-14 with it.
     sol -= lu.solve(A @ sol - rhs)
 
     if not np.all(np.isfinite(sol)):
@@ -368,52 +391,77 @@ def strain_rate_second_invariant(grid, vx, vz):
 # --------------------------------------------------------------------------
 # Verification: a manufactured solution
 # --------------------------------------------------------------------------
-def manufactured_solution(grid, eta=1.0):
+def manufactured_solution(grid, eta=1.0, contrast_x=1.0, contrast_z=1.0):
     """Analytic Stokes solution and the body force that produces it.
 
-    Built from the stream function ``psi = sin(pi x / lx) sin(pi z / lz)``, so
-    the velocity field is divergence-free by construction:
+    Built from the stream function ``psi = sin(kx x) sin(kz z)`` with
+    ``kx = pi / lx`` and ``kz = pi / lz``, so the velocity field is
+    divergence-free by construction:
 
         vx =  d(psi)/dz,    vz = -d(psi)/dx
 
-    with pressure ``P = cos(pi x / lx) cos(pi z / lz)``. For constant
-    viscosity, ``lap(v) = -(kx^2 + kz^2) v``, so the required body force is
+    The viscosity rises smoothly by ``contrast_x`` across the box and by
+    ``contrast_z`` from top to bottom,
 
-        f_i = dP/dx_i - eta lap(v_i)
+        eta(x, z) = eta * contrast_x**(x / lx) * contrast_z**(z / lz)
 
-    This particular stream function is chosen so the solution satisfies
-    **free-slip and impermeable conditions on all four walls** — ``vx = 0`` and
-    ``dvz/dx = 0`` on the sides, ``vz = 0`` and ``dvx/dz = 0`` on top and
-    bottom. That means it can be verified against the solver's ordinary
-    boundary conditions, with no special Dirichlet machinery.
+    and the pressure is ``P = eta(x, z) cos(kx x) cos(kz z)``, of the size of
+    the viscous stresses. The body force that makes this the solution is what
+    the momentum equation leaves over,
 
-    Feed ``fx``/``fz`` back into ``solve_stokes`` with ``gz=0`` and the
-    computed field should converge to ``vx``/``vz`` at second order. This is
-    the verification cell for the Stokes notebook — a real convergence test,
-    not a plausible-looking picture. Compare pressure only after removing the
-    mean from both fields, since the solver pins one cell arbitrarily.
+        f_i = dP/dx_i - d/dx_j ( 2 eta eps_ij )
 
-    Returns a dict with keys ``vx``, ``vz``, ``p``, ``fx``, ``fz`` sampled at
-    the correct staggered locations.
+    worked out by hand below. With both contrasts at one it is
+    ``dP/dx_i + eta (kx^2 + kz^2) v_i``.
+
+    The velocity satisfies **free-slip and impermeable conditions on all four
+    walls** whatever the viscosity: ``vx = 0`` on the sides, ``vz = 0`` on top
+    and bottom, and the shear strain rate ``(kx^2 - kz^2) sin(kx x) sin(kz z)``
+    is zero on all four. So the solver is verified with its ordinary boundary
+    conditions. In a square box the shear strain rate is zero everywhere, so
+    a test that is to exercise the shear terms needs ``lx != lz``.
+
+    Feed ``fx`` and ``fz`` back into ``solve_stokes`` with ``gz=0``,
+    ``eta_c`` and (optionally) ``eta_n``, and the computed field converges to
+    ``vx``, ``vz`` and ``p`` at second order. Compare pressure only after
+    removing the mean from both fields, since the solver pins one cell.
+
+    Returns a dict with keys ``vx``, ``vz``, ``p``, ``fx``, ``fz``, ``eta_c``
+    and ``eta_n``, each sampled where the staggered grid holds it.
     """
     lx, lz = grid.lx, grid.lz
     kx, kz = np.pi / lx, np.pi / lz
-    lap = -(kx**2 + kz**2)
+    a, b = np.log(contrast_x) / lx, np.log(contrast_z) / lz   # d(ln eta)/dx, /dz
 
-    # vx points: x on faces, z at centres
-    Xvx, Zvx = np.meshgrid(grid.xn, grid.zc)
-    # vz points: x at centres, z on faces
-    Xvz, Zvz = np.meshgrid(grid.xc, grid.zn)
-    # P points: both at centres
-    Xp, Zp = np.meshgrid(grid.xc, grid.zc)
+    def viscosity(X, Z):
+        return eta * np.exp(a * X + b * Z)
 
-    vx = kz * np.sin(kx * Xvx) * np.cos(kz * Zvx)
-    vz = -kx * np.cos(kx * Xvz) * np.sin(kz * Zvz)
-    p = np.cos(kx * Xp) * np.cos(kz * Zp)
+    def force(X, Z, component):
+        sx, cx = np.sin(kx * X), np.cos(kx * X)
+        sz, cz = np.sin(kz * Z), np.cos(kz * Z)
+        e = viscosity(X, Z)
+        shear = (kx**2 - kz**2) * sx * sz                     # dvx/dz + dvz/dx
+        if component == "x":
+            dp = e * (a * cx * cz - kx * sx * cz)
+            viscous = e * (-(kx**2 + kz**2) * kz * sx * cz
+                           + 2.0 * a * kx * kz * cx * cz + b * shear)
+        else:
+            dp = e * (b * cx * cz - kz * cx * sz)
+            viscous = e * ((kx**2 + kz**2) * kx * cx * sz
+                           - 2.0 * b * kx * kz * cx * cz + a * shear)
+        return dp - viscous
 
-    dpdx = -kx * np.sin(kx * Xvx) * np.cos(kz * Zvx)
-    dpdz = -kz * np.cos(kx * Xvz) * np.sin(kz * Zvz)
+    Xvx, Zvx = np.meshgrid(grid.xn, grid.zc)     # vx: x on faces, z at centres
+    Xvz, Zvz = np.meshgrid(grid.xc, grid.zn)     # vz: x at centres, z on faces
+    Xp, Zp = np.meshgrid(grid.xc, grid.zc)       # P and eta_c: cell centres
+    Xn, Zn = np.meshgrid(grid.xn, grid.zn)       # eta_n: corners
 
-    fx = dpdx - eta * lap * vx
-    fz = dpdz - eta * lap * vz
-    return {"vx": vx, "vz": vz, "p": p, "fx": fx, "fz": fz}
+    return {
+        "vx": kz * np.sin(kx * Xvx) * np.cos(kz * Zvx),
+        "vz": -kx * np.cos(kx * Xvz) * np.sin(kz * Zvz),
+        "p": viscosity(Xp, Zp) * np.cos(kx * Xp) * np.cos(kz * Zp),
+        "fx": force(Xvx, Zvx, "x"),
+        "fz": force(Xvz, Zvz, "z"),
+        "eta_c": viscosity(Xp, Zp),
+        "eta_n": viscosity(Xn, Zn),
+    }
