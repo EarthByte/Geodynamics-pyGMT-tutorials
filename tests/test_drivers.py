@@ -45,17 +45,20 @@ def surface_load_density(model, buoyancy_number):
     return fd.assemble(stress * fd.ds(top)) / length / buoyancy_number
 
 
-def test_rift_free_surface_is_loaded_with_the_surface_rock_density():
+@pytest.mark.parametrize("base", ["rigid", "open"])
+def test_free_surface_is_loaded_with_the_surface_rock_density(base):
     """Topography must weigh what the rock at the surface weighs.
 
     G-ADOPT builds the surface load from the reference density contrast plus
     the interior buoyancy at the boundary, so the two have to add up to the
-    density of the material that is actually there.
+    density of the material that is actually there -- whether buoyancy is
+    written against one reference density (the rigid base) or against the
+    layered column the model starts from (the open one).
     """
     import gadopt_rift_case as RC
 
     RC.set_rate(0.25)
-    model = RC.build(16, 8, free_surface=True, thermal=False)
+    model = RC.build(16, 8, free_surface=True, thermal=False, base=base)
     buoyancy_number = 9.81 * RC.H**2 / (RC.MU0 * RC.U0)
     top = gadopt.get_boundary_ids(model["mesh"]).top
     length = fd.assemble(fd.Constant(1.0) * fd.ds(top, domain=model["mesh"]))
@@ -63,3 +66,183 @@ def test_rift_free_surface_is_loaded_with_the_surface_rock_density():
 
     assert surface_load_density(model, buoyancy_number) == pytest.approx(rock, rel=1e-6)
     assert rock == pytest.approx(2700.0, abs=5.0)       # upper crust at the surface
+
+
+def test_relaxing_load_decays_at_the_analytic_rate():
+    """A cosine load on an isoviscous box, against Kramer et al. (2012).
+
+    The decay time is inversely proportional to the density of the load, so
+    this measures the surface load independently of how it was assembled.
+    """
+    import gadopt_orogen_case as OC
+
+    OC.R.set_rate(0.25)
+    result = OC.relaxation(nx=32, ny=16, steps=20)
+    assert result["load_density"] == pytest.approx(2700.0, rel=5e-3)
+
+
+def test_open_base_starts_at_rest():
+    """The layered column is its own reference, so nothing should move."""
+    import gadopt_rift_case as RC
+
+    RC.set_rate(0.25)
+    model = RC.build(16, 8, free_surface=True, thermal=False, base="open",
+                     mode="static", seed_mode="random", seed_amp=0.0)
+    RC.run(model, 1)
+    assert float(abs(model["u"].dat.data_ro).max()) < 1e-6
+
+
+def test_open_base_refuses_an_unstable_surface_step():
+    import gadopt_rift_case as RC
+
+    with pytest.raises(ValueError, match="unstable on an open base"):
+        RC.build(16, 8, free_surface=True, thermal=False, base="open",
+                 fs_theta=0.5)
+
+
+def test_slab_on_an_open_base_settles_to_the_airy_fraction():
+    """Lay a slab on the column: 1 - rho_c / rho_m of it is left standing."""
+    import gadopt_orogen_case as OC
+
+    OC.R.set_rate(0.25)
+    result = OC.slab_drop(nx=16, ny=8, steps=8)
+    assert result["expected_ratio"] == pytest.approx(1 - 2700.0 / 3300.0, abs=1e-5)
+    assert result["measured_ratio"] == pytest.approx(result["expected_ratio"],
+                                                     rel=0.03)
+    # ... by the damped alternation the time stepping predicts: the first
+    # implicit step sinks the whole slab, the second brings back a fraction
+    # a = (rho_m - rho_c) / rho_c of it.
+    assert result["ratio_by_step"][1] == pytest.approx(0.0, abs=2e-3)
+    assert result["ratio_by_step"][2] == pytest.approx(600.0 / 2700.0, rel=0.02)
+
+
+# ---------------------------------------------------------------------------
+# Melt
+# ---------------------------------------------------------------------------
+def hot_column():
+    """Depth (km) and temperature (K) of a lithosphere hot enough to melt its crust."""
+    import numpy as np
+
+    z = np.linspace(0.0, 100.0, 201)
+    return z, 273.0 + np.minimum(1340.0, 28.0 * z)
+
+
+@pytest.mark.parametrize("rule", ["ramp", "log-ramp"])
+def test_melt_in_the_driver_is_the_melting_module(rule):
+    """Melt fraction and its viscosity factor, node by node, against NumPy.
+
+    The driver writes `geodynkit.melting.MeltModel` out again in UFL. Away from
+    the Moho the two must agree to rounding; across it the driver blends, and
+    the blend is checked too: melt fraction times the crust fraction, and the
+    viscosity factor to the power of it.
+    """
+    import numpy as np
+    import gadopt_rift_case as RC
+    from geodynkit import lithosphere as LI, melting as ME
+
+    RC.set_rate(0.25)
+    m = RC.build(8, 16, aspect=0.5, free_surface=True, thermal=True,
+                 crust_km=35.0, mode="static", base="open", seed_mode="random",
+                 seed_amp=0.0, geotherm=hot_column(), melt=rule,
+                 mu_window=(1e19, 1e26))
+    Q, X = m["Q"], m["X"]
+    at = lambda expr: fd.Function(Q).interpolate(expr).dat.data_ro.copy()
+    depth_km = (1.0 - at(X[1])) * RC.H / 1e3
+    T = m["Tfield"].dat.data_ro
+    crust = np.clip(at(m["ls"][0]), 0.0, 1.0)
+    M = ME.CRUST.fraction(T, LI.lithostatic_pressure(depth_km, m["column"]))
+
+    assert M.max() > 0.29 and (M == 0.0).any()         # the test spans the law
+    assert np.abs(at(m["melt_fraction"]) - crust * M).max() < 1e-9
+    factor = ME.CRUST.viscosity_factor(M, form=rule) ** crust
+    assert np.abs(at(m["melt_factor"]) / factor - 1.0).max() < 1e-9
+    assert factor.min() < 1e-2                         # and reaches the weak end
+
+
+def test_run_stops_at_the_time_asked_for():
+    import gadopt_rift_case as RC
+
+    RC.set_rate(0.25)
+    m = RC.build(8, 8, aspect=1.0, free_surface=True, thermal=False,
+                 crust_km=35.0, mode="static", base="open", seed_mode="random",
+                 seed_amp=0.0, dt_max=4e-3)
+    m["picard_cap"] = 10
+    hist, _ = RC.run(m, 20, until=0.01)
+    assert len(hist) == 3                              # 0.004 + 0.004 + 0.002
+    assert abs(m["time"] - 0.01) < 1e-12
+    assert abs(hist[-1]["time"] - 0.01) < 1e-9
+
+
+def test_still_column_heats_as_the_column_solver_says():
+    """Conduction, heat production and latent heat in the driver, against 1-D.
+
+    Nothing moves, so the flow model reduces to its energy equation, and the
+    column solver -- which closes its enthalpy budget to 1e-5 and is tested
+    against a similarity solution -- can be laid beside it. Run with latent
+    heat and without: the two must each match, and must differ from each other,
+    or the test would pass with the latent heat missing.
+    """
+    import numpy as np
+    import gadopt_orogen_case as OC
+    from geodynkit import column as CO, lithosphere as LI, melting as ME
+
+    OC.R.set_rate(0.25)
+    z0, T0 = hot_column()
+    T0 = 273.0 + np.minimum(1340.0, 13.5 * z0)         # 945 C at a 70 km Moho
+    column = LI.scaled_column(70.0)
+    time_myr, held = 4.0, {}
+    for latent in (True, False):
+        r = OC.still_column((z0, T0), crust_km=70.0, heat_production=(2e-6, 0.75e-6),
+                            time_myr=time_myr, ny=40, latent=latent)
+        assert r["u_max"] < 1e-6 and abs(r["time_myr"] - time_myr) < 1e-6
+        th = r["thermal"]
+        z = CO.cell_centres(100.0, 400)
+        zk = z / 1e3
+        A = np.select([zk < 35.0, zk < 70.0], th["heat_production"][:2],
+                      th["heat_production"][2])
+        h = CO.evolve_column(
+            np.interp(zk, r["depth_km"], r["start_temperature"]), z,
+            time_myr * CO.SECONDS_PER_MYR / 200, 200,
+            conductivity=th["conductivity"], heat_production=A,
+            density=th["density"], cp=th["heat_capacity"], T_top=th["T_top"],
+            T_bottom=th["T_bottom"], melt=ME.CRUST if latent else None,
+            pressure=LI.lithostatic_pressure(zk, column), melt_mask=zk < 70.0,
+            save_every=200)
+        expected = np.interp(r["depth_km"], zk, h.T[-1])
+        inside = (r["depth_km"] > 2.0) & (r["depth_km"] < 98.0)   # away from both ends
+        assert np.abs(r["temperature"] - expected)[inside].max() < 1.0, latent
+        held[latent] = r["temperature"]
+    assert (held[False] - held[True]).max() > 2.5      # latent heat did something
+
+
+def test_plateau_starts_afloat_and_at_rest():
+    """A thick block beside a thin one, set floating, should stay where it is put.
+
+    With melt allowed to change density and nothing else, the block is as
+    strong as cold rock and has nowhere to go: after two steps the surface must
+    still be where the starting balance put it, and the block's height must be
+    the Airy height of its extra crust and its melt.
+    """
+    import numpy as np
+    import gadopt_orogen_case as OC
+    from geodynkit import lithosphere as LI
+
+    OC.R.set_rate(0.25)
+    nx, ny = 32, 8
+    m = OC.R.build(nx, ny, aspect=4.0, free_surface=True, thermal=True,
+                   crust_km=35.0, mode="static", base="open", seed_mode="random",
+                   seed_amp=0.0, dt_max=1e-3, melt="ramp",
+                   melt_feedbacks=("density",), mu_window=(1e19, 1e26))
+    m["picard_cap"] = 20
+    z0 = np.linspace(0.0, 110.0, 221)
+    x_km, floating = OC.plateau(m, nx, ny, 150.0, 60.0, 2.0,
+                                (z0, 273.0 + np.minimum(1340.0, 13.5 * z0)))
+    upper, lower, mantle = LI.scaled_column(35.0)
+    airy = 35.0 * ((mantle.density - upper.density) / mantle.density
+                   + (mantle.density - lower.density) / mantle.density) / 2.0
+    assert floating[-1] == pytest.approx(0.0, abs=0.02)        # the foreland
+    assert 0.97 * airy < floating[0] < 1.4 * airy              # block, plus its melt
+    before = OC.topography_km(m).copy()
+    OC.R.run(m, 2, each_step=OC.record_topography)
+    after = OC.topography_km(m)
+    assert np.abs(after - before).max() < 0.02 * before.max()

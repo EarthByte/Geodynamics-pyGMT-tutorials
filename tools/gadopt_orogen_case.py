@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""
+A mountain belt in a box that floats.
+
+The model is the rift driver's (`gadopt_rift_case.py`, which this file imports
+rather than repeats): three advected layers, visco-plastic rheology with strain
+weakening, an evolving geotherm and a free surface. Two things differ. The walls
+move together; and the base of the box is open, so the lithosphere floats on
+what lies beneath it and thickened crust grows a root instead of standing on a
+rigid floor.
+
+    python3 tools/gadopt_orogen_case.py --steps 40 --out orogen.npz
+    python3 tools/gadopt_orogen_case.py --base rigid ...        # T13's box
+    python3 tools/gadopt_orogen_case.py --moho-c 700 ...        # a hotter plate
+
+A third kind of run starts from an orogen that already exists: thick, hot crust
+on the left of the box and the reference lithosphere on the right, floating in
+balance, with walls that do not move. What happens next is the crust's own
+doing, and `--melt` decides whether partial melt takes part in it:
+
+    python3 tools/gadopt_orogen_case.py --mode static --plateau-km 150 \
+        --plateau-geotherm hot.txt --melt ramp --time-myr 1 ...
+
+Two benchmarks check the two boundaries before any mountain is built on them:
+
+    python3 tools/gadopt_orogen_case.py --benchmark relaxation
+        the free surface: a cosine load in an isoviscous box decays with an
+        analytic time constant, and the measured one gives the density the
+        surface actually loads the flow with;
+    python3 tools/gadopt_orogen_case.py --benchmark slab-drop
+        the open base: a slab of rock laid on the layered column sinks until
+        (1 - rho_crust / rho_mantle) of it is left standing -- Airy isostasy,
+        as a ratio of two densities.
+
+Every run ends with one line, `RESULT {...}`, which is what the notebooks read.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+# PETSc reads the command line when Firedrake is imported; hide ours meanwhile.
+_ARGV = sys.argv[:]
+sys.argv = sys.argv[:1]
+from gadopt import *  # noqa: E402,F401,F403
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gadopt_rift_case as R  # noqa: E402
+
+sys.argv = _ARGV
+
+G = 9.81
+LI_MANTLE_DENSITY = R.LI.MANTLE_LITHOSPHERE.density     # the driver's rho in rho*cp
+
+
+# ---------------------------------------------------------------------------
+# Benchmark 1: the free surface
+# ---------------------------------------------------------------------------
+def relaxation(nx=64, ny=32, steps=40, rho=2700.0, rho_ref=3300.0, theta=0.5):
+    """Decay of a cosine load on an isoviscous box, against the analytic time.
+
+    Free-slip walls and base, one wavelength across a box twice as wide as it
+    is deep. For viscosity mu, wavenumber k and depth D the amplitude decays as
+    exp(-t / tau) with (Kramer et al. 2012)
+
+        tau = 2 k mu / (rho g) * (D k + sinh(D k) cosh(D k)) / sinh(D k)^2
+
+    where rho is the density of the load. So the measured tau is a measurement
+    of the density the free surface loads the flow with, whatever was meant.
+    The interior has density ``rho`` throughout and buoyancy is written against
+    ``rho_ref``, exactly as the drivers write it; the answer must be ``rho``
+    whatever ``rho_ref`` is.
+    """
+    mesh = RectangleMesh(nx, ny, 2.0, 1.0, quadrilateral=True)
+    mesh.cartesian = True
+    bnd = get_boundary_ids(mesh)
+    V = VectorFunctionSpace(mesh, "CG", 2)
+    W = FunctionSpace(mesh, "CG", 1)
+    z = Function(MixedFunctionSpace([V, W, W]))
+    X = SpatialCoordinate(mesh)
+
+    buoy = G * R.H**2 / (R.MU0 * R.U0)       # per kg/m3, as in the driver
+    k, depth, eta0 = pi, 1.0, 1e-3            # 100 m of relief on a 100 km box
+    z.subfunctions[2].interpolate(eta0 * cos(k * X[0]))
+
+    shape = ((depth * k + np.sinh(depth * k) * np.cosh(depth * k))
+             / np.sinh(depth * k) ** 2)
+    tau_analytic = 2.0 * k / (buoy * rho) * shape
+    dt = Constant(tau_analytic / 20.0)
+
+    approximation = BoussinesqApproximation(
+        0, mu=1.0, g=1.0, RaB=buoy, delta_rho=Constant(rho - rho_ref))
+    bcs = {bnd.left: {"ux": 0}, bnd.right: {"ux": 0}, bnd.bottom: {"uy": 0},
+           bnd.top: R.free_surface_bc(buoy, rho_ref)}
+    solver = StokesSolver(z, approximation, bcs=bcs, dt=dt, theta=theta)
+
+    eta = z.subfunctions[2]
+    mode = cos(k * X[0])
+    norm_mode = assemble(mode**2 * ds(bnd.top))
+    amplitude = [eta0]
+    for _ in range(steps):
+        solver.solve()
+        amplitude.append(float(assemble(eta * mode * ds(bnd.top)) / norm_mode))
+    t = float(dt) * np.arange(len(amplitude))
+    tau = -1.0 / np.polyfit(t, np.log(np.abs(amplitude)), 1)[0]
+    return dict(
+        benchmark="relaxation", nx=nx, ny=ny, steps=steps, theta=theta,
+        rho=rho, rho_ref=rho_ref,
+        tau_over_analytic=round(float(tau / tau_analytic), 5),
+        load_density=round(float(rho * tau_analytic / tau), 1),
+        tau_analytic_kyr=round(float(tau_analytic * R.T_SCALE / R.YEAR / 1e3), 3),
+        time_kyr=[round(float(v * R.T_SCALE / R.YEAR / 1e3), 4) for v in t],
+        amplitude_m=[round(float(a * R.H), 4) for a in amplitude],
+    )
+
+
+# ---------------------------------------------------------------------------
+# The model, and what is measured on it
+# ---------------------------------------------------------------------------
+def surface_nodes(m):
+    """Indices of the free-surface unknowns that lie on the top boundary."""
+    if "_top_nodes" not in m:
+        Z = m["z"].function_space()
+        m["_top_nodes"] = DirichletBC(Z.sub(2), 0.0, m["boundary"].top).nodes
+    return m["_top_nodes"]
+
+
+def topography_km(m):
+    """Surface displacement at the nodes of the top boundary, in km."""
+    eta = m["z"].subfunctions[2].dat.data_ro[surface_nodes(m)]
+    return eta * R.H / 1e3
+
+
+def record_topography(n, m, rec):
+    topo = topography_km(m)
+    top = m["boundary"].top
+    mean = assemble(m["z"].subfunctions[2] * ds(top)) / m["aspect"]
+    u = m["u"].dat.data_ro
+    fastest = int(np.argmax(np.hypot(u[:, 0], u[:, 1])))
+    if "_u_xy" not in m:
+        V = m["u"].function_space()
+        m["_u_xy"] = Function(V).interpolate(m["X"]).dat.data_ro.copy()
+    rec.update(topo_min_km=round(float(topo.min()), 4),
+               topo_max_km=round(float(topo.max()), 4),
+               topo_mean_km=round(float(mean) * R.H / 1e3, 5),
+               time_myr=round(model_time_myr(m), 6),
+               u_max_cm_yr=round(float(np.hypot(*u[fastest])) * R.RATE_CM_YR, 4),
+               u_max_at_km=[round(float(m["_u_xy"][fastest, 0]) * R.H / 1e3, 1),
+                            round(float(1.0 - m["_u_xy"][fastest, 1]) * R.H / 1e3, 1)],
+               u_max_direction=[round(float(u[fastest, 0]), 3),
+                                round(float(u[fastest, 1]), 3)])
+    if n == 0 and m.get("_first_out"):
+        path, nx, ny = m["_first_out"]
+        np.savez(path, time_myr=rec["time_myr"],
+                 **R.sample(m, nx, ny, extra={"pressure": m["p"] * R.STRESS}))
+    every = m.get("_snapshot_every")
+    if every and (n + 1) % every == 0:
+        x = m["_top_x_km"]
+        order = np.argsort(x)
+        m.setdefault("_snapshots", []).append(dict(
+            time_myr=rec["time_myr"], x_km=np.round(x[order], 3).tolist(),
+            topography_km=np.round(topo[order], 4).tolist()))
+
+
+def model_time_myr(m):
+    return m.get("time", 0.0) * R.T_SCALE / R.YEAR / 1e6
+
+
+def set_topography(m, eta_km):
+    """Start from a surface displaced by `eta_km` (a number or a UFL expression)."""
+    value = eta_km * 1e3 / R.H
+    for f in (m["z"], m["z_old"]):
+        f.subfunctions[2].interpolate(value)
+
+
+def surface_x_km(m):
+    """Horizontal position, in km, of every unknown of the surface height."""
+    W = m["z"].function_space().sub(2).collapse()
+    return Function(W).interpolate(m["X"][0]).dat.data_ro * R.H / 1e3
+
+
+# ---------------------------------------------------------------------------
+# An orogen that already exists
+# ---------------------------------------------------------------------------
+def plateau(m, nx, ny, width_km, ramp_km, factor, geotherm):
+    """Thick, hot crust on the left of a freshly built model; returns its height.
+
+    `m` comes from `R.build` with flat layers and the reference geotherm, and
+    keeps both on the right. Left of ``width_km`` each crustal layer is
+    ``factor`` times as thick, with a cosine ramp ``ramp_km`` wide centred on
+    ``width_km`` between the two. ``geotherm`` (depth below the plateau's own
+    surface in km, kelvin) is the temperature on the left, blended across the
+    same ramp.
+
+    The mesh ends at the reference level, and a plateau stands above that. So
+    the thickened column is hung from its own surface: if the plateau is h
+    high, its layers sit h shallower in the mesh than their thicknesses add up
+    to, and the rock at depth z of the mesh has the temperature the column has
+    at z + h. The part above the reference level is carried as the surface
+    height, which is a load and nothing more. h is the height at which the
+    column floats, found from the model's own density field (melt included, if
+    there is any), so the run starts in Airy balance and nothing moves unless
+    rock can flow sideways. The reference column, against which buoyancy and
+    the open base are written, stays the lithosphere on the right.
+
+    Returns ``(x_km, floating_km)``, the starting topography.
+    """
+    X, H = m["X"], R.H
+    x0 = (width_km - 0.5 * ramp_km) * 1e3 / H
+    span = ramp_km * 1e3 / H
+    z_col = np.asarray(geotherm[0], float)
+    T_col = np.asarray(geotherm[1], float)
+
+    xi = max_value(min_value((X[0] - x0) / span, 1.0), 0.0)
+    s = 0.5 * (1.0 + cos(pi * xi))            # 1 on the plateau, 0 on the foreland
+    ds_dx = -0.5 * pi / span * sin(pi * xi)
+
+    Q = m["Q"]
+    xq = Function(Q).interpolate(X[0]).dat.data_ro
+    zq_km = (1.0 - Function(Q).interpolate(X[1]).dat.data_ro) * H / 1e3
+    w = 0.5 * (1.0 + np.cos(np.pi * np.clip((xq - x0) / span, 0.0, 1.0)))
+    T_reference = m["Tfield"].dat.data_ro.copy()
+    crust = m["crust_km"] * 1e3 / H
+    x_km, depth_km, grid, _ = R.sampler(m, nx, ny)
+
+    def lay_out(h_km):
+        """Layers and temperature for a plateau h_km high; its floating height."""
+        h = h_km * 1e3 / H
+        # The two interfaces, as signed distances. A level set wants the
+        # distance normal to the interface; on the ramp the vertical distance
+        # is longer than that by sqrt(1 + slope^2), which is divided out.
+        for psi, depth in zip(m["ls"], (crust, 0.5 * crust)):    # Moho, mid-crust
+            y = 1.0 - (depth * (1.0 + (factor - 1.0) * s) - h * s)
+            slope = (h - depth * (factor - 1.0)) * ds_dx
+            assign_level_set_values(psi, m["epsilon"],
+                                    (X[1] - y) / sqrt(1.0 + slope**2))
+        hot = np.interp(zq_km + h_km, z_col, T_col)
+        m["Tfield"].dat.data[:] = (1.0 - w) * T_reference + w * hot
+        deficit = np.trapezoid(grid(m["rho_buoyant"]) - grid(m["rho_ref"]),
+                               depth_km, axis=0)
+        return -deficit / m["layers"][2].density
+
+    def settle():
+        """Find the height at which the plateau floats, and put the surface there."""
+        h_km = 0.0
+        for _ in range(12):
+            floating = lay_out(h_km)
+            if abs(floating[0] - h_km) < 1e-4:
+                break
+            h_km = float(floating[0])
+        eta = np.interp(surface_x_km(m), x_km, floating) * 1e3 / H
+        for f in (m["z"], m["z_old"]):
+            f.subfunctions[2].dat.data[:] = eta
+        return floating
+
+    floating = settle()
+    if m.get("lagged_stokes"):
+        # The melt law reads the pressure of the last Stokes solve, and there
+        # has not been one. Solve once at rest, take its pressure, undo the
+        # surface's first move, and settle again with the melt that pressure
+        # gives. One pass is enough: the second changes the load by metres.
+        R.solve_stokes(m, picard_iters=4 * m["picard_cap"], cold=True)
+        for copy, field in m["lagged_stokes"]:
+            copy.assign(field)
+        floating = settle()
+    # The temperature at the top of the mesh is that of rock h below a plateau
+    # surface, and stays so.
+    m["T_top"].assign(m["Tfield"])
+    return x_km, floating
+
+
+def slab_drop(nx=32, ny=16, steps=12, eta0_km=2.0, theta=1.0, crust_km=35.0):
+    """A slab of rock laid on the column, and how much of it is left standing.
+
+    The walls do not move and nothing is seeded. The surface starts `eta0_km`
+    above its reference level everywhere, which is a slab of upper crust of
+    that thickness added to a column that was in balance. On an open base the
+    column sinks as a whole, mantle leaving through the bottom, until the
+    weight of what still stands above the reference level equals the weight of
+    the mantle its root has displaced:
+
+        rho_c * eta = (rho_m - rho_c) * (eta0 - eta)
+        eta / eta0  = 1 - rho_c / rho_m
+
+    Nothing deforms, so no viscosity enters and the answer is a ratio of two
+    densities. It is also the test of the time stepping, because the surface is
+    advanced implicitly and the interfaces below it explicitly.
+    """
+    m = R.build(nx, ny, free_surface=True, thermal=False, crust_km=crust_km,
+                mode="static", base="open", fs_theta=theta,
+                seed_mode="random", seed_amp=0.0)
+    m["picard_cap"] = 10
+    set_topography(m, eta0_km)
+    hist, secs = R.run(m, steps, each_step=record_topography)
+    rho_c = m["layers"][2].density
+    rho_m = m["layers"][0].density
+    series = [eta0_km] + [h["topo_mean_km"] for h in hist]
+    return dict(
+        benchmark="slab-drop", nx=nx, ny=ny, steps=steps, theta=theta,
+        eta0_km=eta0_km, rho_crust=rho_c, rho_mantle=rho_m,
+        expected_ratio=round(1.0 - rho_c / rho_m, 5),
+        measured_ratio=round(series[-1] / eta0_km, 5),
+        ratio_by_step=[round(v / eta0_km, 5) for v in series],
+        spread_km=round(hist[-1]["topo_max_km"] - hist[-1]["topo_min_km"], 6),
+        level_set_excursion=max(h["ls_excursion"] for h in hist),
+        seconds=round(secs, 1),
+    )
+
+
+def still_column(geotherm, crust_km=70.0, heat_production=None, time_myr=10.0,
+                 ny=50, latent=True, dt_max=4e-3):
+    """A column in which nothing moves, heating from within: the energy equation alone.
+
+    The lithosphere is the same from wall to wall, the walls stand still, and
+    melt is allowed to do one thing only -- take up latent heat (or, with
+    ``latent=False``, nothing at all). So the flow solver has no work to do
+    and what is left is conduction, heat production and melting, in a model
+    that is otherwise the full driver. Its answer can be laid beside the
+    one-dimensional column of `geodynkit.column`, which conserves enthalpy to
+    one part in a hundred thousand and is itself checked against a similarity
+    solution (T16).
+
+    Returns the temperature (K) and melt fraction against depth (km) at
+    ``time_myr``, with the start for reference.
+    """
+    nx = 4
+    m = R.build(nx, ny, aspect=nx / ny, free_surface=True, thermal=True,
+                crust_km=crust_km, mode="static", base="open",
+                seed_mode="random", seed_amp=0.0, geotherm=geotherm,
+                heat_production=heat_production, melt="ramp",
+                melt_feedbacks=("latent",) if latent else (), dt_max=dt_max)
+    m["picard_cap"] = 10
+    x_km, depth_km, grid, _ = R.sampler(m, nx, ny)
+    mid = x_km.size // 2
+    start_T = grid(m["Tfield"])[:, mid]
+    start_M = grid(m["melt_fraction"], positive=True)[:, mid]
+    until = time_myr * 1e6 * R.YEAR / R.T_SCALE
+    hist, secs = R.run(m, int(np.ceil(until / dt_max)) + 2, until=until)
+    return dict(
+        depth_km=depth_km, temperature=grid(m["Tfield"])[:, mid],
+        melt=grid(m["melt_fraction"], positive=True)[:, mid],
+        start_temperature=start_T, start_melt=start_M,
+        steps=len(hist), seconds=round(secs, 1),
+        time_myr=round(model_time_myr(m), 6),
+        u_max=float(np.abs(m["u"].dat.data_ro).max()),
+        thermal=dict(conductivity=2.5, density=float(LI_MANTLE_DENSITY),
+                     heat_capacity=1000.0,
+                     heat_production=[l.heat_production for l in m["column"]],
+                     T_top=m["T_surface"], T_bottom=m["T_base"]),
+    )
+
+
+def columns(m, out):
+    """What each column of the model weighs, and where its Moho is.
+
+    Returns arrays along x, in km:
+
+    ``moho_km``       depth of the crust-mantle interface below the reference
+                      level, from the integral of its level set;
+    ``upper_km``      the same for the base of the upper crust;
+    ``isostatic_km``  the topography the column's mass deficit would carry if
+                      it floated freely: -(1/rho_surface) * integral of
+                      (rho - rho_ref) over depth. Where this equals the actual
+                      topography the column is in Airy balance; where it does
+                      not, stresses in the plate are carrying the difference.
+    """
+    depth = out["depth_km"]
+    moho = np.trapezoid(out["psi_moho"], depth, axis=0)
+    upper = np.trapezoid(out["psi_upper"], depth, axis=0)
+    rho_surface = out["density"][0]
+    deficit = np.trapezoid(out["density"] - out["rho_ref"], depth, axis=0)
+    return moho, upper, -deficit / rho_surface
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--benchmark",
+                    choices=["relaxation", "slab-drop", "still-column"],
+                    help="run one of the benchmarks and stop: the two "
+                         "boundaries, or a column in which nothing moves, "
+                         "for the energy equation with melting")
+    ap.add_argument("--nx", type=int, default=48)
+    ap.add_argument("--ny", type=int, default=24)
+    ap.add_argument("--steps", type=int, default=40)
+    ap.add_argument("--out", default="/tmp/orogen.npz")
+    ap.add_argument("--history", default=None,
+                    help="write the per-step record to this JSON file")
+    ap.add_argument("--mode", choices=["shortening", "extension", "static"],
+                    default="shortening")
+    ap.add_argument("--base", choices=["open", "rigid"], default="open",
+                    help="open: the lithosphere floats (isostasy). rigid: the "
+                         "floor of T13, on which nothing can sink")
+    ap.add_argument("--fs-theta", type=float, default=1.0,
+                    help="implicitness of the free-surface step. 1 is backward "
+                         "Euler, which the open base needs; 0.5 is G-ADOPT's "
+                         "default and is the more accurate on a rigid one")
+    ap.add_argument("--width-km", type=float, default=200.0,
+                    help="width of the box; its depth is 100 km. Keep nx/ny "
+                         "equal to width/depth for square cells")
+    ap.add_argument("--crust-km", type=float, default=35.0)
+    ap.add_argument("--moho-c", type=float, default=None,
+                    help="temperature at the Moho, degC. Sets the geotherm, "
+                         "the surface heat flow and the thickness of the "
+                         "lithosphere together. Default: the base of the box "
+                         "held at --t-base instead")
+    ap.add_argument("--t-base", type=float, default=1613.0)
+    ap.add_argument("--rate-cm-yr", type=float, default=0.25,
+                    help="half-rate on each wall, cm/yr")
+    ap.add_argument("--dt-max", type=float, default=4e-3)
+    ap.add_argument("--seed-mode", choices=["centre", "random"], default="centre")
+    ap.add_argument("--seed-km", type=float, default=10.0)
+    ap.add_argument("--seed-amp", type=float, default=1.0)
+    ap.add_argument("--no-thermal", action="store_true",
+                    help="hold the geotherm fixed instead of solving for it")
+    ap.add_argument("--picard-iters", type=int, default=40)
+    ap.add_argument("--ls-tol", type=float, default=0.05)
+    ap.add_argument("--no-strict", action="store_true")
+    ap.add_argument("--eta0-km", type=float, default=2.0,
+                    help="slab-drop: thickness of the slab")
+    ap.add_argument("--time-myr", type=float, default=None,
+                    help="stop at this model time; --steps is then the most "
+                         "steps that will be taken")
+    ap.add_argument("--dt-first", type=float, default=None,
+                    help="timestep of the first step, in the driver's units. "
+                         "With --dt-growth, for a model that starts out of "
+                         "balance: a short first step that lengthens as the "
+                         "flow dies down")
+    ap.add_argument("--dt-growth", type=float, default=None,
+                    help="largest factor by which the timestep may grow from "
+                         "one step to the next (1.3 is thirty percent)")
+    ap.add_argument("--first-out", default=None,
+                    help="also save the fields after the first step here: the "
+                         "flow as it starts, before anything has moved far")
+    ap.add_argument("--snapshots", type=int, default=0,
+                    help="keep the surface profile every this many steps, in "
+                         "the --history file")
+    ap.add_argument("--heat-production", type=float, nargs=2, default=None,
+                    metavar=("UPPER", "LOWER"),
+                    help="radiogenic heat production of the two crustal "
+                         "layers, W/m3")
+    ap.add_argument("--mu-min", type=float, default=1e20,
+                    help="lower limit on viscosity, Pa s")
+    ap.add_argument("--mu-max", type=float, default=1e26)
+    ap.add_argument("--melt", choices=["ramp", "log-ramp"], default=None,
+                    help="let the crust melt (geodynkit.melting.CRUST). ramp: "
+                         "viscosity falls linearly with melt fraction between "
+                         "0.15 and 0.30, the published rule; log-ramp: the "
+                         "same factor spread evenly in log-viscosity")
+    ap.add_argument("--melt-feedbacks", nargs="*",
+                    default=["viscosity", "density", "latent"],
+                    choices=["viscosity", "density", "latent"],
+                    help="which effects of melt act; none listed means melt "
+                         "fraction is computed and nothing responds to it")
+    ap.add_argument("--plateau-km", type=float, default=None,
+                    help="start with thickened crust from the left wall to "
+                         "here")
+    ap.add_argument("--plateau-ramp-km", type=float, default=60.0,
+                    help="width of the ramp between plateau and foreland")
+    ap.add_argument("--plateau-factor", type=float, default=2.0,
+                    help="how many times thicker the plateau's crust is")
+    ap.add_argument("--plateau-geotherm", default=None,
+                    help="text file of depth below the plateau's surface (km) "
+                         "and temperature (K), e.g. from "
+                         "geodynkit.column.incubate")
+    args = ap.parse_args()
+
+    R.set_rate(args.rate_cm_yr)               # before anything reads the scales
+
+    if args.benchmark == "relaxation":
+        print("RESULT " + json.dumps(relaxation(theta=args.fs_theta)))
+        return
+    if args.benchmark == "slab-drop":
+        print("RESULT " + json.dumps(slab_drop(
+            eta0_km=args.eta0_km, theta=args.fs_theta, crust_km=args.crust_km)))
+        return
+    if args.benchmark == "still-column":
+        table = np.loadtxt(args.plateau_geotherm)
+        r = still_column((table[:, 0], table[:, 1]), crust_km=args.crust_km,
+                         heat_production=args.heat_production,
+                         time_myr=args.time_myr, ny=args.ny,
+                         latent="latent" in args.melt_feedbacks,
+                         dt_max=args.dt_max)
+        np.savez(args.out, **{k: v for k, v in r.items()
+                              if isinstance(v, np.ndarray)})
+        print("RESULT " + json.dumps({k: v for k, v in r.items()
+                                      if not isinstance(v, np.ndarray)}
+                                     | dict(output=args.out)))
+        return
+
+    m = R.build(args.nx, args.ny, aspect=args.width_km * 1e3 / R.H,
+                seed_halfwidth_km=args.seed_km,
+                crust_km=args.crust_km, t_base=args.t_base, moho_c=args.moho_c,
+                seed_mode=args.seed_mode, seed_amp=args.seed_amp,
+                dt_max=args.dt_max, mode=args.mode, free_surface=True,
+                thermal=not args.no_thermal, base=args.base,
+                fs_theta=args.fs_theta,
+                heat_production=args.heat_production,
+                melt=args.melt, melt_feedbacks=tuple(args.melt_feedbacks),
+                mu_window=(args.mu_min, args.mu_max))
+    m["picard_cap"] = args.picard_iters
+    layering = R.check_layering(m)
+    if not all(v["ok"] for v in layering.values()):
+        raise SystemExit(f"layer ordering wrong: {layering}")
+
+    start = {}
+    if args.plateau_km is not None:
+        if args.plateau_geotherm is None:
+            raise SystemExit("--plateau-km needs --plateau-geotherm")
+        table = np.loadtxt(args.plateau_geotherm)
+        x0, floating = plateau(m, args.nx, args.ny, args.plateau_km,
+                               args.plateau_ramp_km, args.plateau_factor,
+                               (table[:, 0], table[:, 1]))
+        m["strain_initial"].assign(m["strain"])
+        first = R.sample(m, args.nx, args.ny,
+                         extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1]})
+        start = {f"start_{k}": first[k] for k in
+                 ("temperature", "density", "topography_km")
+                 + (("melt",) if "melt" in first else ())}
+        start["start_moho_km"] = np.trapezoid(first["psi_moho"],
+                                              first["depth_km"], axis=0)
+        start["start_upper_km"] = np.trapezoid(first["psi_upper"],
+                                               first["depth_km"], axis=0)
+    if args.dt_first is not None:
+        m["dt"].assign(min(args.dt_first, args.dt_max))
+    if args.first_out:
+        m["_first_out"] = (args.first_out, args.nx, args.ny)
+    if args.snapshots:
+        m["_snapshot_every"] = args.snapshots
+        m["_top_x_km"] = surface_x_km(m)[surface_nodes(m)]
+
+    failure = None
+    t0 = time.perf_counter()
+    try:
+        until = (None if args.time_myr is None
+                 else args.time_myr * 1e6 * R.YEAR / R.T_SCALE)
+        hist, secs = R.run(m, args.steps, ls_tol=args.ls_tol,
+                           strict=not args.no_strict,
+                           each_step=record_topography, until=until,
+                           growth=args.dt_growth)
+    except (R.AdvectionBroke, R.MaterialNotConserved, R.PicardDiverged) as exc:
+        failure = f"{type(exc).__name__}: {exc}"
+        hist, secs = m.setdefault("_hist", []), time.perf_counter() - t0
+        print(f"\nRUN ABANDONED -- {failure}\nSaving the state at failure.",
+              flush=True)
+
+    rho_ref = m["rho_ref"]
+    if isinstance(rho_ref, float):            # rigid base: a single number
+        rho_ref = Constant(rho_ref)
+    out = R.sample(m, args.nx, args.ny,
+                   extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1],
+                          "rho_ref": rho_ref,
+                          "pressure": m["p"] * R.STRESS})
+    moho, upper, isostatic = columns(m, out)
+    out["moho_km"], out["upper_km"], out["isostatic_km"] = moho, upper, isostatic
+    out.update(start)
+    np.savez(args.out, **out)
+    if args.history:
+        with open(args.history, "w") as fh:
+            json.dump(dict(steps=hist, snapshots=m.get("_snapshots", [])),
+                      fh, indent=1)
+
+    topo = out["topography_km"]
+    increment = out["strain"] - m["strain_initial_grid"]
+    col = np.maximum(increment, 0.0).sum(axis=0)
+    share = np.sort(col / col.sum())[::-1] if col.sum() > 0 else None
+    w50 = (None if share is None else
+           round(float((np.searchsorted(np.cumsum(share), 0.5) + 1) / share.size), 4))
+    ls_range = R.level_set_range(m)
+    excursion = max(max(-lo for lo, _ in ls_range),
+                    max(hi - 1.0 for _, hi in ls_range), 0.0)
+    done = len(hist)
+    print("RESULT " + json.dumps(dict(
+        failure=failure, steps_completed=done, steps_requested=args.steps,
+        mode=args.mode, base=args.base, fs_theta=args.fs_theta,
+        nx=args.nx, ny=args.ny, width_km=args.width_km,
+        crust_km=args.crust_km, moho_c=args.moho_c,
+        rate_cm_yr=R.RATE_CM_YR, dt_max=args.dt_max,
+        shortening_percent=(round(200.0 * m.get("time", 0.0) / m["aspect"], 2)
+                            if args.mode != "static" else 0.0),
+        time_myr=round(model_time_myr(m), 4),
+        melt=args.melt, melt_feedbacks=list(args.melt_feedbacks),
+        mu_min=args.mu_min,
+        melt_max=(round(float(out["melt"].max()), 4) if "melt" in out else None),
+        u_max_cm_yr=(hist[-1].get("u_max_cm_yr") if hist else None),
+        surface_heat_flow=round(float(m["heat_flow"]), 5),
+        lithosphere_km=(None if m["lithosphere_km"] is None
+                        else round(float(m["lithosphere_km"]), 1)),
+        topography_km=[round(float(topo.min()), 3), round(float(topo.max()), 3)],
+        topography_mean_km=round(float(np.trapezoid(topo, out["x_km"])
+                                       / np.ptp(out["x_km"])), 4),
+        isostatic_mean_km=round(float(np.trapezoid(isostatic, out["x_km"])
+                                      / np.ptp(out["x_km"])), 4),
+        moho_km=[round(float(moho.min()), 2), round(float(moho.max()), 2)],
+        root_km=round(float(moho.max() - args.crust_km), 2),
+        w50=w50,
+        strain_max_final=round(hist[-1]["strain_max"], 3) if hist else None,
+        level_set_excursion=round(excursion, 5),
+        newton_fraction=(round(float(np.mean([h["newton"] for h in hist])), 3)
+                         if hist else None),
+        seconds=round(secs, 1), output=args.out,
+    )))
+
+
+if __name__ == "__main__":
+    main()
