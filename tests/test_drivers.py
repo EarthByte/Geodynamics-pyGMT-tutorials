@@ -3,10 +3,9 @@ Verification tests for the G-ADOPT drivers in ``tools/``.
 
 These need Firedrake and G-ADOPT, so they run in the container and are skipped
 everywhere else — including the conda environment the CI workflow uses, which
-has neither.
+has neither. With IMAGE the image that `.binder/Dockerfile` builds on:
 
-    docker run --rm -v $PWD:/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.1.2 \
-        python3 -m pytest tests/test_drivers.py -q
+    docker run --rm -v $PWD:/work -w /work IMAGE python3 -m pytest tests/test_drivers.py -q
 """
 
 import pathlib
