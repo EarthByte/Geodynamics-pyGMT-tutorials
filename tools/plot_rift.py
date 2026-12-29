@@ -49,17 +49,16 @@ def main():
               "— regenerate with the CG1 export")
 
     panels = [
-        ("strain", d["strain"], "strain_rate", "Accumulated plastic strain",
-         "plastic strain", None),
+        ("strain", d["strain"], "strain_rate", "accumulated plastic strain", None),
         ("viscosity", np.log10(np.maximum(d["viscosity"], 1e18)), "viscosity",
-         "Effective viscosity", "log@-10@- viscosity (Pa s)", None),
+         "log@-10@- effective viscosity (Pa s)", None),
         ("strainrate", np.log10(np.maximum(d["strain_rate"], 1e-20)), "strain_rate",
-         "Strain rate", "log@-10@- strain rate (s@+-1@+)", None),
+         "log@-10@- strain rate (s@+-1@+)", None),
     ]
 
-    for name, field, kind, title, label, series in panels:
+    for name, field, kind, label, series in panels:
         fig = plotting.field_panel(
-            field, x, z, kind=kind, title=title, label=label, series=series,
+            field, x, z, kind=kind, label=label, series=series,
             vx=d["vx"], vz=d["vz"], every=40, width_cm=17.0,
             xlabel="distance (km)", ylabel="depth (km)",
         )

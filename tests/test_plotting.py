@@ -1,9 +1,9 @@
 """
-Tests for the figure checks and the stacked panels in ``geodynkit.plotting``.
+Tests for the figure checks and the panels in ``geodynkit.plotting``.
 
 ``check_text`` is a guard, so each test asks the question that matters for a
 guard: does it stay quiet on a good figure, and does it speak up on a bad one?
-``field_stack`` draws with pyGMT and is tested where pyGMT is installed.
+The panels draw with pyGMT and are tested where pyGMT is installed.
 """
 
 import matplotlib
@@ -76,6 +76,167 @@ def test_check_text_ignores_labels_that_are_not_drawn():
     assert plotting.check_text(fig) > 0
     plt.close(fig)
 
+
+
+def test_check_text_refuses_a_title_and_accepts_panel_letters():
+    fig, ax = _two_panels()
+    plotting.letter(ax, ["geotherm", "viscosity"])
+    fig.tight_layout()
+    assert ax[0].get_title(loc="left") == r"$\mathbf{a}$  geotherm"
+    assert ax[1].get_title(loc="left") == r"$\mathbf{b}$  viscosity"
+    plotting.check_text(fig)                    # panel letters are not titles
+
+    ax[0].set_title("Geotherm and viscosity")
+    with pytest.raises(plotting.FigureTextError, match="title 'Geotherm"):
+        plotting.check_text(fig)
+    plotting.check_text(fig, allow_title=True)
+    ax[0].set_title("")
+    fig.suptitle("Two profiles")
+    with pytest.raises(plotting.FigureTextError, match="title 'Two profiles'"):
+        plotting.check_text(fig)
+    plt.close(fig)
+
+
+def test_letter_takes_one_panel_a_list_or_a_grid():
+    fig, ax = plt.subplots(2, 2)
+    plotting.letter(ax)
+    assert [a.get_title(loc="left") for a in ax.ravel()] == [
+        rf"$\mathbf{{{c}}}$" for c in "abcd"]
+    plotting.letter(ax[0, 0], ["only"], start="c")
+    assert ax[0, 0].get_title(loc="left") == r"$\mathbf{c}$  only"
+    with pytest.raises(ValueError, match="4 panels and 2 notes"):
+        plotting.letter(ax, ["one", "two"])
+    plt.close(fig)
+
+
+def test_finish_checks_before_it_shows(monkeypatch):
+    shown = []
+    monkeypatch.setattr(plt, "show", lambda *a, **k: shown.append(True))
+    fig, ax = _two_panels()
+    plotting.finish(fig)
+    assert shown == [True]
+    ax[1].set_title("A title")
+    with pytest.raises(plotting.FigureTextError):
+        plotting.finish(fig)
+    assert shown == [True]                      # refused before it was shown
+    plt.close(fig)
+
+
+def test_panels_refuse_a_label_that_runs_off():
+    pytest.importorskip("pygmt")
+    x = np.linspace(0.0, 400.0, 41)
+    z = np.linspace(0.0, 100.0, 11)
+    field = np.add.outer(z, x)
+    assert plotting.box_frame() == ["WSne", "xaf+ldistance (km)", "yaf+ldepth (km)"]
+    plotting.field_panel(field, x, z, stamp="t = 2 Myr", width_cm=10.0)
+    with pytest.raises(plotting.FigureTextError, match="stamp"):
+        plotting.field_panel(field, x, z, width_cm=6.0,
+                             stamp="a stamp far too long for a panel six centimetres wide")
+    with pytest.raises(plotting.FigureTextError, match="colour-bar label"):
+        plotting.field_panel(field, x, z, width_cm=6.0,
+                             label="log@-10@- of a quantity with a very long name indeed")
+
+
+def _tip(fig, tmp_path, dpi=200):
+    """Where a blue arrow's tip lies from the red dot at its tail: (cm right, cm up)."""
+    path = tmp_path / "arrow.png"
+    fig.savefig(path, dpi=dpi)
+    im = plt.imread(path)[..., :3]
+    red = (im[..., 0] > 0.7) & (im[..., 1] < 0.4) & (im[..., 2] < 0.4)
+    blue = (im[..., 2] > 0.7) & (im[..., 0] < 0.4) & (im[..., 1] < 0.4)
+    ty, tx = (v.mean() for v in np.where(red))
+    ys, xs = np.where(blue)
+    far = np.argmax(np.hypot(xs - tx, ys - ty))
+    return (xs[far] - tx) * 2.54 / dpi, (ty - ys[far]) * 2.54 / dpi
+
+
+@pytest.mark.parametrize("vx, vz, right, up", [
+    (1.0, 0.0, 0.7, 0.0),          # along x
+    (0.0, 1.0, 0.0, -0.7),         # vz > 0 is downwards on a depth section
+    (-1.0, -1.0, -0.495, 0.495),   # up and to the left, and still 0.7 cm long
+])
+def test_quiver_draws_the_longest_arrow_at_the_stated_length(tmp_path, vx, vz, right, up):
+    """Measured on the drawn figure, because GMT's units and its angle on a
+    reversed axis are what the helper exists to get right."""
+    pygmt = pytest.importorskip("pygmt")
+    x = np.linspace(0.0, 1000.0, 11)
+    z = np.linspace(0.0, 400.0, 5)
+    u = np.zeros((5, 11))
+    w = np.zeros((5, 11))
+    u[2, 5], w[2, 5] = vx, vz
+    fig = pygmt.Figure()
+    fig.basemap(region=[0, 1000, 0, 400], projection="X15c/-6c", frame=["wsne"])
+    assert plotting.quiver(fig, x, z, u, w, every=1, target_cm=0.7,
+                           fill="blue", pen="0.7p,blue") == pytest.approx(np.hypot(vx, vz))
+    fig.plot(x=[500.0], y=[200.0], style="c0.06c", fill="red")
+    assert _tip(fig, tmp_path) == pytest.approx((right, up), abs=0.04)
+
+
+def test_quiver_keeps_a_head_on_a_short_arrow(tmp_path):
+    """A quarter of the longest arrow still shows which way it points: the
+    widest part of it is at the far end, not a bare tick."""
+    pygmt = pytest.importorskip("pygmt")
+    x = np.linspace(0.0, 1000.0, 11)
+    z = np.linspace(0.0, 400.0, 5)
+    u = np.zeros((5, 11))
+    u[1, 2], u[3, 7] = 1.0, 0.25
+    fig = pygmt.Figure()
+    fig.basemap(region=[0, 1000, 0, 400], projection="X15c/-6c", frame=["wsne"])
+    plotting.quiver(fig, x, z, u, np.zeros_like(u), every=1, target_cm=0.7,
+                    fill="blue", pen="0.7p,blue")      # the short one: 0.175 cm, under the 0.2 cm head
+    path = tmp_path / "heads.png"
+    fig.savefig(path, dpi=600)
+    im = plt.imread(path)[..., :3]
+    blue = (im[..., 2] > 0.6) & (im[..., 0] < 0.5) & (im[..., 1] < 0.5)
+    short = blue[blue.shape[0] // 2:]                 # the lower arrow is the short one
+    columns = np.where(short.any(axis=0))[0]
+    thickness = short[:, columns].sum(axis=0)
+    shaft, head = thickness[: len(columns) // 3].max(), thickness[len(columns) // 2:].max()
+    assert head >= 2 * shaft, f"shaft {shaft} px, head {head} px: no arrowhead"
+
+
+def test_annulus_arrows_point_where_the_flow_goes(tmp_path):
+    pygmt = pytest.importorskip("pygmt")
+    for theta, (ur, ut), right, up in ((90.0, (1.0, 0.0), 0.0, 0.5),     # radial, at the top
+                                       (0.0, (0.0, 1.0), 0.0, 0.5),      # anticlockwise, at the right
+                                       (90.0, (0.0, 1.0), -0.5, 0.0)):   # anticlockwise, at the top
+        th = np.radians(theta)
+        angle, length, _ = plotting._arrows(
+            np.array([ur * np.cos(th) - ut * np.sin(th)]),
+            np.array([ur * np.sin(th) + ut * np.cos(th)]), 0.5)
+        fig = pygmt.Figure()
+        fig.basemap(region=[0, 360, 1.22, 2.22], projection="P10c", frame=["xa90", "ya0.5"])
+        with pygmt.config(PROJ_LENGTH_UNIT="c"):
+            fig.plot(x=[theta], y=[1.7], style="v0.15c+e+a40+gblue+n0.25c",
+                     direction=[angle, length], pen="0.4p,blue")
+        fig.plot(x=[theta], y=[1.7], style="c0.06c", fill="red")
+        assert _tip(fig, tmp_path) == pytest.approx((right, up), abs=0.04)
+
+
+def test_streamlines_leave_matplotlib_as_they_found_it():
+    """The integration borrows matplotlib; it must not switch the backend or
+    leave a figure behind, or the next line plot in the notebook never shows."""
+    class Page:
+        def __init__(self):
+            self.lines = []
+
+        def plot(self, x, y, pen):
+            self.lines.append((np.asarray(x), np.asarray(y)))
+
+    x = np.linspace(0.0, 1000.0, 51)
+    z = np.linspace(0.0, 400.0, 21)
+    X, Z = np.meshgrid(x, z)
+    k, m = 2 * np.pi / 500.0, np.pi / 400.0
+    vx = -np.cos(k * X) * np.cos(m * Z) * m
+    vz = -np.sin(k * X) * np.sin(m * Z) * k
+
+    backend, open_figures = matplotlib.get_backend(), plt.get_fignums()
+    page = Page()
+    n = plotting.streamlines(page, x, z, vx, vz, density=1.0)
+    assert n > 10 and 0 < len(page.lines) <= n
+    assert all(xs.min() >= 0.0 and xs.max() <= 1000.0 for xs, _ in page.lines)
+    assert matplotlib.get_backend() == backend
+    assert plt.get_fignums() == open_figures
 
 
 def test_field_stack_draws_one_panel_per_field(tmp_path):

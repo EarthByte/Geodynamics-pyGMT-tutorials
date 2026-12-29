@@ -7,6 +7,12 @@ inferred from documentation — including the two that are easy to get wrong
 
 Conventions: fields are ``(nz, nx)``; ``x`` is distance, ``z`` is depth
 positive downwards; ``vz > 0`` is downwards.
+
+Figures carry no titles. What a figure shows is said in the text beside it, as
+a journal's caption would; the artwork keeps panel letters and the labels that
+identify the data (a run's name, a time, a parameter value). Line plots go
+through :func:`finish`, which refuses a title, lettering under 7 pt and text
+set on top of other text.
 """
 
 import numpy as np
@@ -20,8 +26,11 @@ __all__ = [
     "field_stack",
     "quiver",
     "streamlines",
+    "annulus_panel",
     "set_headless",
     "check_text",
+    "letter",
+    "finish",
     "FigureTextError",
     "SCM",
 ]
@@ -82,8 +91,8 @@ def _lettering(fig):
         if not ax.get_visible():
             continue
         add(ax.title, "title")
-        add(getattr(ax, "_left_title", None), "title")
-        add(getattr(ax, "_right_title", None), "title")
+        add(getattr(ax, "_left_title", None), "panel label")
+        add(getattr(ax, "_right_title", None), "panel label")
         for axis, name in ((ax.xaxis, "x"), (ax.yaxis, "y")):
             add(axis.label, f"{name}-axis label")
             add(axis.get_offset_text(), f"{name}-axis offset")
@@ -100,7 +109,8 @@ def _lettering(fig):
     return found
 
 
-def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0):
+def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
+               allow_title=False):
     """Check the lettering of a matplotlib figure, and raise if it is not legible.
 
     Two things make a figure unreadable however good the data are: text set on
@@ -110,8 +120,11 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0):
     draw — tick labels, axis labels, legend entries, annotations, panel letters —
     and raises :class:`FigureTextError` naming the offenders if
 
-    * the bounding boxes of any two overlap, or
-    * any is smaller than ``min_points``.
+    * the bounding boxes of any two overlap,
+    * any is smaller than ``min_points``, or
+    * a panel or the figure carries a title (unless ``allow_title``): what a
+      figure shows belongs in the text beside it. Panel letters, set with
+      :func:`letter`, are not titles.
 
     ``print_width_cm`` is the width the figure will be reproduced at. A figure
     drawn 28 cm wide and printed in an 18 cm column shrinks its lettering by the
@@ -128,11 +141,15 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0):
         scale = print_width_cm / (fig.get_figwidth() * 2.54)
 
     boxes, problems = [], []
+    heading = getattr(fig, "_suptitle", None)
     for what, text in _lettering(fig):
         box = text.get_window_extent(renderer)
         if box.width <= 0 or box.height <= 0:
             continue
         label = " ".join(text.get_text().split())[:40]
+        if not allow_title and (what == "title" or text is heading):
+            problems.append(f"title '{label}': say what the figure shows in the "
+                            "text beside it")
         size = text.get_fontsize() * scale
         if size < min_points - 1e-9:
             problems.append(f"{what} '{label}' is {size:.1f} pt, below {min_points:g} pt")
@@ -149,6 +166,65 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0):
         raise FigureTextError("figure lettering is not legible:\n  "
                               + "\n  ".join(problems))
     return len(boxes)
+
+
+def letter(axes, notes=None, start="a"):
+    """Letter the panels of a matplotlib figure: **a**, **b**, ... above each
+    panel's top-left corner.
+
+    ``notes`` puts what distinguishes each panel after its letter, in plain
+    type: ``letter(ax, ["explicit", "implicit"])``. Takes one ``Axes``, a list,
+    or the array ``plt.subplots`` returns, lettered in reading order.
+    """
+    axes = np.atleast_1d(axes).ravel()
+    notes = [""] * len(axes) if notes is None else list(notes)
+    if len(notes) != len(axes):
+        raise ValueError(f"{len(axes)} panels and {len(notes)} notes")
+    for k, (ax, note) in enumerate(zip(axes, notes)):
+        tag = rf"$\mathbf{{{chr(ord(start) + k)}}}$"
+        ax.set_title(f"{tag}  {note}" if note else tag, loc="left", fontsize=10)
+
+
+def finish(fig, **check):
+    """Lay a matplotlib figure out, check its lettering, and show it.
+
+    The last line of every line plot in the suite. ``check`` is passed to
+    :func:`check_text`.
+    """
+    import matplotlib.pyplot as plt
+
+    fig.tight_layout()
+    check_text(fig, **check)
+    plt.show()
+
+
+def _stamp(fig, x, y, text, points, colour):
+    """A panel's stamp at its top-left corner, on a translucent plate.
+
+    The plate is what keeps the stamp readable wherever it lands: on the pale
+    middle of a colour map, or over arrows and contours.
+    """
+    plate = "black@45" if colour == "white" else "white@25"
+    fig.text(x=x, y=y, text=text, justify="LT", font=f"{points}p,Helvetica-Bold,{colour}",
+             fill=plate, clearance="0.1c/0.1c", no_clip=True)
+
+
+def _fits(text, points, room_cm, what):
+    """Raise if ``text`` at ``points`` is wider than ``room_cm``.
+
+    GMT sets its own text and reports no extents, so this estimates them: a
+    glyph is taken as 0.58 of the point size, the average of bold Helvetica and
+    generous for regular, and GMT's escape sequences take no room. It exists
+    to stop a label that runs off the panel, not to measure one.
+    """
+    import re
+
+    plain = re.sub(r"@[-+~#!%_:;]|@[\[<].*?@[\]>]", "", str(text))
+    width = len(plain) * 0.58 * points * 2.54 / 72.0
+    if width > room_cm:
+        raise FigureTextError(
+            f"{what} '{plain}' needs about {width:.1f} cm at {points:g} pt and "
+            f"has {room_cm:.1f} cm")
 
 
 # --------------------------------------------------------------------------
@@ -212,12 +288,13 @@ def box_projection(box_x, box_z, width_cm=15.0, depth_down=True,
     return region, f"X{width_cm}c/{sign}{height_cm}c"
 
 
-def box_frame(title="", xlabel="distance (km)", ylabel="depth (km)",
-              xa=None, xf=None, ya=None, yf=None):
+def box_frame(xlabel="distance (km)", ylabel="depth (km)",
+              xa=None, xf=None, ya=None, yf=None, title=""):
     """Readable wrapper around GMT's ``-B`` syntax.
 
     Passing ``None`` for the tick intervals lets GMT choose them, which is
-    usually right and keeps notebooks uncluttered.
+    usually right and keeps notebooks uncluttered. The suite's figures carry
+    no title; ``title`` remains for the notebooks not yet brought to that rule.
     """
     xspec = f"xa{xa}f{xf}" if xa is not None else "xaf"
     yspec = f"ya{ya}f{yf}" if ya is not None else "yaf"
@@ -228,6 +305,23 @@ def box_frame(title="", xlabel="distance (km)", ylabel="depth (km)",
 # --------------------------------------------------------------------------
 # Velocity arrows
 # --------------------------------------------------------------------------
+def _arrows(vx, vy, longest_cm):
+    """``(angle, length)`` for GMT's ``-Sv``, the longest vector ``longest_cm`` long.
+
+    The angle is anticlockwise from the x-axis *of the data*: GMT measures it
+    in the user's frame, so on a section with depth increasing downwards a
+    positive ``vy`` points down the page without any sign change here. The
+    length is a plot length in centimetres.
+    """
+    vx = np.asarray(vx, dtype=float)
+    vy = np.asarray(vy, dtype=float)
+    speed = np.hypot(vx, vy)
+    vmax = float(np.nanmax(speed)) if speed.size else 0.0
+    if not np.isfinite(vmax) or vmax == 0.0:
+        return None, None, 0.0
+    return np.degrees(np.arctan2(vy, vx)), longest_cm * speed / vmax, vmax
+
+
 def quiver(fig, x, z, vx, vz, every=10, target_cm=0.7, size="0.2c",
            fill="black", pen="0.7p,black"):
     """Plot a decimated velocity field as Cartesian arrows.
@@ -235,38 +329,45 @@ def quiver(fig, x, z, vx, vz, every=10, target_cm=0.7, size="0.2c",
     There is **no** ``pygmt.Figure.grdvector`` — no grid-in / arrows-out
     one-liner — so we decimate in numpy and call ``Figure.plot(style="v...")``.
 
-    Two traps, both verified empirically rather than read off the docs:
+    Three things about ``-Sv``, each measured on a drawn figure rather than read
+    off the documentation (GMT 6.5.0; ``tests/test_plotting.py`` repeats the
+    measurements):
 
-    1. With a reversed y-axis, GMT's ``-Sv`` angles are measured in the *user*
-       frame and **do** honour the flip. So for ``vz`` positive-downwards you
-       must NOT negate it — doing so points every arrow backwards. We sidestep
-       the question entirely by using the ``+z`` modifier, which takes the raw
-       components.
+    1. With a reversed y-axis the angle is measured in the *user* frame and
+       **does** honour the flip. So for ``vz`` positive downwards you must NOT
+       negate it; doing so points every arrow backwards.
     2. Arrow length is a **plot** length in centimetres, never a data length.
-       Hard-coding the scale gives invisible or absurd arrows depending on the
-       field, so we derive it from the data: the longest arrow is
-       ``target_cm``.
+       Hard-coding a scale gives invisible or absurd arrows depending on the
+       field, so it is derived from the data: the longest arrow is
+       ``target_cm``. The ``+z`` modifier, which takes components and a scale,
+       is not used: given a scale in centimetres it draws the vector 2.54 times
+       too short.
+    3. A vector shorter than its head is drawn without one, which leaves a tick
+       that could point either way. ``+n`` shrinks the head with the vector
+       instead, here for anything under half the longest.
+
+    The arrows are true to the flow on a panel drawn at true aspect ratio, as
+    :func:`field_panel` draws them unless told otherwise. Every ``every``-th
+    point is drawn, starting half a stride in from the edges, so no arrow sits
+    on the frame.
     """
-    vx = np.asarray(vx, dtype=float)
-    vz = np.asarray(vz, dtype=float)
+    import pygmt
+
     X, Z = np.meshgrid(np.asarray(x), np.asarray(z))
     s = int(every)
-
-    vmax = float(np.hypot(vx, vz).max())
-    if not np.isfinite(vmax) or vmax == 0.0:
+    pick = (slice(s // 2, None, s), slice(s // 2, None, s))
+    angle, length, vmax = _arrows(np.asarray(vx, dtype=float)[pick],
+                                  np.asarray(vz, dtype=float)[pick], target_cm)
+    if angle is None:
         return  # nothing to draw
-
-    # Normalise the components rather than folding the magnitude into the +z
-    # scale. Model velocities are routinely ~1e-9 m/s, and the scale factor then
-    # formats in scientific notation — "+z6.9e+08c" — whose "+08" GMT parses as
-    # a second, invalid modifier. Normalising keeps the scale a plain number.
-    fig.plot(
-        x=X[::s, ::s].ravel(),
-        y=Z[::s, ::s].ravel(),
-        style=f"v{size}+e+a40+g{fill}+z{target_cm:g}c",
-        direction=[(vx[::s, ::s] / vmax).ravel(), (vz[::s, ::s] / vmax).ravel()],
-        pen=pen,
-    )
+    with pygmt.config(PROJ_LENGTH_UNIT="c"):
+        fig.plot(
+            x=X[pick].ravel(),
+            y=Z[pick].ravel(),
+            style=f"v{size}+e+a40+g{fill}+n{0.5 * target_cm:g}c",
+            direction=[angle.ravel(), length.ravel()],
+            pen=pen,
+        )
     return vmax
 
 
@@ -278,19 +379,19 @@ def streamlines(fig, x, z, vx, vz, density=1.5, pen="0.5p,gray30"):
     you wanted a vector and should not be taught. So we integrate in Python and
     plot polylines.
 
-    Uses matplotlib headlessly. For the notebooks, integrating trajectories
-    explicitly with ``scipy.integrate.solve_ivp`` is better pedagogy and
-    generalises to passive tracers; this is the quick version.
+    The integration is matplotlib's ``streamplot``, run on a figure that is
+    never drawn and never registered with pyplot, so the notebook's own
+    matplotlib figures and backend are left alone. For the notebooks,
+    integrating trajectories explicitly with ``scipy.integrate.solve_ivp`` is
+    better pedagogy and generalises to passive tracers; this is the quick
+    version.
     """
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
-    figm, axm = plt.subplots()
+    axm = Figure().subplots()
     res = axm.streamplot(np.asarray(x), np.asarray(z), np.asarray(vx),
                          np.asarray(vz), density=density)
     segments = res.lines.get_segments()
-    plt.close(figm)
     for seg in segments:
         if len(seg) > 1:
             fig.plot(x=seg[:, 0], y=seg[:, 1], pen=pen)
@@ -300,12 +401,12 @@ def streamlines(fig, x, z, vx, vz, density=1.5, pen="0.5p,gray30"):
 # --------------------------------------------------------------------------
 # The workhorse panel
 # --------------------------------------------------------------------------
-def field_panel(field, x, z, kind="temperature", title="", label=None,
+def field_panel(field, x, z, kind="temperature", label=None,
                 unit="", series=None, contours=None, highlight=None,
                 vx=None, vz=None, every=10, stamp=None, width_cm=15.0,
                 xlabel="distance (km)", ylabel="depth (km)",
                 depth_down=True, interpolation="n", cmap=None, reverse=None,
-                height_cm=None):
+                height_cm=None, title=""):
     """Build one publication-grade panel: raster + contours + arrows + colourbar.
 
     ``kind`` picks a sensible Crameri colour map from :data:`SCM`; override
@@ -343,7 +444,7 @@ def field_panel(field, x, z, kind="temperature", title="", label=None,
         grid=grid, region=region, projection=projection, cmap=True,
         interpolation=interpolation,   # "n" shows the real model cells
         nan_transparent=True,          # masks sticky air / inactive cells
-        frame=box_frame(title, xlabel, ylabel),
+        frame=box_frame(xlabel, ylabel, title=title),
     )
 
     if contours is not None:
@@ -354,13 +455,14 @@ def field_panel(field, x, z, kind="temperature", title="", label=None,
     if vx is not None and vz is not None:
         quiver(fig, x, z, vx, vz, every=every)
 
+    _fits(label, 12, width_cm, "colour-bar label")
     cb_label = f"xaf+l{label}"
     frame = [cb_label] + ([f"y+l{unit}"] if unit else [])
     fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)
 
     if stamp:  # drawn last so it sits above every layer
-        fig.text(x=0.04 * x.max(), y=0.06 * z.max(), text=stamp, justify="LT",
-                 font="12p,Helvetica-Bold,white", no_clip=True)
+        _fits(stamp, 12, 0.92 * width_cm, "stamp")
+        _stamp(fig, 0.02 * x.max(), 0.04 * z.max(), stamp, 12, "white")
     return fig
 
 
@@ -408,7 +510,7 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
     for i, field in enumerate(fields):
         if i:
             fig.shift_origin(yshift=f"-{panel_cm + gap_cm}c")
-        frame = (box_frame("", xlabel, ylabel) if i == last
+        frame = (box_frame(xlabel, ylabel) if i == last
                  else ["Wsne", "xaf", f"yaf+l{ylabel}"])
         fig.grdimage(grid=to_grid(field, x, z, name=label), region=region,
                      projection=projection, cmap=True,
@@ -417,9 +519,9 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
         if each is not None:
             each(fig, i)
         if stamps:
-            fig.text(x=0.012 * x.max(), y=0.07 * z.max(), text=stamps[i],
-                     justify="LT", font=f"11p,Helvetica-Bold,{stamp_colour}",
-                     no_clip=True)
+            _fits(stamps[i], 11, 0.97 * width_cm, "stamp")
+            _stamp(fig, 0.012 * x.max(), 0.07 * z.max(), stamps[i], 11, stamp_colour)
+    _fits(label, 12, width_cm, "colour-bar label")
     frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
     fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)
     return fig
@@ -428,10 +530,10 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
 # --------------------------------------------------------------------------
 # Annulus (polar) geometry
 # --------------------------------------------------------------------------
-def annulus_panel(field, theta_deg, radius, kind="temperature", title="",
+def annulus_panel(field, theta_deg, radius, kind="temperature",
                   label=None, unit="", series=None, width_cm=13.0,
                   cmap=None, reverse=None, contours=None, stamp=None,
-                  u_r=None, u_theta=None, every=12, arrow_cm=0.5):
+                  u_r=None, u_theta=None, every=12, arrow_cm=0.5, title=""):
     """One panel of a 2-D cylindrical annulus, in GMT's polar projection.
 
     Every panel in this suite so far has been a Cartesian box. An annulus needs
@@ -481,30 +583,32 @@ def annulus_panel(field, theta_deg, radius, kind="temperature", title="",
                        levels=contours, pen="0.3p,gray30")
 
     if u_r is not None and u_theta is not None:
-        s = every
-        th = np.radians(theta_deg[::s])
-        rr = radius[::s]
-        TH, RR = np.meshgrid(th, rr)
-        ur = np.asarray(u_r)[::s, ::s]
-        ut = np.asarray(u_theta)[::s, ::s]
-        # Back to Cartesian for the arrow direction, then to GMT's
-        # azimuth-from-north convention.
+        s = int(every)
+        pick = (slice(s // 2, None, s), slice(s // 2, None, s))
+        TH, RR = np.meshgrid(np.radians(theta_deg), radius)
+        TH, RR = TH[pick], RR[pick]
+        ur = np.asarray(u_r)[pick]
+        ut = np.asarray(u_theta)[pick]
+        # Back to Cartesian: on this projection GMT measures a vector's angle
+        # on the page, anticlockwise from the horizontal.
         vx = ur * np.cos(TH) - ut * np.sin(TH)
         vy = ur * np.sin(TH) + ut * np.cos(TH)
-        mag = np.hypot(vx, vy)
-        vmax = float(np.nanmax(mag)) or 1.0
-        fig.plot(
-            x=np.degrees(TH).ravel(), y=RR.ravel(),
-            style=f"v0.15c+e+a40+gblack+z{arrow_cm:g}c",
-            direction=[(vx / vmax).ravel(), (vy / vmax).ravel()],
-            pen="0.4p,black", region=region, projection=projection,
-        )
+        angle, length, _ = _arrows(vx, vy, arrow_cm)
+        if angle is not None:
+            with pygmt.config(PROJ_LENGTH_UNIT="c"):
+                fig.plot(
+                    x=np.degrees(TH).ravel(), y=RR.ravel(),
+                    style=f"v0.15c+e+a40+gblack+n{0.5 * arrow_cm:g}c",
+                    direction=[angle.ravel(), length.ravel()],
+                    pen="0.4p,black", region=region, projection=projection,
+                )
 
     fig.basemap(region=region, projection=projection, frame=["xa45f15", "ya0.25"])
     if title:
         fig.text(position="TC", text=title, font="12p,Helvetica-Bold",
                  offset="0/0.7c", no_clip=True)
     if stamp:
+        _fits(stamp, 9, 0.9 * width_cm, "stamp")
         fig.text(position="BL", text=stamp, font="9p,Helvetica",
                  offset="0.3c/0.3c", no_clip=True)
     # No quotes around the label: GMT takes the rest of the modifier verbatim,
