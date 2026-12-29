@@ -107,6 +107,7 @@ magnitude in run length depends on.
 """
 
 import argparse
+import dataclasses
 import json
 import sys
 import time
@@ -127,6 +128,7 @@ sys.argv = _ARGV
 sys.path.insert(0, "..")
 sys.path.insert(0, ".")
 from geodynkit import lithosphere as LI  # noqa: E402
+from geodynkit import melting as ME  # noqa: E402
 
 # --- scales -------------------------------------------------------------
 H = 100e3                       # domain depth, m
@@ -172,18 +174,116 @@ def set_rate(cm_per_year):
     T_SCALE = H / U0
 
 
+class MeltingEnergy(BoussinesqApproximation):
+    """The Boussinesq energy equation for rock that melts as it heats.
+
+    Melting takes up heat without raising temperature. Per unit mass the heat
+    needed to warm partially molten rock by dT is (cp + L dM/dT) dT, so the
+    left-hand side of the energy equation is scaled by
+
+        rhocp = 1 + (L / cp) dM/dT
+
+    and G-ADOPT applies that factor to the time derivative and to advection
+    alike, which is what an effective heat capacity requires. Melt fraction
+    also depends on pressure, so rock that moves vertically at constant
+    temperature melts or freezes too; that heat is the second term here,
+
+        source = heating - (L / cp) (dM/dP) DP/Dt,    DP/Dt = -rho g u_y
+
+    The two coefficients are handed in already evaluated on a temperature
+    field from the previous step, so the energy solve stays linear.
+    """
+
+    def __init__(self, *args, heat_capacity_ratio=1.0, depth_term=0.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._heat_capacity_ratio = heat_capacity_ratio
+        self._depth_term = depth_term
+
+    def rhocp(self):
+        return self._heat_capacity_ratio
+
+    def energy_source(self, u):
+        return super().energy_source(u) + self._depth_term * u[1]
+
+
+class LaggedSolve:
+    """A solver whose coefficients are frozen copies of fields it changes.
+
+    ``pairs`` lists (copy, field); every copy is refreshed from its field
+    immediately before each solve.
+    """
+
+    def __init__(self, solver, pairs):
+        self.solver, self.pairs = solver, pairs
+
+    def solve(self):
+        for copy, field in self.pairs:
+            copy.assign(field)
+        self.solver.solve()
+
+
+def free_surface_bc(buoy, rho_ref):
+    """The boundary-condition entry for a free surface loaded by rock.
+
+    Topography of height eta presses on the model with rho_surface * g * eta,
+    the weight of the rock above the reference level. G-ADOPT assembles that
+    load from two pieces (`free_surface_terms` in its approximations module):
+
+        RaFS * delta_rho_fs * eta   +   RaB * delta_rho * eta
+
+    The second is the interior buoyancy evaluated at the boundary, which the
+    drivers here write as (rho - rho_ref). So ``delta_rho_fs`` has to be the
+    REFERENCE density, and the two then sum to the density of whatever rock is
+    at the surface: rho_ref + (rho - rho_ref) = rho. `relaxation()` in
+    gadopt_orogen_case.py measures that sum from the decay time of a cosine
+    load, and tests/test_drivers.py from the assembled surface term.
+    """
+    return {"free_surface": {"RaFS": buoy, "delta_rho_fs": rho_ref}}
+
+
 def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
           reini_steps=12, reini_factor=0.5,
           free_surface=False, cluster_x=0.0, cluster_y=0.0,
           fs_bug="none", thermal=False, crust_km=40.0, t_base=1613.0,
           seed_mode="centre", seed_amp=1.0, dt_max=2e-3,
-          mode="extension", heat_flow=None):
+          mode="extension", heat_flow=None,
+          base="rigid", fs_theta=None, moho_c=None,
+          geotherm=None, heat_production=None, melt=None,
+          melt_feedbacks=("viscosity", "density", "latent"),
+          mu_window=(1e20, 1e26)):
     """Assemble mesh, fields, rheology and solvers. Returns a dict of handles.
 
     The geotherm is set by ``t_base`` unless ``heat_flow`` (W/m2 at the
     surface) is given, in which case that is used and the basal temperature
-    follows from it.
+    follows from it; or by ``moho_c``, the temperature at the Moho in degC,
+    which then decides the surface heat flow and the thickness of the
+    lithosphere together (`lithosphere.plate_geotherm`).
+
+    ``base`` is what the bottom of the box does. ``"rigid"`` holds it in place
+    (no flow across it), which is the rift notebooks' setting. ``"open"`` lets
+    the lithosphere float: see ISOSTASY below. ``fs_theta`` is the implicitness
+    of the free-surface time step (G-ADOPT's default is 0.5).
+
+    ``mode`` is the sign of the wall velocity: ``"extension"``, ``"shortening"``
+    or ``"static"`` for walls that do not move.
+
+    ``geotherm``, a pair of arrays ``(depth_km, T_kelvin)``, replaces the
+    analytic initial temperature with one of your own -- a column that has
+    been thickened and left to heat, say. ``heat_production``, a pair
+    ``(upper crust, lower crust)`` in W/m3, replaces the column's own values
+    before the geotherm is worked out.
+
+    ``melt`` switches on partial melting of the crust (`geodynkit.melting`):
+    ``"ramp"`` or ``"log-ramp"`` names how melt fraction lowers the viscosity,
+    and ``melt_feedbacks`` says which of the three effects of melt act --
+    on ``"viscosity"``, on ``"density"``, and the ``"latent"`` heat in the energy
+    equation. ``mu_window`` is the range, in Pa s, the viscosity is kept within.
     """
+    if base not in ("rigid", "open"):
+        raise ValueError(f"base must be 'rigid' or 'open', not {base!r}")
+    if base == "open" and not free_surface:
+        raise ValueError("an open base needs the free surface: with a flat lid "
+                         "nothing would hold the column up")
     mesh = RectangleMesh(nx, ny, aspect, 1.0, quadrilateral=True)
 
     # MESH GRADING, in place of adaptive refinement.
@@ -267,6 +367,12 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     # temperature drift from 1060 to 1940 C across a sweep, which is not a
     # geotherm experiment.
     column = LI.scaled_column(crust_km)
+    if heat_production is not None:
+        # (`replace` alone is UFL's here, after `from gadopt import *`.)
+        column = (
+            dataclasses.replace(column[0], heat_production=heat_production[0]),
+            dataclasses.replace(column[1], heat_production=heat_production[1]),
+            column[2])
     if heat_flow is None:
         heat_flow = LI.heat_flow_for_base_temperature(t_base, column)
     y_uc = 1.0 - (crust_km / 2.0) * 1e3 / H
@@ -292,6 +398,55 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
 
     rho = mat("density")
     rho_ref_buoy = float(LI.MANTLE_LITHOSPHERE.density)   # Boussinesq reference
+
+    # ISOSTASY, as a choice of reference state.
+    #
+    # Buoyancy enters as (rho - rho_ref) g, and whatever rho_ref is, the
+    # pressure the solver returns is the pressure in excess of the reference
+    # column's weight. With a rigid base the choice is cosmetic: the base
+    # supplies whatever reaction is needed, so a constant will do.
+    #
+    # With an OPEN base it is the whole physics. A boundary with no condition on
+    # it is stress-free in G-ADOPT, and stress-free in the perturbation pressure
+    # means: the pressure at the bottom of the box is always that of the
+    # reference column. Take the reference to be the layered column the model
+    # starts from, and the statement becomes Airy's -- every column of the
+    # deformed model weighs what the undeformed one did, the difference being
+    # made up by mantle crossing the base. Thicken the crust and it sinks until
+    # its root displaces enough mantle to carry the mountain.
+    #
+    # The reference profile is built from copies of the initial level sets that
+    # are never advected, so it starts out equal to the density field itself and
+    # the model begins in equilibrium to round-off.
+    if base == "open":
+        ls_ref = [Function(K, name="psi_lc_ref").assign(psi_lc),
+                  Function(K, name="psi_uc_ref").assign(psi_uc)]
+        rho_ref = material_field(ls_ref, [l.density for l in layers],
+                                 interface="arithmetic")
+        # THE TIME STEP OF A FLOATING COLUMN.
+        #
+        # The surface is advanced implicitly, inside the Stokes solve; the
+        # interfaces below it are advected explicitly, after it. For the one
+        # motion that nothing resists -- the whole column rising or sinking --
+        # that split has an amplification factor that can be written down. With
+        # a = (rho_m - rho_c) / rho_c and the surface weighted theta towards the
+        # new time level, a surface height eta relaxes as
+        #
+        #     eta_new - eta_eq = -(a + 1 - theta) / theta * (eta_old - eta_eq)
+        #
+        # so the scheme is stable only for theta > (1 + a) / 2 = rho_m / (2 rho_c),
+        # which is 0.61 here. G-ADOPT's default of 0.5 (Crank-Nicolson) is on
+        # the wrong side of that and blows up within four steps; backward Euler
+        # (theta = 1) converges, alternating, at a rate of a = 0.22 per step.
+        theta_min = 0.5 * layers[0].density / layers[2].density
+        fs_theta = 1.0 if fs_theta is None else fs_theta
+        if fs_theta <= theta_min:
+            raise ValueError(
+                f"fs_theta = {fs_theta} is unstable on an open base: the "
+                f"surface must be weighted more than {theta_min:.2f} towards "
+                "the new time level (see THE TIME STEP OF A FLOATING COLUMN)")
+    else:
+        rho_ref = rho_ref_buoy
     coh = mat("cohesion")
     fric = mat("friction_deg")
 
@@ -301,13 +456,25 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     # an EnergySolver advects and diffuses it, and the crust generates its own
     # heat.
     zc = np.linspace(0.0, H / 1e3, 400)
-    Tc = np.atleast_1d(LI.geotherm(zc, column=column,
-                                   surface_heat_flow=heat_flow))
+    lithosphere_km = None
+    if moho_c is not None:
+        Tc, plate = LI.plate_geotherm(zc, moho_c + 273.15, column)
+        heat_flow = plate["surface_heat_flow"]
+        lithosphere_km = plate["lithosphere_km"]
+    else:
+        Tc = np.atleast_1d(LI.geotherm(zc, column=column,
+                                       surface_heat_flow=heat_flow))
+    if geotherm is not None:
+        Tc = np.interp(zc, np.asarray(geotherm[0], float),
+                       np.asarray(geotherm[1], float))
     Tfield = Function(Q, name="Temperature")
     Tfield.interpolate(Constant(0.0))
     Tfield.dat.data[:] = np.interp(
         (1.0 - Function(Q).interpolate(X[1]).dat.data_ro) * H / 1e3, zc, Tc)
     T_surface, T_base = float(Tc[0]), float(Tc[-1])
+    # The temperature held at the top of the mesh. A field, not a number, so
+    # that a model whose surface is not at one temperature can say so.
+    T_top = Function(Q, name="SurfaceTemperature").assign(T_surface)
 
     # THERMAL SCALING.
     #
@@ -367,13 +534,14 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     if seed_mode == "random":
         # AMPLITUDE MATTERS MORE THAN IT LOOKS. The weakening law does nothing
         # below a plastic strain of 0.5, so noise capped under that threshold
-        # leaves the feedback loop switched off: a first attempt with
-        # uniform(0, 0.3) never localised at any crustal thickness, reaching a
-        # peak strain of only 0.37 after 40 steps with W50 stuck near the
-        # uniform value of 0.43. The noise has to STRADDLE the onset, so that
-        # some material is already weakening and can compete to capture the
-        # deformation. uniform(0, 1) puts about half the crust past it, which is
-        # what ASPECT's continental_extension cookbook does.
+        # leaves the feedback loop switched off: with uniform(0, 0.3) nothing
+        # localises at any crustal thickness in 60 steps -- W50 stays at
+        # 0.42-0.45 against a uniform value of 0.5 and peak strain ends between
+        # 0.41 and 0.74 (the `quiet` sweep of tools/t12_sweeps.py). The noise
+        # has to STRADDLE the onset, so that some material is already weakening
+        # and can compete to capture the deformation. uniform(0, 1) puts about
+        # half the crust past it, which is what ASPECT's continental_extension
+        # cookbook does.
         crust = yc > y_lc
         strain.dat.data[crust] = rng.uniform(0.0, seed_amp, crust.sum())
     else:
@@ -412,6 +580,78 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     plith_rho = (rho_ref_buoy if (free_surface and fs_bug != "lithostatic")
                  else rho)
     plith = plith_rho * 9.81 * depth_nd * H / STRESS
+    # The weight of the layered column the model starts from: integrate the
+    # three densities down to the depth in question.
+    z_m = depth_nd * H
+    d_uc, d_moho = 0.5 * crust_km * 1e3, crust_km * 1e3
+    plith_layered = 9.81 / STRESS * (
+        layers[2].density * min_value(z_m, d_uc)
+        + layers[1].density * min_value(max_value(z_m - d_uc, 0.0),
+                                        d_moho - d_uc)
+        + layers[0].density * max_value(z_m - d_moho, 0.0))
+    if base == "open":
+        plith = plith_layered          # the reference column is this one
+
+    # PARTIAL MELTING of the crust, and its three feedbacks.
+    #
+    # Melt fraction is a function of temperature and pressure alone
+    # (`geodynkit.melting`): zero at the solidus, rising along McKenzie &
+    # Bickle's cubic towards the liquidus, capped where melt would in reality
+    # be extracted. The pressure is the total one, as in the yield criterion:
+    # the weight of the reference column plus what the Stokes solve returns,
+    # which under a mountain includes the weight of the mountain. The solver's
+    # part is taken from the previous step, so that the melt field stands
+    # still while the flow is solved for; before the first solve it is zero.
+    # Only crust melts: the mantle here is far below its own solidus, and the
+    # crust's would be the wrong curve for it.
+    #
+    # Everything below is the same algebra as `MeltModel`, written in UFL so
+    # that it is evaluated on the model's own temperature field.
+    #
+    # Across the Moho the level set blends crust into mantle over a cell or so,
+    # and each feedback is blended the way the property it acts on already is:
+    # the viscosity factor geometrically (factor ** crust fraction), density and
+    # heat capacity arithmetically. Blending the melt fraction itself and then
+    # applying the published ramp would not do, because that ramp gives nearly
+    # all of its weakening in the last few percent of melt below the cap, and a
+    # crust fraction of 0.95 would be enough to take most of it away.
+    melt_fraction, melt_factor, rho_buoyant = None, 1.0, rho
+    lagged_stokes = []       # (copy, field) pairs refreshed before each Stokes solve
+    if melt is not None:
+        if melt not in ("ramp", "log-ramp"):
+            raise ValueError(f"melt must be 'ramp' or 'log-ramp', not {melt!r}")
+        mm = ME.CRUST
+        p_lag = Function(W, name="PressureLagged")
+        lagged_stokes.append((p_lag, z.subfunctions[1]))
+        P_static = (plith + p_lag) * STRESS                     # Pa
+        T_sol = mm.solidus[0] + mm.solidus[1] * P_static + mm.solidus[2] * P_static**2
+        T_liq = mm.liquidus[0] + mm.liquidus[1] * P_static + mm.liquidus[2] * P_static**2
+        fertile = max_value(min_value(psi_lc, 1.0), 0.0)         # 1 in the crust
+
+        def melting(T):
+            """(melt fraction, 1 where it changes with T and P else 0, dM/dtheta)."""
+            theta = max_value(min_value((T - T_sol) / (T_liq - T_sol), 1.0), 0.0)
+            tp = theta - 0.5
+            uncapped = 0.5 + tp + (tp**2 - 0.25) * (0.4256 + 2.988 * tp)
+            slope = 1.0 + 2.0 * tp * (0.4256 + 2.988 * tp) + 2.988 * (tp**2 - 0.25)
+            changing = (conditional(theta > 0.0, 1.0, 0.0)
+                        * conditional(theta < 1.0, 1.0, 0.0)
+                        * conditional(uncapped < mm.cap, 1.0, 0.0))
+            return min_value(uncapped, mm.cap), changing, slope
+
+        melt_crust = melting(Tfield)[0]              # of crust at this T and P
+        melt_fraction = fertile * melt_crust         # of the rock that is here
+        weak = max_value(min_value(
+            (melt_crust - mm.weak_start) / (mm.weak_end - mm.weak_start),
+            1.0), 0.0)
+        if "viscosity" in melt_feedbacks:
+            # "ramp" is linear in viscosity, the published rule; "log-ramp"
+            # spreads the same three decades evenly over the same interval.
+            log_factor = (ln(1.0 + (mm.weak_factor - 1.0) * weak) if melt == "ramp"
+                          else weak * float(np.log(mm.weak_factor)))
+            melt_factor = exp(fertile * log_factor)
+        if "density" in melt_feedbacks:
+            rho_buoyant = rho * (1.0 - mm.density_change * melt_fraction)
 
     # Naliboff & Buiter linear weakening, in UFL. `strain` is updated between
     # timesteps, so it is lagged by construction and does not enter the
@@ -429,8 +669,8 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
         """(mu, mu_creep, mu_plast, epsii) for a given velocity/pressure pair."""
         e = sym(grad(uu))
         epsii = sqrt(0.5 * inner(e, e) + 1e-10)      # guards the cold start
-        mu_c = material_field(ls, [creep(l, epsii) for l in layers],
-                              interface="geometric")
+        mu_c = melt_factor * material_field(
+            ls, [creep(l, epsii) for l in layers], interface="geometric")
         phi = fric * pi / 180.0 * w
         sigma_y = coh * w / STRESS * cos(phi) + (plith + pp) * sin(phi)
         # PLASTIC DAMPER, after Duretz et al. (2020) and used in ASPECT's
@@ -449,7 +689,8 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
         mu_eff = conditional(switch > 0.5, min_value(mu_c, mu_p), mu_c)
         # Viscosity contrast capped at 1e6. The cookbook's 1e18-1e26 range is
         # 1e8, which is solvable in ASPECT's SI formulation but not here.
-        return (max_value(min_value(mu_eff, 1e26 / MU0), 1e20 / MU0),
+        return (max_value(min_value(mu_eff, mu_window[1] / MU0),
+                          mu_window[0] / MU0),
                 mu_c, mu_p, epsii)
 
     mu, mu_creep, mu_plast, epsii = rheology(u_, p_)
@@ -461,9 +702,11 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     # outward the model rifts and the surface subsides into a basin; driven
     # inward it shortens and the surface has to rise, because the material
     # pushed in through the walls has nowhere else to go.
-    sgn = -1.0 if mode == "extension" else 1.0
+    sgn = {"extension": -1.0, "shortening": 1.0, "static": 0.0}[mode]
     bcs = {boundary.left: {"ux": sgn * 1}, boundary.right: {"ux": -sgn * 1},
            boundary.bottom: {"uy": 0}}          # top is stress-free
+    if base == "open":
+        del bcs[boundary.bottom]                # and now so is the bottom
 
     # BUOYANCY, and why it only appears with the free surface.
     #
@@ -485,33 +728,16 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
         if not free_surface:
             return BoussinesqApproximation(0, mu=viscosity)
         return BoussinesqApproximation(
-            0, mu=viscosity, g=1.0, RaB=BUOY, delta_rho=rho - rho_ref_buoy)
+            0, mu=viscosity, g=1.0, RaB=BUOY, delta_rho=rho_buoyant - rho_ref)
 
     if free_surface:
-        # THE DENSITY THE SURFACE LOADS THE FLOW WITH.
-        #
-        # Topography of height eta presses on the model with rho_surface*g*eta,
-        # the weight of the rock above the reference level. G-ADOPT assembles
-        # that load from two pieces (`free_surface_terms` in approximations.py):
-        #
-        #     RaFS * delta_rho_fs * eta   +   RaB * delta_rho * eta
-        #
-        # The second piece is the interior buoyancy evaluated at the boundary,
-        # here (rho - rho_ref). So `delta_rho_fs` has to be the REFERENCE
-        # density against the exterior -- G-ADOPT's docstring says exactly that
-        # -- and the two then sum to the density of whatever rock is at the
-        # surface:  rho_ref + (rho - rho_ref) = rho.
-        #
-        # Checked against the analytic relaxation of a cosine load (Kramer et
-        # al. 2012): the measured decay time gives a load density of 2700.7
-        # kg/m3 for a 2700 kg/m3 surface with rho_ref = 3300. T17 runs that
-        # test.
-        bcs[boundary.top] = {"free_surface": {"RaFS": BUOY,
-                                              "delta_rho_fs": rho_ref_buoy}}
+        bcs[boundary.top] = free_surface_bc(BUOY, rho_ref)
 
     kw = dict(bcs=bcs)
     if free_surface:
         kw["dt"] = dt                    # the free-surface balance needs it
+        if fs_theta is not None:
+            kw["theta"] = fs_theta
 
     stokes = StokesSolver(z, approx(mu), **kw)
 
@@ -543,14 +769,38 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
     # field should not move -- which is the verification test in `check_thermal`.
     energy = None
     if thermal:
-        thermal_approx = BoussinesqApproximation(
-            0, rho=1.0, kappa=KAPPA_ND, H=heat_nd)
+        lagged = []
+        if melt is not None and "latent" in melt_feedbacks:
+            # The two coefficients of `MeltingEnergy`, on a copy of the
+            # temperature that is refreshed once a step.
+            T_lag = Function(Q, name="TemperatureLagged").assign(Tfield)
+            lagged.append((T_lag, Tfield))
+            _, changing, slope = melting(T_lag)
+            changing = fertile * changing
+            span = T_liq - T_sol
+            dMdT = changing * slope / span                       # 1/K
+            dTs = mm.solidus[1] + 2.0 * mm.solidus[2] * P_static
+            dTl = mm.liquidus[1] + 2.0 * mm.liquidus[2] * P_static
+            dthetadP = (-dTs * span - (T_lag - T_sol) * (dTl - dTs)) / span**2
+            dMdP = changing * slope * dthetadP                   # 1/Pa
+            L_cp = mm.latent_heat / CP                           # K
+            thermal_approx = MeltingEnergy(
+                0, rho=1.0, kappa=KAPPA_ND, H=heat_nd,
+                heat_capacity_ratio=1.0 + L_cp * dMdT,
+                # DP/Dt = -rho g u_y; in model units of time that is
+                # -(rho g H) u_y, so the source -(L/cp) dM/dP DP/Dt is
+                depth_term=L_cp * dMdP * rho * 9.81 * H)
+        else:
+            thermal_approx = BoussinesqApproximation(
+                0, rho=1.0, kappa=KAPPA_ND, H=heat_nd)
         energy = EnergySolver(
             Tfield, u_fn, thermal_approx, dt, DIRK33,
-            bcs={boundary.top: {"T": T_surface},
+            bcs={boundary.top: {"T": T_top},
                  boundary.bottom: {"T": T_base}},
             su_advection=True,
         )
+        if lagged:
+            energy = LaggedSolve(energy, lagged)
 
     # Plastic strain: advected, with a source equal to the plastic strain rate
     # where the plastic branch governs. This is the feedback that makes a fault
@@ -573,7 +823,12 @@ def build(nx, ny, aspect=2.0, damper=1e21, seed_halfwidth_km=25.0,
                 # number.
                 fs_bug=fs_bug, thermal=thermal, energy=energy,
                 heat_flow=heat_flow, crust_km=crust_km, column=column,
-                dt_max=dt_max,
+                dt_max=dt_max, base=base, rho_ref=rho_ref, layers=layers,
+                melt_fraction=melt_fraction, melt_factor=melt_factor,
+                rho_buoyant=rho_buoyant,
+                epsilon=epsilon, p=z.subfunctions[1],
+                lagged_stokes=lagged_stokes, T_top=T_top,
+                lithosphere_km=lithosphere_km, boundary=boundary, buoy=BUOY,
                 strain_initial=Function(Q).assign(strain),
                 Tfield=Tfield, T_surface=T_surface, T_base=T_base,
                 h_min=float(np.diff(np.unique(np.round(
@@ -855,8 +1110,22 @@ def volume_drift(m):
                for v, r in zip(material_volumes(m), v0))
 
 
-def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True):
+def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True, each_step=None,
+        until=None, growth=None):
     """Step: Stokes -> advect level sets -> advect plastic strain.
+
+    ``until``, a model time in the driver's units (H / U0), stops the run when
+    it is reached, with the last step shortened to land on it; ``steps`` is
+    then the most that will be taken. ``m["time"]`` holds the time reached.
+
+    ``growth`` limits how fast the timestep may grow from one step to the next
+    (1.3 is thirty percent). A model that starts far from balance does most of
+    its adjusting at once: start it on a short step (assign ``m["dt"]`` before
+    calling) and let the step lengthen as the flow dies down, and the start is
+    resolved instead of being crossed in one implicit stride.
+
+    ``each_step(n, m, record)``, if given, is called at the end of every step
+    and may add entries of its own to that step's record.
 
     Two invariants are checked *inside* the loop, because both of the things
     that went wrong on the first production run were invisible from outside it:
@@ -883,20 +1152,50 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True):
     m.setdefault("picard_cap", 40)
     t0 = time.perf_counter()
     broke_at = None
+    free_surface = m.get("free_surface", False)
     for n in range(steps):
+        if until is not None:
+            left = until - m.get("time", 0.0)
+            if left <= 1e-9 * until:
+                break
+            m["dt"].assign(min(float(m["dt"]), left))
+        for copy, field in m.get("lagged_stokes", ()):
+            copy.assign(field)
         pic, newton_ok, res = solve_stokes(
             m, picard_iters=4 * m["picard_cap"] if n == 0 else m["picard_cap"],
             cold=(n == 0))
-
-        if m.get("free_surface", False):
-            m["z_old"].assign(m["z"])    # one time level per STEP, not per solve
 
         # CFL-limit the timestep from the ACTUAL velocity, not a guess. A fixed
         # timestep is a resolution-dependent bug waiting to happen: halve the
         # mesh and the Courant number doubles.
         umax = max(float(np.abs(m["u"].dat.data_ro).max()), 1e-12)
         dt_cfl = 0.4 * m["h_min"] / umax
-        m["dt"].assign(min(m["dt_max"], dt_cfl))
+
+        # ONE STEP, ONE TIMESTEP. With a free surface the Stokes solve has
+        # already moved the surface by the timestep it was given, so the
+        # interior must be advanced by that same step and no other. A surface
+        # and an interior that take different steps drift apart by a column's
+        # worth of rock -- and on an open base nothing resists a column that
+        # is out of balance. If the velocity just found needs a shorter step
+        # than the solve assumed, the solve is repeated with the shorter one;
+        # the old time level is still in `z_old`, so nothing has been lost.
+        for _ in range(3):
+            if not (free_surface and dt_cfl < 0.95 * float(m["dt"])):
+                break
+            m["dt"].assign(dt_cfl)
+            more, newton_ok, res = solve_stokes(m, picard_iters=m["picard_cap"])
+            pic += more
+            umax = max(float(np.abs(m["u"].dat.data_ro).max()), 1e-12)
+            dt_cfl = 0.4 * m["h_min"] / umax
+        if free_surface:
+            m["z_old"].assign(m["z"])    # one time level per STEP, not per solve
+        else:
+            # Nothing in the solve depended on the timestep: take the largest
+            # the velocity allows.
+            m["dt"].assign(min(m["dt_max"], dt_cfl,
+                               np.inf if until is None
+                               else until - m.get("time", 0.0)))
+        m["time"] = m.get("time", 0.0) + float(m["dt"])
 
         for s in m["ls_solver"]:
             s.solve()
@@ -911,7 +1210,7 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True):
         vdrift = volume_drift(m)
 
         sd = m["strain"].dat.data_ro
-        rec = dict(step=n, picard=pic, newton=newton_ok,
+        rec = dict(step=n, time=round(m["time"], 9), picard=pic, newton=newton_ok,
                    strain_max=float(sd.max()),
                    strain_mean=float(sd.mean()),
                    weak_fraction=float((sd > 1.5).mean()),
@@ -945,8 +1244,101 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True):
                     f"material volume changed by {vdrift:.3%} at step {n}; "
                     f"incompressible flow conserves it exactly.")
 
+        if each_step is not None:
+            each_step(n, m, rec)
         hist.append(rec)
+        if free_surface:
+            # The step for the next solve.
+            m["dt"].assign(min(m["dt_max"], dt_cfl,
+                               np.inf if growth is None
+                               else growth * float(m["dt"])))
     return hist, time.perf_counter() - t0
+
+
+def sampler(m, nx, ny):
+    """Sample expressions of a model on a regular grid.
+
+    Returns ``(x_km, depth_km, grid, velocity)``. ``grid(expr)`` gives an array
+    with depth increasing down the rows, four sample points per cell in each
+    direction; ``velocity()`` gives the two components the same way.
+    """
+    # Sample onto a REGULAR grid. Saving raw dof arrays is useless for
+    # plotting: CG2 dofs sit at vertices, edge midpoints and cell interiors in
+    # an ordering that is not a reshape of the mesh, so there is no way to
+    # recover a picture from them afterwards.
+    aspect = m["aspect"]
+    nxs, nys = 4 * nx + 1, 4 * ny + 1
+    xs = np.linspace(0.0, aspect, nxs)
+    ys = np.linspace(0.0, 1.0, nys)
+    Xg, Yg = np.meshgrid(xs, ys)
+    pts = np.column_stack([Xg.ravel(), Yg.ravel()])
+
+    # Export through CG1, not CG2. Viscosity and strain rate have near-
+    # discontinuous transitions where the plastic branch takes over, and a
+    # quadratic basis OVERSHOOTS at those jumps: interpolating into CG2 gave
+    # 487 points of NEGATIVE viscosity (down to -4e24) and 313 of negative
+    # strain rate, from a UFL expression bounded below at 1e20 and by a square
+    # root respectively. The model was fine; the diagnostic was lying.
+    # CG1 cannot overshoot a monotone jump, and positive fields are clipped as
+    # a second line of defence.
+    P1 = FunctionSpace(m["mesh"], "CG", 1)
+    ev = PointEvaluator(m["mesh"], pts, tolerance=1e-8)   # `Function.at` is deprecated
+
+    def grid(expr, positive=False, raw=False):
+        f = expr if raw else Function(P1).interpolate(expr)
+        g = np.asarray(ev.evaluate(f)).reshape(nys, nxs)[::-1]
+        return np.maximum(g, 0.0) if positive else g
+
+    def velocity():
+        uu = np.asarray(ev.evaluate(m["u"])).reshape(nys, nxs, 2)[::-1]
+        return uu[..., 0], -uu[..., 1]
+
+    return xs * H / 1e3, (1.0 - ys[::-1]) * H / 1e3, grid, velocity
+
+
+def sample(m, nx, ny, extra=None):
+    """The fields of a model on a regular grid, as a dict of arrays.
+
+    Four sample points per cell in each direction, depth increasing downwards.
+    Also leaves the initial plastic strain on the same grid in
+    ``m["strain_initial_grid"]``. ``extra`` maps further names to expressions
+    to be sampled the same way.
+    """
+    x_km, depth_km, grid, velocity = sampler(m, nx, ny)
+
+    out = dict(
+        x_km=x_km,
+        depth_km=depth_km,
+        strain=grid(m["strain"], positive=True),
+        viscosity=grid(m["mu"], positive=True) * MU0,
+        strain_rate=grid(m["epsii"], positive=True) * SR,
+        density=grid(m.get("rho_buoyant", m["rho"]), positive=True),
+        weakening=grid(m["w"], positive=True),
+        temperature=grid(m["Tfield"]),
+    )
+    if m.get("melt_fraction") is not None:
+        out["melt"] = grid(m["melt_fraction"], positive=True)
+    # The seed is the initial condition, so W50 needs the initial strain on the
+    # same grid to difference against. Recomputed here from the stored copy.
+    m["strain_initial_grid"] = grid(m["strain_initial"])
+    # Saved as well, so that whatever reads the file can tell the strain a run
+    # added from the strain it was seeded with.
+    out["strain_initial"] = m["strain_initial_grid"]
+
+    for name, expr in (extra or {}).items():
+        out[name] = grid(expr)
+
+    out["vx"], out["vz"] = velocity()
+
+    if m["free_surface"]:
+        # eta is the surface displacement, carried as a third component of the
+        # mixed space. It is defined over the whole domain but pinned to zero in
+        # the interior, so only its trace on the top boundary means anything.
+        # Non-dimensionalised by H, so multiply by H for metres.
+        eta = grid(m["z"].subfunctions[2], raw=True)
+        out["topography_km"] = eta[0] * H / 1e3       # top row, +ve = uplift
+        out["eta_field"] = eta
+    return out
 
 
 if __name__ == "__main__":
@@ -1073,63 +1465,7 @@ if __name__ == "__main__":
 
     ls_range = level_set_range(m)
 
-    # Sample onto a REGULAR grid. Saving raw dof arrays is useless for
-    # plotting: CG2 dofs sit at vertices, edge midpoints and cell interiors in
-    # an ordering that is not a reshape of the mesh, so there is no way to
-    # recover a picture from them afterwards.
-    Q, aspect = m["Q"], m["aspect"]
-    nxs, nys = 4 * args.nx + 1, 4 * args.ny + 1
-    xs = np.linspace(0.0, aspect, nxs)
-    ys = np.linspace(0.0, 1.0, nys)
-    Xg, Yg = np.meshgrid(xs, ys)
-    pts = np.column_stack([Xg.ravel(), Yg.ravel()])
-
-    # Export through CG1, not CG2. Viscosity and strain rate have near-
-    # discontinuous transitions where the plastic branch takes over, and a
-    # quadratic basis OVERSHOOTS at those jumps: interpolating into CG2 gave
-    # 487 points of NEGATIVE viscosity (down to -4e24) and 313 of negative
-    # strain rate, from a UFL expression bounded below at 1e20 and by a square
-    # root respectively. The model was fine; the diagnostic was lying.
-    # CG1 cannot overshoot a monotone jump, and positive fields are clipped as
-    # a second line of defence.
-    P1 = FunctionSpace(m["mesh"], "CG", 1)
-    ev = PointEvaluator(m["mesh"], pts, tolerance=1e-8)   # `Function.at` is deprecated
-
-    def grid(expr, positive=False):
-        f = Function(P1).interpolate(expr)
-        g = np.asarray(ev.evaluate(f)).reshape(nys, nxs)[::-1]
-        return np.maximum(g, 0.0) if positive else g
-
-    out = dict(
-        x_km=xs * H / 1e3,
-        depth_km=(1.0 - ys[::-1]) * H / 1e3,
-        strain=grid(m["strain"], positive=True),
-        viscosity=grid(m["mu"], positive=True) * MU0,
-        strain_rate=grid(m["epsii"], positive=True) * SR,
-        density=grid(m["rho"], positive=True),
-        weakening=grid(m["w"], positive=True),
-        temperature=grid(m["Tfield"]),
-    )
-    # The seed is the initial condition, so W50 needs the initial strain on the
-    # same grid to difference against. Recomputed here from the stored copy.
-    m["strain_initial_grid"] = np.asarray(
-        ev.evaluate(Function(P1).interpolate(m["strain_initial"]))
-    ).reshape(nys, nxs)[::-1]
-    # Saved as well, so that whatever reads the file can tell the strain a run
-    # added from the strain it was seeded with.
-    out["strain_initial"] = m["strain_initial_grid"]
-
-    uu = np.asarray(ev.evaluate(m["u"])).reshape(nys, nxs, 2)[::-1]
-    out["vx"], out["vz"] = uu[..., 0], -uu[..., 1]
-
-    if m["free_surface"]:
-        # eta is the surface displacement, carried as a third component of the
-        # mixed space. It is defined over the whole domain but pinned to zero in
-        # the interior, so only its trace on the top boundary means anything.
-        # Non-dimensionalised by H, so multiply by H for metres.
-        eta = np.asarray(ev.evaluate(m["z"].subfunctions[2])).reshape(nys, nxs)
-        out["topography_km"] = eta[-1] * H / 1e3      # top row, +ve = uplift
-        out["eta_field"] = eta[::-1]
+    out = sample(m, args.nx, args.ny)
     np.savez(args.out, **out)
 
     # Diagnostics.
