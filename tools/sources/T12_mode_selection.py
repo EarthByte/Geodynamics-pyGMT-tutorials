@@ -25,7 +25,7 @@
 # ## Prerequisites and runtime
 #
 # * T10, T11. **Requires the container.**
-# * **Measured runtime: 14 minutes.** Three model runs, one of which is
+# * **Measured runtime: 12 minutes.** Three model runs, one of which is
 #   expected to stop early.
 
 # %%

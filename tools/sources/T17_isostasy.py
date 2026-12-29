@@ -30,7 +30,7 @@
 # ## Prerequisites and runtime
 #
 # * T11 (the free surface), T13 (shortening). **Requires the container.**
-# * **Measured runtime: about 15 minutes on two cores.** Two benchmarks and two model
+# * **Measured runtime: about 14 minutes on two cores.** Two benchmarks and two model
 #   runs.
 
 # %%

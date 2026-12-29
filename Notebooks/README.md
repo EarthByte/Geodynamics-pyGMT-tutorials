@@ -44,7 +44,7 @@ pyGPlates, no conda).
 | Notebook | Adds | Checked against | Runtime |
 |---|---|---|---|
 | `T07_gadopt_base_case` | finite elements, and the FE → regular grid → pyGMT bridge | T06's finite-difference solution of the same convection problem | **2 min** |
-| `T08_parallel_scaling` | MPI: one fixed amount of work on a growing number of processes | the run-to-run spread of repeated timings, which a single timing hides | **95 s** |
+| `T08_parallel_scaling` | MPI: one fixed amount of work on a growing number of processes | the run-to-run spread of repeated timings, which a single timing hides | **1 min** |
 
 ## Cluster D — Lithospheric deformation
 
@@ -53,17 +53,17 @@ One driver, `tools/gadopt_rift_case.py`, grows through these five notebooks.
 | Notebook | Adds | Checked against | Runtime |
 |---|---|---|---|
 | `T09_visco_plastic_localisation` | a yield stress: Drucker–Prager plasticity, Picard then Newton | the dip of the shear band against Coulomb, Roscoe and Arthur angles | **~3 min** |
-| `T10_rifting` | time: advected layers, accumulated plastic strain, strain weakening | the invariant a conservative level set obeys, enforced at every step | **13 min** |
-| `T11_free_surface` | a deformable surface, and the buoyancy it needs | two deliberately wrong runs, each with a signature to recognise | **18 min** |
-| `T12_mode_selection` | an evolving geotherm; narrow against wide rifting | a width metric tested on synthetic fields before it is trusted | **14 min** |
-| `T13_shortening` | the other sign: the same model driven together | the direction the surface moves, predicted from mass conservation | **9 min** |
+| `T10_rifting` | time: advected layers, accumulated plastic strain, strain weakening | the invariant a conservative level set obeys, enforced at every step | **11 min** |
+| `T11_free_surface` | a deformable surface, and the buoyancy it needs | two deliberately wrong runs, each with a signature to recognise | **15 min** |
+| `T12_mode_selection` | an evolving geotherm; narrow against wide rifting | a width metric tested on synthetic fields before it is trusted | **12 min** |
+| `T13_shortening` | the other sign: the same model driven together | the direction the surface moves, predicted from mass conservation | **8 min** |
 
 ## Cluster E — Mantle scale
 
 | Notebook | Adds | Checked against | Runtime |
 |---|---|---|---|
 | `T14_annulus` | a periodic annulus, unequal boundaries, a rotational nullspace | the ratio of the two Nusselt numbers, which must equal r_max / r_min | **8 min** |
-| `T15_plate_driven_annulus` | surface velocities from the Müller et al. (2022) reconstruction, read with pyGPlates | the cell Péclet number, computed before the energy equation is trusted | **8 min** |
+| `T15_plate_driven_annulus` | surface velocities from the Müller et al. (2022) reconstruction, read with pyGPlates | the cell Péclet number, computed before the energy equation is trusted | **7 min** |
 
 ## Cluster F — Orogens
 
@@ -73,9 +73,9 @@ builds on the rift driver of Cluster D.
 | Notebook | Adds | Checked against | Runtime |
 |---|---|---|---|
 | `T16_thickened_crust_thermal_clock` | melting: a melt fraction, latent heat, and the time thick crust takes to get hot | a similarity solution for a melting front, and the enthalpy budget | **35 s** |
-| `T17_isostasy` | a base the lithosphere floats on, so that mountains have roots | a relaxing load's decay time; the Airy fraction of a slab laid on the column | **15 min** |
+| `T17_isostasy` | a base the lithosphere floats on, so that mountains have roots | a relaxing load's decay time; the Airy fraction of a slab laid on the column | **14 min** |
 | `T18_cold_and_hot_orogens` | the Moho temperature as the control: four lithospheres, one convergence | the mean height of the surface, which the temperature cannot change | **23 min** |
-| `T19_melt_and_thick_crust` | melt in the flow model, and a plateau that starts afloat | the column of T16 for melt and latent heat; what a closed, floating box conserves | **12 min** |
+| `T19_melt_and_thick_crust` | melt in the flow model, and a plateau that starts afloat | the column of T16 for melt and latent heat; what a closed, floating box conserves | **13 min** |
 
 ---
 
@@ -93,4 +93,6 @@ Every notebook carries, in this order:
 5. a one-line pointer to the next notebook.
 
 Runtimes are measured on a 2-core cloud container, which is a pessimistic proxy
-for a laptop. CI enforces them: `--nbmake-timeout=300` for Cluster A and B.
+for a laptop. From T07 on, each is the time of a container that has not run a
+model before, as a new session is: the first run of each kind spends up to
+half a minute compiling. CI enforces them: `--nbmake-timeout=300` for Cluster A and B.

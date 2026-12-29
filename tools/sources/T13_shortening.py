@@ -27,7 +27,7 @@
 # ## Prerequisites and runtime
 #
 # * T09 through T12. **Requires the container.**
-# * **Measured runtime: about 9 minutes.** Two runs, one of which is expected to
+# * **Measured runtime: about 8 minutes.** Two runs, one of which is expected to
 #   stop early.
 
 # %%

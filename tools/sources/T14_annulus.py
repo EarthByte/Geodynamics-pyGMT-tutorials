@@ -24,7 +24,7 @@
 # ## Prerequisites and runtime
 #
 # * T06 (Blankenbach), T07 (G-ADOPT), T08 (parallelism).
-# * **Measured runtime: about 9 minutes** — one run to steady state, plus a short
+# * **Measured runtime: about 8 minutes** — one run to steady state, plus a short
 #   parallel timing.
 
 # %%

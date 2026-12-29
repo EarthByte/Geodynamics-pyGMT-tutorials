@@ -28,7 +28,7 @@
 #
 # * T03 (advection), T14 (the annulus). **Requires the container**, which carries
 #   pyGPlates and the reconstruction.
-# * **Measured runtime: about 8 minutes.**
+# * **Measured runtime: about 7 minutes.**
 
 # %%
 # === USER CONFIGURATION ===

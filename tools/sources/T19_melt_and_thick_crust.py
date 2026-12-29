@@ -42,7 +42,7 @@
 #
 # * T16 (the melting model and the clock), T17 (the floating box).
 #   **Requires the container.**
-# * **Measured runtime: about 12 minutes on two cores.** Two benchmark
+# * **Measured runtime: about 13 minutes on two cores.** Two benchmark
 #   runs and four model runs.
 
 # %%

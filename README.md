@@ -54,7 +54,7 @@ Docker image or on a BinderHub.
 | # | Notebook | Runtime |
 |---|---|---|
 | 07 | G-ADOPT: finite elements, and the same plots | **2 min (measured)** |
-| 08 | Parallelism, measured rather than assumed | **95 s (measured)** |
+| 08 | Parallelism, measured rather than assumed | **1 min (measured)** |
 
 ### Part 3 — lithospheric deformation
 
@@ -65,10 +65,10 @@ localisation, a free surface, and large finite strain.
 | # | Notebook | Runtime |
 |---|---|---|
 | 09 | Visco-plasticity and shear bands: what localises, and what only looks like it | **about 3 min (measured)** |
-| 10 | A rift, and the point at which it stops being one | **13 min (measured)** |
-| 11 | A free surface: letting the rift subside, and two traps on the way | **18 min (measured)** |
-| 12 | What you seed is what you get: mode selection, and three things that do not help | **14 min (measured)** |
-| 13 | The other sign: mountains, and why extension is the harder direction | **9 min (measured)** |
+| 10 | A rift, and the point at which it stops being one | **11 min (measured)** |
+| 11 | A free surface: letting the rift subside, and two traps on the way | **15 min (measured)** |
+| 12 | What you seed is what you get: mode selection, and three things that do not help | **12 min (measured)** |
+| 13 | The other sign: mountains, and why extension is the harder direction | **8 min (measured)** |
 
 Part 3 is complete. A lithospheric deformation model with advected layered
 materials, accumulated plastic strain, strain weakening, a solved geotherm and a
@@ -173,7 +173,7 @@ one structural complication rather than several at once.
 | # | Notebook | Runtime |
 |---|---|---|
 | 14 | The annulus: no side walls, unequal boundaries, and a nullspace | **8 min (measured)** |
-| 15 | Driving the mantle with plate reconstructions | **8 min (measured)** |
+| 15 | Driving the mantle with plate reconstructions | **7 min (measured)** |
 
 T14 leaves the box behind. Three things change at once: the domain is periodic so
 the side walls stop being a fiction; the two boundaries have different areas; and
@@ -205,9 +205,9 @@ strong or partly molten.
 | # | Notebook | Runtime |
 |---|---|---|
 | 16 | Thickened crust and the thermal clock: when an orogen gets hot enough to melt | **35 s (measured)** |
-| 17 | Mountains have roots: isostasy as a boundary condition | **15 min (measured)** |
+| 17 | Mountains have roots: isostasy as a boundary condition | **14 min (measured)** |
 | 18 | Cold and hot orogens: the same convergence at four Moho temperatures | **23 min (measured)** |
-| 19 | Melt, and what it does to thick crust | **12 min (measured)** |
+| 19 | Melt, and what it does to thick crust | **13 min (measured)** |
 
 T16 needs no flow solver: conduction, heat production and melting in one
 dimension, in NumPy, with the crustal melting model the later notebooks use

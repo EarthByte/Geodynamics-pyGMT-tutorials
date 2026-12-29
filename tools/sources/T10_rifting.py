@@ -32,7 +32,7 @@
 # ## Prerequisites and runtime
 #
 # * T09. **Requires the container.**
-# * **Measured runtime: 13 minutes.** Two model runs, one of which is
+# * **Measured runtime: 11 minutes.** Two model runs, one of which is
 #   supposed to fail.
 
 # %%
