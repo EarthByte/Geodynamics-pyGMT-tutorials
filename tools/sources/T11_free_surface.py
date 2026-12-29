@@ -1,382 +1,387 @@
 # %% [markdown]
-# # T11 — A free surface: letting the rift subside, and two traps on the way
+# # T11 — A surface that moves, and something to float on
 #
 # **Cluster D — Part 3, lithospheric deformation.** Requires the container.
 #
-# T10 ended with a working rift and two derived limits on how long it stays
-# valid. This notebook removes one of them, reports honestly on the other, and
-# spends most of its length on the two mistakes made getting there — because both
-# are the kind that produce a model that runs, produces plausible numbers, and is
-# wrong.
+# T10 stretched a lithosphere whose top was a level that rock could cross. That
+# spared us the weight of the rock, and it cost us the topography: every basin was
+# filled as it opened, with rock that then buried the rift.
 #
-# The limit being removed is the flat lid. T10's mesh is Eulerian and fixed, both
-# walls are driven outward, the base is no-flux, so incompressibility forces
-# material *in* through the top at the full boundary velocity. That inflow is
-# fictitious — a real rift subsides — and it replaces the entire upper crust in
-# about a hundred steps.
-#
-# With a free surface, the same extension produces a **rift basin**.
+# Here the surface moves with the rock beneath it. A rift gets a basin and
+# flanks. Two new boundaries come with that, one at the top and one at the bottom,
+# and each has a quiet way of being wrong. So before looking at any mountains the
+# notebook runs a case with a known answer for each: a column at rest, and a
+# box whose mean height follows from its mass balance alone.
 #
 # ## Learning objectives
 #
-# 1. Add a free surface to a kinematically driven model, and explain why it forces you to add buoyancy too.
-# 2. Non-dimensionalise a body force correctly, and know which pressure the yield criterion should see.
-# 3. Recognise the failure signature of a time-integrated boundary condition coupled to an iterative solver.
-# 4. Judge when a numerical capability is worth its installation cost, and what to do when it is not.
+# 1. Explain why a free surface brings the weight of the rock into a model that
+#    did without it, and scale that weight correctly.
+# 2. Test a model at rest before testing it in motion, and say what the pressure
+#    in it has to be.
+# 3. Recognise a time step taken once per iteration instead of once per step.
+# 4. Tell a lithosphere that floats from one that stands on a floor.
+# 5. Separate the part of a rift's topography that is isostatic from the part held
+#    up by strength.
 #
 # ## Prerequisites and runtime
 #
 # * T10. **Requires the container.**
-# * **Measured runtime: about 15 minutes.** Six model runs, two of them
-#   deliberately wrong.
+# * **Measured runtime: about 3 minutes** on two cores. Six model runs.
 
 # %%
 # === USER CONFIGURATION ===
-NX, NY = 64, 32
-STEPS = 20
-BUG_NX, BUG_NY = 48, 24     # the two wrong runs; coarse, the signal is large
-HEATFLOW = 0.055
-SEED_KM = 10.0
+NX, NY = 64, 32           # cells across and down a box of 200 km by 100 km
+CRUST_KM = 35.0
+DT = 4e-3                 # longest timestep, in units of H/U0 = 40 Myr
+STEPS, SHOW = 25, 10      # length of the runs; an earlier step to compare
 
 # %%
-import json
 import os
-import subprocess
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting
+from geodynkit import launch, lithosphere as LI, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_rift_case.py")
-
-
-def run(tag, nx=NX, ny=NY, **kw):
-    """Run the rift driver. Returns its RESULT dict."""
-    cmd = [sys.executable, DRIVER, "--nx", str(nx), "--ny", str(ny),
-           "--heatflow", str(HEATFLOW), "--seed-km", str(SEED_KM),
-           "--out", f"{tag}.npz"]
-    for k, v in kw.items():
-        flag = f"--{k.replace('_', '-')}"
-        cmd += [flag] if v is True else [flag, str(v)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-
+MODEL = dict(nx=NX, ny=NY, crust_km=CRUST_KM, seed_km=10.0, dt_max=DT)
+column = LI.scaled_column(CRUST_KM)
+RHO_TOP, RHO_MANTLE = column[0].density, column[2].density
+G, H, U0, MU0 = 9.81, 100e3, 0.25e-2 / (86400 * 365.25), 1e22    # the driver's scales
 
 # %% [markdown]
-# ## 1. Why a free surface drags buoyancy in with it
+# ## 1. A free surface needs rock to have a weight
 #
-# G-ADOPT's free surface adds one scalar unknown per free-surface boundary — the
-# surface displacement $\eta$ — to the mixed space alongside velocity and
-# pressure, and solves
+# G-ADOPT adds one unknown to velocity and pressure, the height $\eta$ of the
+# surface, and two statements about it. The surface moves with the rock,
 #
-# $$\frac{\partial \eta}{\partial t} = \mathbf{u}\cdot\mathbf{n}
-#   \qquad\text{with a surface load}\qquad \sigma_{nn} = \rho g \eta$$
+# $$\frac{\partial \eta}{\partial t} = \mathbf{u}\cdot\mathbf{n},$$
 #
-# together with Stokes. Explicitly coupling a free surface to a Stokes solve —
-# advance $\eta$, then solve, then advance again — is notoriously unstable at any
-# timestep you would want to use, which is why $\eta$ lives *inside* the mixed
-# system rather than beside it.
+# and what stands above the reference level presses down on what is below:
 #
-# Look at the load. It is $\rho g \eta$, with $\rho$ the density of the rock at
-# the surface — the upper crust's 2700 kg m$^{-3}$ here: **topography only pushes
-# back because rock has weight.** T10's model has no buoyancy at all — it is
-# driven purely kinematically and the layered density does nothing — so a free
-# surface bolted onto it would have nothing to restore it. Adding the surface
-# means adding the body force.
+# $$\sigma_{nn} = \rho g \eta .$$
 #
-# G-ADOPT assembles that load from two pieces: the free surface's own density
-# contrast, `delta_rho_fs`, and the interior buoyancy evaluated at the surface.
-# The driver writes the interior buoyancy as $\rho - \rho_{\text{ref}}$, so it
-# sets `delta_rho_fs` to $\rho_{\text{ref}}$ and the two sum to $\rho$.
-# `tests/test_drivers.py` assembles the surface term and checks that sum against
-# the rock density.
+# Height, velocity and pressure are solved for together. A surface that is moved
+# after the flow has been found, and then found again, is stable only for
+# timesteps far shorter than anyone wants to use.
 #
-# ### Getting the scaling right
+# The second statement contains $\rho g$. T10 had no gravity in it anywhere. The
+# walls drove the flow, and the densities of the three layers did nothing. A
+# surface with no weight behind it would have no reason to stop rising or sinking,
+# so the free surface brings the body force with it.
 #
-# The equations are non-dimensionalised by the Spiegelman convention: lengths by
-# the domain depth $H$, velocities by the boundary velocity $U_0$, stress by
-# $\mu_0 U_0 / H$. A dimensional body force $\rho g$ therefore enters as
+# The model is non-dimensional, with lengths scaled by the depth $H$ of the box,
+# velocities by the speed $U_0$ of its walls and viscosities by $\mu_0$. A body force
+# $\rho g$ then becomes $\rho$ times
 #
-# $$\mathrm{B} = \frac{g H^2}{\mu_0 U_0} \approx 0.124 \ \text{per kg m}^{-3}$$
-#
-# so a mantle density of 3300 gives a non-dimensional body force of about 409.
-# That number is worth a sanity check in dimensional terms: a kilometre of
-# topography weighs $\rho g h \approx 26$ MPa, against a driving stress
-# $\mu_0 U_0 / H \approx 8$ MPa. **A few hundred metres of relief is already
-# comparable to the force driving the whole experiment**, which is the real reason
-# the flat lid was not a harmless simplification.
-
-# %% [markdown]
-# ## 2. Trap one: which pressure does the yield criterion see?
-#
-# Drucker–Prager needs the *total* pressure:
-#
-# $$\sigma_y = C\cos\phi + P\sin\phi$$
-#
-# With no body force, the pressure the solver returns is purely dynamic and
-# carries no lithostatic part, so T10 supplies it analytically —
-# $P = \rho_{\text{layered}}\, g z + p$.
-#
-# Switch buoyancy on and that stops being true. With the body force written as
-# $-(\rho - \rho_{\text{ref}}) g$, the returned $p$ now contains everything except
-# the *reference* lithostatic pressure $\rho_{\text{ref}} g z$, which the
-# reference state absorbs. Keep the analytic layered term as well and you count
-# the lithostatic pressure roughly twice.
-#
-# Here is that run. Nothing about it looks broken from the outside.
+# $$\mathrm{B} = \frac{g H^2}{\mu_0 U_0} .$$
 
 # %%
-good_bug = run("fs_ok_short", nx=BUG_NX, ny=BUG_NY, steps=10, free_surface=True)
-lith_bug = run("fs_lith", nx=BUG_NX, ny=BUG_NY, steps=10, free_surface=True,
-               fs_bug="lithostatic")
-for name, r in (("correct", good_bug), ("double lithostatic", lith_bug)):
-    print(f"{name:>20}: peak strain {r['strain_max_initial']:.3f} -> "
-          f"{r['strain_max_final']:.3f}   "
-          f"topography {r['topography_km'][0]:+.2f} to {r['topography_km'][1]:+.2f} km")
+B, stress_unit = G * H**2 / (MU0 * U0), MU0 * U0 / H
+print(f"B = {B:.3f} per kg/m3, so mantle rock has a weight of {B * RHO_MANTLE:.0f} in model units")
+print(f"unit of stress mu0 U0 / H          {stress_unit / 1e6:5.1f} MPa")
+print(f"weight of a kilometre of topography {RHO_TOP * G * 1e3 / 1e6:4.1f} MPa")
+assert RHO_TOP * G * 1e3 > 3 * stress_unit
 
 # %% [markdown]
-# **Look how small the signature is.** The topography is within a few
-# percent. The strain still grows past the seeded maximum, just slightly less far
-# — around 3% lower after ten steps. Nothing here would make you stop and look.
+# A few hundred metres of relief weigh as much as the stress that drives the
+# whole experiment. The surface is no detail to be added to a rift model at the
+# end.
 #
-# That is exactly what makes this class of error dangerous, and it is worth
-# contrasting with the next section: a bug in the *coupling* announces itself with
-# a factor of forty, while a bug in the *physics* whispers. The quiet one is the
-# one that reaches publication.
-#
-# There is no clever detection trick to offer. The defence is structural: when you
-# add a term to the governing equations, ask what *else* was standing in for it.
-# The lithostatic pressure was being supplied analytically precisely because the
-# body force was absent, and adding the body force without removing the stand-in
-# is the kind of thing only bookkeeping catches.
-#
-# (An earlier draft of this notebook claimed the double-count made peak strain
-# *decay*. It does not. That measurement was taken while the section 3 bug was
-# also present, and the decay belonged to that one. The correction is left visible
-# here because attributing a symptom to the wrong cause is itself the most common
-# way this sort of investigation goes wrong.)
-
-# %% [markdown]
-# ## 3. Trap two: a boundary condition that integrates, inside an iteration
-#
-# G-ADOPT's `StokesSolver.solve()` ends with
-#
-# ```python
-# self.solution_old.assign(self.solution)
-# ```
-#
-# which is exactly right when one solve is one timestep. Our visco-plastic model
-# cannot do that: it needs a Picard iteration, forty solves per timestep, because
-# Newton will not converge from a cold start (T09 section 3).
-#
-# The free-surface equation is $(\eta - \eta_{\text{old}})/\Delta t =
-# \mathbf{u}\cdot\mathbf{n}$. So $\eta$ was being advanced **once per iteration**
-# instead of once per timestep.
+# All the models of this notebook run now; the sections below take them one by
+# one.
 
 # %%
-time_bug = run("fs_timelevel", nx=BUG_NX, ny=BUG_NY, steps=5, free_surface=True,
-               fs_bug="time-level")
-ok_5 = run("fs_ok_5", nx=BUG_NX, ny=BUG_NY, steps=5, free_surface=True)
-for name, r in (("correct", ok_5), ("advanced per iteration", time_bug)):
-    lo, hi = r["topography_km"]
-    print(f"{name:>24}: topography {lo:+9.3f} to {hi:+9.3f} km   "
-          f"relief {hi - lo:7.3f} km")
+runs = launch.launch_all(DRIVER, {
+    "at rest": dict(nx=16, mode="static", seed_mode="random", seed_amp=0.0,
+                    free_surface=True, dt_max=1e-6, steps=1),
+    "a step per iteration": dict(nx=48, ny=24, steps=4, free_surface=True,
+                                 memory=0, fs_bug="time-level"),
+    "a step per timestep": dict(nx=48, ny=24, steps=4, free_surface=True, memory=0),
+    "level top": dict(steps=STEPS, keep=[SHOW]),
+    "rigid floor": dict(steps=STEPS, free_surface=True, keep=[SHOW]),
+    "floating": dict(steps=STEPS, free_surface=True, base="open", keep=[SHOW]),
+}, **MODEL)
+assert all(r.result["failure"] is None for r in runs.values())
+
+
+def mean(profile, x):
+    """Average of a profile along x."""
+    return np.trapezoid(profile, x) / (x[-1] - x[0])
+
 
 # %% [markdown]
-# Sixty-odd kilometres of subsidence in five steps, against two — and, tellingly,
-# **no relief at all**: the whole surface drops as a rigid sheet, because what is
-# being integrated is the iteration count rather than time.
+# ## 2. The model at rest
 #
-# The factor is the give-away. It is not a plausible-looking twenty percent; it is
-# the number of Picard iterations. Whenever a time-integrated quantity comes out
-# wrong by a suspiciously round factor, count how many times you called the thing
-# that integrates it.
+# Rock breaks under a stress that depends on the **total** pressure,
+# $\sigma_y = C\cos\phi + P\sin\phi$, and no single part of the model holds that
+# number. With gravity switched on, the driver writes the body force as
+# $(\rho - \rho_{\text{ref}})\,g$, so the solver returns the pressure in excess of
+# a reference column of density $\rho_{\text{ref}}$ = 3300 kg/m³, and the weight of
+# that reference column has to be added back:
 #
-# The fix is to reset the solver's stored time level to the start-of-step state
-# before every Picard solve, so each iterate solves the *same* time-discrete
-# problem, and to advance it once when the step is accepted. Both solver objects
-# share the solution but each keeps its own `solution_old`, so both need it.
+# $$P = p + \rho_{\text{ref}}\, g z .$$
+#
+# T10 had no body force. There the solver's pressure knew nothing of weight at
+# all, and the driver added the weight of the *layered* column. It is an easy
+# mistake to leave that in place when gravity arrives.
+#
+# With the walls still and nothing out of balance, there is no doubt about the
+# answer. The pressure at any depth is the weight of the rock above it.
+
+# %%
+rest = runs["at rest"].fields
+z = rest["depth_km"]
+weight = LI.lithostatic_pressure(z, column)
+total = rest["total_pressure"].mean(axis=1)            # what the yield stress is given
+solver = total - RHO_MANTLE * G * z * 1e3              # what the Stokes solve returned
+
+right, wrong = solver + RHO_MANTLE * G * z * 1e3, solver + weight
+at_moho = np.argmin(np.abs(z - CRUST_KM))
+print(f"largest departure from the weight above, reference column added back: "
+      f"{np.abs(right - weight).max() / 1e6:6.1f} MPa")
+print(f"                                          layered column added instead: "
+      f"{np.abs(wrong - weight).max() / 1e6:6.1f} MPa")
+print(f"yield stress at the Moho: {(20e6 * np.cos(np.pi / 6) + 0.5 * right[at_moho]) / 1e6:.0f} MPa "
+      f"and {(20e6 * np.cos(np.pi / 6) + 0.5 * wrong[at_moho]) / 1e6:.0f} MPa")
+assert np.abs(right - weight).max() < 0.01 * weight[-1]
+assert np.abs(wrong - weight).max() > 1.5e8
+
+# %%
+fig, a = plt.subplots(figsize=(5.4, 4.2))
+a.plot((right - weight) / 1e6, z, "k-", lw=2, label="reference column added back")
+a.plot((wrong - weight) / 1e6, z, "C3--", lw=1.5, label="layered column added")
+a.axhline(CRUST_KM, color="0.6", lw=0.8)
+a.set(xlabel="pressure minus weight of the rock above (MPa)", ylabel="depth (km)",
+      ylim=(100, 0), xlim=(-200, 60))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, loc="lower center", bbox_to_anchor=(0.46, 0.02))
+plotting.finish(fig)
 
 # %% [markdown]
-# ## 4. The rift basin
+# The wrong sum counts one thing twice. Crust is lighter than the reference, the
+# solver's pressure already says so, and the layered column says it again. The
+# yield stress at the Moho comes out a sixth too low. A rift model with that error
+# runs, converges and makes a rift. Nothing about the picture gives it away, and a
+# model at rest gives it away at once.
 #
-# Now the comparison the notebook exists for: the same model, the same twenty
-# steps, with and without a deformable surface.
+# ## 3. One step, one timestep
+#
+# T10 found the flow of each timestep by solving the linear equations again and
+# again. Now one of those equations is
+#
+# $$\frac{\eta - \eta_{\text{old}}}{\Delta t} = \mathbf{u}\cdot\mathbf{n},$$
+#
+# and G-ADOPT ends every solve by copying the new solution into the old one. That
+# is right when a timestep is one solve. When it takes forty, the surface moves on
+# by forty timesteps.
+#
+# The driver therefore puts $\eta_{\text{old}}$ back to the start of the step
+# before each solve. The option `fs_bug="time-level"` leaves that out. Both runs
+# use the plain iteration, to keep the counting simple.
 
 # %%
-flat = run("rift_flat", steps=STEPS)
-free = run("rift_free", steps=STEPS, free_surface=True)
-
-print(f"{'':>14} {'peak strain':>12} {'in-seed':>9} {'outside':>9} {'psi excursion':>14}")
-for name, r in (("flat lid", flat), ("free surface", free)):
-    print(f"{name:>14} {r['strain_max_final']:>12.3f} {r['strain_in_seed']:>9.3f} "
-          f"{r['strain_outside']:>9.3f} {r['level_set_excursion']:>14.5f}")
-print(f"\ntopography, free surface: {free['topography_km'][0]:+.3f} to "
-      f"{free['topography_km'][1]:+.3f} km")
-
-# %%
-d = np.load("rift_free.npz")
-x, topo = d["x_km"], d["topography_km"]
-fig, ax = plt.subplots(figsize=(11, 3))
-ax.plot(x, topo, "k-", lw=2)
-ax.fill_between(x, topo, topo.min() - 0.2, color="0.85")
-ax.axvline(100, color="r", ls=":", lw=1, label="rift axis")
-ax.set(xlabel="distance (km)", ylabel="surface displacement (km)",
-       title="Rift basin after %d steps" % STEPS)
-ax.legend(fontsize=8)
-ax.grid(alpha=0.3)
-fig.tight_layout()
-plt.show()
-
-print(f"deepest {topo.min():+.3f} km at x = {x[int(np.argmin(topo))]:.0f} km;"
-      f"  relief {topo.max() - topo.min():.3f} km")
+off, good = runs["a step per iteration"], runs["a step per timestep"]
+drop = 100.0 * DT                                      # km that one timestep sinks the surface
+for name, r in (("a step per timestep", good), ("a step per iteration", off)):
+    solves = 1 + sum(s["iterations"] for s in r.steps)  # one solve starts the iteration off
+    sunk = -mean(r.fields["topography_km"], r.fields["x_km"])
+    print(f"{name:>21}: {len(r.steps)} timesteps, {solves:3d} solves; the surface has sunk "
+          f"{sunk:5.1f} km = {sunk / drop:5.1f} x {drop:.1f} km")
+    moves = len(r.steps) if r is good else solves
+    assert abs(sunk / (moves * drop) - 1.0) < 0.01
 
 # %% [markdown]
-# A basin about four kilometres deep, deepest on the axis, between shoulders
-# that stand half a kilometre above the surface further out. Slightly
-# asymmetric, because the seed is random and real rifts are asymmetric for the
-# same reason.
+# In this box the surface sinks by 0.4 km in a timestep (the next section shows
+# why), so the depth of the hole counts how many times the surface was moved. In
+# one run that is the number of timesteps, in the other the number of solves. When
+# something that is integrated in time comes out wrong by a large factor, count
+# how often the line that integrates it was called.
 #
-# **Read the relief, not the absolute depth.** The mean subsidence here is four
-# kilometres over 1.6 Myr, which is an order of magnitude faster than any real
-# rift, and that is not a modelling failure so much as a consequence of what
-# $\eta$ is: the time-integral of the normal velocity at the top. The box must
-# shed material through its side walls at the rate the boundary condition
-# dictates, so the surface drops at roughly $U_0$ whatever isostasy would prefer.
-# The *difference* between axis and flank is the part the physics sets, and it is
-# the number to quote.
+# ## 4. A floor, or something to float on
 #
-# Note too that the strain fields are barely distinguishable between the two runs
-# over twenty steps. That is expected — a few kilometres of surface displacement
-# against a hundred kilometres of lithosphere is a small perturbation — and it is
-# a reminder that the free surface was added to make the *long* run meaningful,
-# not to change the short one. What does improve immediately is the level-set
-# excursion, which halves.
-#
-# Check that the lid has actually stopped importing rock:
+# Now the rift itself, with two different bases. In T10 the base was **rigid**:
+# rock could slide along it and not cross it. The alternative is an **open** base,
+# across which mantle comes and goes freely against a constant pressure, the weight
+# of the column the model starts from. That is what floating means. A column that
+# gets lighter rises, and mantle flows in beneath it until it weighs what it did.
 
 # %%
-for name, f in (("flat lid", "rift_flat.npz"), ("free surface", "rift_free.npz")):
-    dd = np.load(f)
-    vz = dd["vz"][0]
-    print(f"{name:>14}: vz on the top boundary  mean {vz.mean():+.4f}  "
-          f"min {vz.min():+.4f}  max {vz.max():+.4f}")
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.9))
+for a, name in zip(ax, ("rigid floor", "floating")):
+    r = runs[name]
+    for s, colour, when in ((r.states[SHOW], "0.6", SHOW), (r.fields, "k", STEPS)):
+        a.plot(s["x_km"], s["topography_km"], color=colour, lw=1.6,
+               label=f"after {r.steps[when - 1]['time_myr']:.1f} Myr")
+    a.axhline(0, color="k", lw=0.6)
+    a.set(xlabel="distance (km)", xlim=(0, 200))
+    a.grid(alpha=0.3)
+    a.legend(fontsize=8, frameon=False, loc="lower left")
+ax[0].set_ylabel("surface height (km)")
+plotting.letter(ax, ["rigid floor", "floating"])
+plotting.finish(fig)
+
+t_end = runs["rigid floor"].steps[-1]["time"]
+print(f"{'':>12} {'mean':>8} {'lowest':>8} {'highest':>8}   surface height after "
+      f"{runs['floating'].steps[-1]['time_myr']:.1f} Myr, km")
+heights = {}
+for name in ("rigid floor", "floating"):
+    topo, x = runs[name].fields["topography_km"], runs[name].fields["x_km"]
+    heights[name] = mean(topo, x)
+    print(f"{name:>12} {heights[name]:8.2f} {topo.min():8.2f} {topo.max():8.2f}")
+print(f"what the mass balance of the closed box requires: {-100.0 * t_end:.2f} km")
+assert abs(heights["rigid floor"] + 100.0 * t_end) < 0.02
+assert -0.8 < heights["floating"] < -0.3
 
 # %% [markdown]
-# Both still show downward motion at the boundary of order the driving velocity,
-# and that is correct — but it now means two different things. Under the flat lid
-# it is material *entering the domain*, with no record kept. With a free surface
-# it is the surface *subsiding*, and $\eta$ is the record. The number is similar;
-# the physics is not.
+# On the rigid floor the whole surface sinks by ten kilometres in four million
+# years. No strength, density or viscosity enters into that number. The walls have
+# taken a tenth of the rock out of a box whose base is closed, so its top has to
+# come down by a tenth of its depth, and the last line of the table is the same
+# arithmetic. Real rifts subside by a few kilometres in total. A rigid floor is no
+# base for a lithosphere.
+#
+# The floating lithosphere loses the same rock through its walls, and mantle comes
+# in from below to replace it. Its surface sinks by half a kilometre on average.
+# In the middle a basin has formed, five kilometres deep, between flanks that
+# stand *above* the original surface.
+#
+# ## 5. What is isostatic, and what is not
+#
+# Half a kilometre on average: is that right? If every column of the model floated
+# on its own (**Airy isostasy**), its surface would stand where its weight is the
+# weight of the column the model started from:
+#
+# $$\rho_{\text{top}}\,\eta_{\text{Airy}}(x) = \int \big(\rho_0(z) - \rho(x, z)\big)\,dz$$
 
 # %%
-fig = plotting.field_panel(
-    d["strain"], d["x_km"], d["depth_km"], kind="strain_rate",
-    title="Free surface: accumulated plastic strain",
-    label="plastic strain", vx=d["vx"], vz=d["vz"], every=40, width_cm=17.0,
-)
+afloat = runs["floating"].fields
+x, topo = afloat["x_km"], afloat["topography_km"]
+start = np.trapezoid(rest["density"].mean(axis=1), z)
+airy = (start - np.trapezoid(afloat["density"], afloat["depth_km"], axis=0)) / afloat["density"][0]
+
+axis, flank = np.argmin(topo), np.argmax(topo)
+print(f"{'':>24} {'model':>7} {'Airy':>7}")
+print(f"{'mean of the box':>24} {mean(topo, x):7.2f} {mean(airy, x):7.2f} km")
+print(f"{f'basin, x = {x[axis]:.0f} km':>24} {topo[axis]:7.2f} {airy[axis]:7.2f} km")
+print(f"{f'flank, x = {x[flank]:.0f} km':>24} {topo[flank]:7.2f} {airy[flank]:7.2f} km")
+assert abs(mean(topo, x) / mean(airy, x) - 1.0) < 0.1
+assert topo[axis] < 3 * airy[axis] < 0.0 and topo[flank] > 1.0 > 0.0 > airy[flank]
+
+# %%
+fig, a = plt.subplots(figsize=(8.5, 3.9))
+a.plot(x, topo, "k-", lw=2, label="the model")
+a.plot(x, airy, "C0-", lw=1.6, label="each column floating on its own (Airy)")
+a.fill_between(x, airy, topo, where=topo > airy, color="C1", alpha=0.35, lw=0,
+               label="held up by strength")
+a.fill_between(x, airy, topo, where=topo < airy, color="C2", alpha=0.35, lw=0,
+               label="held down by strength")
+a.set(xlabel="distance (km)", ylabel="surface height (km)", xlim=(0, 200))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, loc="lower left")
+plotting.finish(fig)
+
+# %% [markdown]
+# On average the model floats where Archimedes says it should. Column by column it
+# does nothing of the kind. The crust under the basin has been thinned, and for that
+# it would sink by less than a kilometre. It is five kilometres down. The flanks
+# have been thinned too and should have sunk a little, and they stand more than a
+# kilometre and a half high.
+#
+# The difference is stress. The lithosphere is a plate with strength, and the
+# stretching pulls its middle down along the two shear zones, deeper than its
+# weight alone would take it. That takes a load off the plate, and the plate springs
+# back, flanks included. Weissel & Karner (1989) explained the raised shoulders of
+# the Rhine graben and other rifts in this way, and Braun & Beaumont (1989) found
+# them in finite-element models of a stretched lithosphere. A rift with high
+# shoulders is evidence that the plate it cuts through is still strong.
+#
+# ## 6. The rift gets its basin
+#
+# T10 ended with a rift that spread out again under the rock that filled it. Lay
+# the three set-ups side by side:
+
+# %%
+fig, a = plt.subplots(figsize=(7.5, 3.9))
+for name, colour in (("level top", "0.6"), ("rigid floor", "C0"), ("floating", "k")):
+    a.plot([s["time_myr"] for s in runs[name].steps],
+           [s["half_width_km"] for s in runs[name].steps], color=colour, lw=1.7, label=name)
+a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)",
+      xlim=(0, None), ylim=(0, 70))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, loc="upper left")
+plotting.finish(fig)
+
+final = {name: runs[name].steps[-1]["half_width_km"] for name in ("level top", "rigid floor", "floating")}
+print(", ".join(f"{name}: {w:.0f} km" for name, w in final.items()), "after 4 Myr")
+assert final["floating"] < runs["floating"].steps[0]["half_width_km"]
+assert final["floating"] < 0.6 * min(final["level top"], final["rigid floor"])
+
+# %%
+pair = [(runs["level top"].fields, "a  level top, 4 Myr"), (afloat, "b  floating, 4 Myr")]
+
+
+def interfaces(fig, i):
+    """Draw the base of the upper crust and the Moho on panel i."""
+    s = pair[i][0]
+    grid = plotting.to_grid(s["density"], s["x_km"], s["depth_km"])
+    fig.grdcontour(grid=grid, levels=[2800, 3100], pen="0.8p,white", annotation="n")
+
+
+fig = plotting.field_stack(
+    [np.log10(s["strain_rate"]) for s, _ in pair], x, afloat["depth_km"],
+    stamps=[t for _, t in pair], kind="strain_rate", series=[-16.5, -14, 0.05],
+    each=interfaces, label="log@-10@- strain rate", unit="1/s", width_cm=15.0)
 fig.show()
 
 # %% [markdown]
-# ## 5. The limit that is *not* fixed, and why
+# On the floating base nothing buries the rift, the plate on either side of it
+# hardly deforms, and the rift stays narrow. The Moho rises to meet it. In the
+# model of T10 the same shear zones are fading under ten kilometres of rock that
+# was never there.
 #
-# T10's other limit was the mesh: the run ends when the necking lower crust thins
-# to about 3.5 vertical cells, at which point the two conservative level sets
-# bounding it overlap and each one's reinitialisation corrupts the other. That one
-# is still there, and it is worth being precise about why.
+# One simplification remains and should be known. The mesh does not move. $\eta$
+# is a number attached to the top of a box that stays level, and the rock between
+# that level and the floor of the basin is still in the model. Its weight is taken
+# back by the load, which is negative there. Its friction vanishes, because the
+# pressure in it is below zero and the driver counts only compression. It does keep
+# its cohesion. For basins of a few kilometres in a box a hundred deep that is a
+# small error. For a basin of tens of kilometres it would not be.
 #
-# **The textbook answer is metric-based adaptive refinement** — build a
-# `RiemannianMetric` from the solution, call `adapt`, get a mesh with cells
-# concentrated where the interfaces are. G-ADOPT ships a demo of exactly this.
-#
-# **It is not available in this container**, for three independent reasons:
-#
-# 1. `adapt` drives the **Mmg** library through PETSc. The Firedrake image's PETSc
-#    is configured without `--download-mmg` or `--download-parmmg`; there are no
-#    MMG symbols in `petscconf.h`.
-# 2. The `animate` package that provides `RiemannianMetric` is not installed.
-# 3. Mmg adapts **simplex** meshes only. This suite uses quadrilaterals
-#    throughout, so enabling it would also mean changing the discretisation.
-#
-# Fixing that means rebuilding PETSc and Firedrake from source, on both amd64 and
-# arm64, for one notebook — in a suite whose whole premise is that `docker run`
-# works. **That is a reasonable thing to decline**, and knowing when a capability
-# is not worth its installation cost is a real research skill rather than a
-# failure of nerve.
-#
-# ### The obvious substitute does not work either
-#
-# We know in advance where the resolution is wanted — the rift nucleates at a seed
-# we placed — so a *statically graded* mesh should serve. It does not, and the
-# experiment is instructive twice over.
-#
-# The first attempt used the obvious clustering map, $s \mapsto
-# \operatorname{sign}(s)|s|^p$. Its derivative vanishes at $s = 0$, so cells at
-# the axis collapse: at $p = 1.6$ the widest cell was **10.6×** the narrowest and
-# the level-set excursion after three steps was 0.0139 against 0.0002 on a uniform
-# mesh — seventy times worse, from a mesh meant to help.
-#
-# Replacing it with a bounded-derivative map,
-# $s' = \operatorname{artanh}(s\tanh b)/b$, removed that pathology. But on the
-# real test at 96×48:
-#
-# | | uniform | clustered towards axis and surface |
-# |---|---|---|
-# | aborts at step | **40** | **18** |
-# | seconds per step | 21 | 44 |
-# | cell height in the crust | 2.08 km | 1.55 km |
-#
-# **Earlier failure, at twice the cost.** Finer cells where the necking happens
-# bought nothing.
-#
-# One untested hypothesis, left as an exercise below: the reinitialisation
-# pseudo-timestep is a single global $0.5\min(\epsilon)$, which is a uniform-mesh
-# assumption. On a mesh with a 3× cell-size ratio the large cells are
-# under-reinitialised in proportion, and that would more than cancel the benefit.
-#
-# A genuine bug did fall out of the attempt: `h_min` was hardcoded as
-# `aspect / nx`, which is the *average* cell width on a graded mesh, so the CFL
-# limiter was using a timestep several times too large for the smallest cells
-# while reporting a comfortable Courant number.
-
-# %% [markdown]
-# ## 6. Where this leaves the model
-#
-# | | T09 | T10 | T11 |
-# |---|---|---|---|
-# | visco-plastic rheology | yes | yes | yes |
-# | time-dependent, strain weakening | no | yes | yes |
-# | localises | no (seed-set) | yes | yes |
-# | evolving topography | no | no | **yes** |
-# | temperature evolves | no | no | no |
-# | resolves arbitrary necking | no | no | no |
-#
-# Two things are still missing and both are honest gaps rather than oversights.
-# **Temperature is frozen**: the geotherm is prescribed and does not respond to
-# thinning, so the model cannot produce the thermal weakening a real rift depends
-# on — coupling `EnergySolver` is the obvious next rung. And the **necking limit**
-# stands, for the reasons in section 5.
-#
-# What the suite gains from this notebook is a rift that subsides, and two
-# worked examples of a failure mode that no amount of care with the physics
-# protects you from: a model that runs, converges, and reports plausible numbers
-# while being wrong for a reason that lives in the coupling rather than in either
-# component.
-
-# %% [markdown]
 # ## Extend this
 #
-# * Test the reinitialisation hypothesis in section 5: scale the pseudo-timestep to the *local* interface thickness rather than the global minimum, and re-run the clustered case. Does it get past step 18?
-# * Run the free-surface case to 60 steps. Does the basin deepen linearly, or does the rift flank start to rebound?
-# * Set `--fs-bug lithostatic` and run 30 steps rather than 10. How long does it take before the difference is obvious from the strain field alone?
-# * Compare the axis-to-flank *relief* against a simple Airy isostatic estimate for the crustal thinning the model produces. Do they agree, and should they? Then do the same for the absolute depth, and explain the discrepancy.
-# * The free surface here is linearised — the mesh does not move, and $\eta$ is a separate field. At what amplitude of topography would that stop being a good approximation?
+# * Run the floating model with `crust_km=30`, whose crust and mantle are coupled
+#   more tightly. Are the flanks higher or lower, and why?
+# * Switch strain weakening off (`weakest=1`). Without a localised rift, how far
+#   is the topography from Airy's?
+# * Let the temperature evolve (`thermal=True`). Hot mantle rises under the rift
+#   and weakens it. Over four million years, does that show in its width?
+# * McKenzie (1978) predicts how far a basin subsides when the lithosphere is
+#   thinned by a given factor. Read the thinning of the crust under the axis off the
+#   density field and compare. Which of his assumptions does this model not share?
 #
-# **Next:** T12 turns the geotherm from a fixed parameter into a variable, and asks
-# what sets narrow versus wide rifting.
+# **Next:** T12 uses this set-up in a wider box and asks when a lithosphere makes
+# one rift and when it makes many.
+#
+# ## References
+#
+# Braun, J., & Beaumont, C. (1989). A physical explanation of the relation between
+# flank uplifts and the breakup unconformity at rifted continental margins.
+# *Geology*, 17(8), 760–764.
+# https://doi.org/10.1130/0091-7613(1989)017%3C0760:APEOTR%3E2.3.CO;2
+#
+# Kramer, S. C., Wilson, C. R., & Davies, D. R. (2012). An implicit free surface
+# algorithm for geodynamical simulations. *Physics of the Earth and Planetary
+# Interiors*, 194–195, 25–37. https://doi.org/10.1016/j.pepi.2012.01.001
+#
+# McKenzie, D. (1978). Some remarks on the development of sedimentary basins.
+# *Earth and Planetary Science Letters*, 40(1), 25–32.
+# https://doi.org/10.1016/0012-821X(78)90071-7
+#
+# Weissel, J. K., & Karner, G. D. (1989). Flexural uplift of rift flanks due to
+# mechanical unloading of the lithosphere during extension. *Journal of
+# Geophysical Research*, 94(B10), 13919–13950.
+# https://doi.org/10.1029/JB094iB10p13919
