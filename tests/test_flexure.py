@@ -76,3 +76,31 @@ def test_fit_finds_the_plate_it_was_given(push):
 def test_elastic_thickness_undoes_rigidity():
     assert FL.elastic_thickness(FL.rigidity(25.0)) == pytest.approx(25.0)
     assert FL.rigidity(20.0) == pytest.approx(4.98e22, rel=0.01)
+
+
+def test_the_stack_of_a_strength_envelope():
+    """One sheet is as stiff as itself, n equal ones n^(1/3) times as thick; and the sheets
+    of a column add up to the depths at which it breaks."""
+    from geodynkit import lithosphere as LI
+    assert FL.stack([20.0]) == pytest.approx(20.0)
+    assert FL.stack([10.0] * 8) == pytest.approx(20.0)
+    assert FL.rigidity(FL.stack([12.0, 7.0])) == pytest.approx(
+        FL.rigidity(12.0) + FL.rigidity(7.0))
+    column = LI.scaled_column(35.0)
+    env = LI.strength_envelope(np.linspace(0.0, 100.0, 2001), strain_rate=1e-15,
+                               column=column, mode="shortening")
+    sheets = LI.breaking_layers(env, column)
+    assert sheets.size == 3 and (sheets > 1.0).all()
+    assert all(h < layer.thickness_km for h, layer in zip(sheets, column))
+    breaks = env["brittle_MPa"] < env["ductile_MPa"]
+    assert sheets.sum() == pytest.approx(0.05 * breaks.sum())
+
+
+def test_what_a_model_has_added_to_its_layers():
+    from geodynkit import lithosphere as LI
+    column = LI.scaled_column(35.0)
+    x = np.linspace(0.0, 1.0, 5)
+    fields = dict(topography_km=2.0 * x, upper_km=17.5 + x, moho_km=35.0 + 4.0 * x)
+    (upper, light), (lower, heavy) = FL.thickening(fields, column)
+    assert np.allclose(upper, 3.0 * x) and np.allclose(lower, 3.0 * x)
+    assert (light, heavy) == (column[0].density, column[1].density)

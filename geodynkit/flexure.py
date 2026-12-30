@@ -25,8 +25,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-__all__ = ["rigidity", "elastic_thickness", "critical_push", "deflection",
-           "surface_of", "fit_plate"]
+__all__ = ["rigidity", "elastic_thickness", "stack", "critical_push", "deflection",
+           "thickening", "surface_of", "fit_plate"]
 
 G = 9.81
 YOUNG, POISSON = 70e9, 0.25          # Pa; the usual values for the lithosphere
@@ -41,6 +41,16 @@ def elastic_thickness(D):
     """Thickness (km) of the elastic plate with rigidity ``D``: its "effective
     elastic thickness", whatever the plate is really made of."""
     return (12.0 * (1.0 - POISSON**2) * np.asarray(D) / YOUNG) ** (1.0 / 3.0) / 1e3
+
+
+def stack(sheets_km):
+    """Elastic thickness (km) of a stack of sheets that slide on each other.
+
+    Each sheet bends by itself, so the rigidities add up, and rigidity goes with
+    the cube of the thickness: (h1^3 + h2^3 + ...)^(1/3), after Burov & Diament
+    (1995), https://doi.org/10.1029/94JB02770.
+    """
+    return float(np.sum(np.asarray(sheets_km, float) ** 3) ** (1.0 / 3.0))
 
 
 def critical_push(D, density=3300.0):
@@ -63,6 +73,18 @@ def deflection(x_km, load, D, push=0.0, density=3300.0):
     mirrored = np.concatenate([load, load[-2:0:-1]])
     w = np.fft.rfft(mirrored) / (density * G + D * k**4 - push * k**2)
     return np.fft.irfft(w, mirrored.size)[:n] / 1e3
+
+
+def thickening(fields, column):
+    """What a model has added to each layer of its crust: (km along x, density) pairs.
+
+    ``fields`` are the final fields of a run of `gadopt_orogen_case.py`, and
+    ``column`` its two crustal layers and the mantle, before it started.
+    """
+    upper = fields["upper_km"] + fields["topography_km"]
+    lower = fields["moho_km"] - fields["upper_km"]
+    return [(now - layer.thickness_km, layer.density)
+            for now, layer in zip((upper, lower), column)]
 
 
 def surface_of(x_km, layers, D, share, push=0.0, density=3300.0):

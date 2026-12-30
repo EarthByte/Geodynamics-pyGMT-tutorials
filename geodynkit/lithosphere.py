@@ -42,7 +42,7 @@ __all__ = [
     "heat_flow_for_moho_temperature", "plate_geotherm",
     "dislocation_creep_viscosity", "drucker_prager_yield_stress",
     "strain_weakening_factor", "effective_viscosity", "strength_envelope",
-    "half_width",
+    "breaking_layers", "half_width",
 ]
 
 #: Universal gas constant, J/(mol K).
@@ -404,6 +404,21 @@ def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
                 pressure=W + 0.5 * sign * strength,
                 ductile_MPa=ductile / 1e6, brittle_MPa=brittle / 1e6,
                 strength_MPa=strength / 1e6, strain_rate=strain_rate)
+
+
+def breaking_layers(envelope, column=DEFAULT_COLUMN):
+    """How much (km) of each layer of a column breaks before it flows.
+
+    ``envelope`` is what `strength_envelope` returned for the column, on evenly
+    spaced depths. What is left of each layer gives way by creep. These are the
+    sheets that carry the load when the plate is bent.
+    """
+    z = envelope["depth_km"]
+    breaks = envelope["brittle_MPa"] < envelope["ductile_MPa"]
+    base = np.cumsum([layer.thickness_km for layer in column])
+    top = np.concatenate([[0.0], base[:-1]])
+    return np.array([np.count_nonzero(breaks & (z >= a) & (z < b)) * (z[1] - z[0])
+                     for a, b in zip(top, base)])
 
 
 # --------------------------------------------------------------------------

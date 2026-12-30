@@ -3,10 +3,10 @@
 #
 # **Cluster F — Part 5, orogens.** Requires the container.
 #
-# The mountain belt of T13 left a riddle behind. It had a crest four kilometres
+# The mountain belt of T13 left a riddle behind. It had a crest five kilometres
 # high and a root to go with it, as a floating crust should. But on both sides of the
-# crest lay a trough, four kilometres deep in one place, *where the crust had become
-# thicker*. A crust that floats does not do that. Something was holding those
+# crest lay a trough, almost four kilometres deep in one place, *where the crust had
+# become thicker*. A crust that floats does not do that. Something was holding those
 # columns down, and something else was holding the crest up.
 #
 # This notebook finds out what. It has to be able to trust the two boundaries that
@@ -321,14 +321,6 @@ assert push < FL.critical_push(D)
 # to find, $D$ and $s$. The force is not one of them. The model has recorded it.
 
 # %%
-def thickening(fields):
-    """Added thickness of the two crustal layers (km), with their densities."""
-    upper = fields["upper_km"] + fields["topography_km"]
-    lower = fields["moho_km"] - fields["upper_km"]
-    return [(upper - COLUMN[0].thickness_km, COLUMN[0].density),
-            (lower - COLUMN[1].thickness_km, COLUMN[1].density)]
-
-
 fig, ax = plt.subplots(2, 1, figsize=(8.5, 6.6), sharex=True)
 plates = {}
 print(f"{'':>14} {'force':>12} {'elastic thickness':>18} {'part on top':>12} "
@@ -338,7 +330,7 @@ for a, (name, r) in zip(ax, (("mountain belt", belt), ("rift", rift))):
     a.plot(x, h, "k-", lw=2, label="the model")
     for label, N, style in (("bent plate, with the force", r.steps[-1]["force_tn_m"] * 1e12, "C3-"),
                             ("bent plate, without it", 0.0, "C0--")):
-        plate = FL.fit_plate(x, h, thickening(r.fields), push=N)
+        plate = FL.fit_plate(x, h, FL.thickening(r.fields, COLUMN), push=N)
         plates[name, label] = plate
         a.plot(x, plate.surface_km, style, lw=1.6, label=label)
         print(f"{name:>14} {N / 1e12:7.0f} TN/m {plate.elastic_km:15.0f} km {plate.share:12.2f} "
@@ -381,7 +373,7 @@ assert plates["rift", "bent plate, with the force"].explained > 0.95
 # ## 7. An elastic plate made of rock that flows and breaks
 #
 # There is nothing elastic in the model. What does it mean that it bends like an elastic
-# plate 19 or 24 km thick? The lithosphere of the model is strong down to 45 km or so.
+# plate 19 or 25 km thick? The lithosphere of the model is strong down to 45 km or so.
 #
 # Burov & Diament (1995) have an answer. The strength envelope shows strong layers
 # with weaker rock in between (T10). When a stack of sheets is bent, and the sheets can
@@ -391,7 +383,7 @@ assert plates["rift", "bent plate, with the force"].explained > 0.95
 # $$T_e = \big(h_1^3 + h_2^3 + h_3^3\big)^{1/3},$$
 #
 # far less than the thickness of the whole stack. Take for $h_i$ the part of each layer
-# that breaks instead of flowing:
+# that breaks instead of flowing (`lithosphere.breaking_layers`):
 
 # %%
 z = np.linspace(0.0, 100.0, 2001)
@@ -401,13 +393,11 @@ estimate = {}
 for name, mode in (("mountain belt", "shortening"), ("rift", "extension")):
     env = LI.strength_envelope(z, strain_rate=0.5e-2 / YEAR / 400e3, column=COLUMN,
                                mode=mode, surface_heat_flow=heat_flow)
-    breaks = env["brittle_MPa"] < env["ductile_MPa"]
-    tops = np.cumsum([0.0] + [layer.thickness_km for layer in COLUMN])
-    h = [np.trapezoid(np.where(breaks & (z >= top) & (z < base), 1.0, 0.0), z)
-         for top, base in zip(tops, tops[1:])]
-    estimate[name] = sum(v**3 for v in h) ** (1 / 3)
+    h = LI.breaking_layers(env, COLUMN)
+    strong_to = z[env["brittle_MPa"] < env["ductile_MPa"]].max()
+    estimate[name] = FL.stack(h)
     fitted = plates[name, "bent plate, with the force"].elastic_km
-    print(f"{name:>14} {'  '.join(f'{v:4.0f}' for v in h):>22} {z[breaks].max():9.0f} km "
+    print(f"{name:>14} {'  '.join(f'{v:4.0f}' for v in h):>22} {strong_to:9.0f} km "
           f"{estimate[name]:7.0f} km {fitted:7.0f} km")
     assert abs(estimate[name] / fitted - 1.0) < 0.35
 
