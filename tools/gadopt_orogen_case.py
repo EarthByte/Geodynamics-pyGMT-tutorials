@@ -450,14 +450,18 @@ def main():
     ap.add_argument("--damper", type=float, default=3e21,
                     help="viscosity of the plastic damper, Pa s; it sets the "
                          "width of shear zones (see the rift driver)")
+    ap.add_argument("--pressure-scale-km", type=float, default=3.0,
+                    help="length over which the pressure in the friction law is "
+                         "averaged, km; 0 takes the pressure of the solve as it is")
     ap.add_argument("--no-thermal", action="store_true",
                     help="hold the geotherm fixed instead of solving for it")
     ap.add_argument("--max-iters", type=int, default=40,
                     help="most iterations for the flow in one step; the first "
                          "step gets four times as many")
     ap.add_argument("--tol", type=float, default=1e-4,
-                    help="relative change in velocity at which the iteration for "
-                         "the flow stops")
+                    help="the iteration for the flow stops when one more solve "
+                         "changes the velocity by less than this fraction, and the "
+                         "pressure by less than ten times this fraction")
     ap.add_argument("--ls-tol", type=float, default=0.05)
     ap.add_argument("--no-strict", action="store_true")
     ap.add_argument("--eta0-km", type=float, default=2.0,
@@ -541,6 +545,7 @@ def main():
                 seed_mode=args.seed_mode, seed_amp=args.seed_amp,
                 seed_scale_km=args.seed_scale_km, rng=args.rng,
                 weakest=args.weakest, damper=args.damper,
+                pressure_scale_km=args.pressure_scale_km,
                 dt_max=args.dt_max, mode=args.mode, free_surface=True,
                 thermal=not args.no_thermal, base=args.base,
                 fs_theta=args.fs_theta,

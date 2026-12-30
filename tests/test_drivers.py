@@ -206,6 +206,58 @@ def test_a_flow_that_has_not_converged_says_so():
     assert (n, converged, len(residuals)) == (3, False, 3)
 
 
+def test_the_pressure_average_keeps_what_is_linear_and_flattens_ripples():
+    """Friction takes an average of the pressure; it must not shift it anywhere.
+
+    A pressure that grows linearly with depth, as that of a plate that breaks does,
+    comes out unchanged up to the surface. A ripple from one node to the next all but
+    disappears inside the box and is nowhere made larger, and one much longer than the
+    averaging length stays.
+    """
+    import gadopt_rift_case as RC
+    mesh = fd.RectangleMesh(32, 32, 1.0, 1.0, quadrilateral=True)
+    W = fd.FunctionSpace(mesh, "CG", 1)
+    x, y = fd.SpatialCoordinate(mesh)
+    height = fd.Function(W).interpolate(y).dat.data_ro.copy()
+    inside = (height > 0.1) & (height < 0.9)
+    p, mean = fd.Function(W), fd.Function(W)
+    average = RC.averaging(p, 1.0 / 32, mean, (3, 4))
+
+    def averaged(expression):
+        p.interpolate(expression)
+        average.solve()
+        return p.dat.data_ro.copy(), mean.dat.data_ro.copy()
+
+    before, after = averaged(3.0 - 2.0 * y)
+    assert abs(after - before).max() < 1e-9
+    for ripple in (fd.cos(32 * fd.pi * x), fd.cos(32 * fd.pi * y),
+                   fd.cos(32 * fd.pi * x) * fd.cos(32 * fd.pi * y)):
+        before, after = averaged(ripple)
+        assert abs(before).max() > 0.99 and abs(after).max() < 1.01
+        assert abs(after[inside]).max() < 0.15
+    before, after = averaged(fd.cos(fd.pi * x) * fd.cos(fd.pi * y))
+    assert abs(after - before).max() < 0.03
+
+
+def test_the_flow_of_a_cold_plate_settles():
+    """Pushed at a Moho of 450 degC, with the average and without.
+
+    Without it the iteration stalls: ripples of the pressure and of the viscosity
+    feed each other. The stall is part of the test, because the day it goes away
+    the average is no longer needed.
+    """
+    import gadopt_rift_case as RC
+    RC.set_rate(0.25)
+    set_up = dict(mode="shortening", moho_c=450.0, crust_km=35.0, free_surface=True,
+                  base="open", seed_halfwidth_km=10.0, dt_max=5e-3)
+    settled = {}
+    for scale in (3.0, 0.0):
+        model = RC.build(64, 32, pressure_scale_km=scale, **set_up)
+        settled[scale] = RC.solve_stokes(model, max_iters=160, cold=True)
+    assert settled[3.0][1]
+    assert not settled[0.0][1]
+
+
 @pytest.mark.parametrize("base", ["rigid", "open"])
 def test_total_pressure_at_rest_is_the_weight_of_the_rock_above(base):
     """What the yield stress is given, in a column that carries nothing else.

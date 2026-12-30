@@ -193,6 +193,22 @@ class LevelSet(LevelSetSolver):
             self.solution_grad, constant_jacobian=True))
 
 
+def averaging(pressure, scale, mean, keep):
+    """A solver that puts the average of ``pressure`` over a length into ``mean``.
+
+    It solves mean - scale^2 lap(mean) = pressure, whose answer is a weighted
+    average with weights that fall off as exp(-distance / scale). On the boundaries
+    ``keep``, the top and the base, the pressure stays as it is. A pressure that is
+    linear in depth then comes out as it went in, all the way to the surface. The
+    side walls are mirrors, for the average as for the flow.
+    """
+    space = mean.function_space()
+    a, test = TrialFunction(space), TestFunction(space)
+    return LinearVariationalSolver(LinearVariationalProblem(
+        (a * test + scale**2 * inner(grad(a), grad(test))) * dx, pressure * test * dx,
+        mean, bcs=DirichletBC(space, pressure, keep), constant_jacobian=True))
+
+
 class LaggedSolve:
     """A solver whose coefficients are frozen copies of fields it changes.
 
@@ -249,7 +265,8 @@ def noise(x_km, depth_km, width_km, height_km, scale_km, rng=0):
 def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
           crust_km=40.0, t_base=1613.0, heat_flow=None, moho_c=None,
           geotherm=None, heat_production=None, thermal=False,
-          damper=3e21, weakest=0.25, mu_window=(1e20, 1e26),
+          damper=3e21, weakest=0.25, pressure_scale_km=3.0,
+          mu_window=(1e20, 1e26),
           seed_mode="centre", seed_halfwidth_km=25.0, seed_amp=1.0,
           seed_scale_km=5.0, rng=0,
           free_surface=False, base="rigid", fs_theta=None, fs_bug="none",
@@ -285,6 +302,8 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
 
     ``weakest`` is the fraction of its friction and cohesion that rock keeps
     once its plastic strain has passed 1.5; with 1 there is no weakening.
+    ``pressure_scale_km`` is the length over which the pressure in the friction
+    law is averaged (see THE PRESSURE THAT FRICTION FEELS); 0 takes it as it is.
     """
     if base not in ("rigid", "open"):
         raise ValueError(f"base must be 'rigid' or 'open', not {base!r}")
@@ -511,8 +530,8 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
     # ---- rheology ------------------------------------------------------
     # The viscosity depends on the flow it is part of, so it is written as a
     # function of a velocity and a pressure. The linear solve that `solve_stokes`
-    # repeats takes it at the last iterate; plastic strain and output take it at
-    # the solution.
+    # repeats takes it at the last iterate, in `z_lag`; plastic strain and output
+    # take it at the solution.
     #
     # `switch` = 0 turns yielding off. The first solve of a run needs that: at
     # rest the strain rate is zero, and the plastic viscosity divides by it.
@@ -529,6 +548,19 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
     #   one constant rho_ref, and the solve accounts for everything but
     #   rho_ref g z. Adding the layered column there would count the crust's
     #   deficit of mass twice.
+    #
+    # THE PRESSURE THAT FRICTION FEELS is the solve's, averaged over a few
+    # kilometres.
+    #
+    # The pressure of a solution has ripples one cell long wherever the viscosity
+    # jumps. Friction turns them into ripples of the yield stress, which are ripples
+    # of the viscosity, and the next pressure is rippled again. In a warm plate this
+    # dies out. In a cold, strong one it never does: the iteration stalls with
+    # changes of one part in a thousand, at a flow that is a few percent off. What
+    # presses the two sides of a shear zone together is the pressure of the zone as
+    # a whole, so the average is taken over about the width of the narrowest shear
+    # zones the damper allows. The answer is the same for lengths from 1 to 3 km;
+    # from 2 km up the iteration settles.
     z_m = depth_nd * H
     d_uc, d_moho = 0.5 * crust_km * 1e3, crust_km * 1e3
     plith_layered = 9.81 / STRESS * (
@@ -652,7 +684,20 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
                           mu_window[0] / MU0),
                 mu_c, mu_p, epsii)
 
-    mu, mu_creep, mu_plast, epsii = rheology(u_, p_)
+    z_lag = Function(Z)
+    if pressure_scale_km > 0:
+        p_mean = Function(W, name="MeanPressure")
+        average = averaging(z_lag.subfunctions[1], pressure_scale_km * 1e3 / H,
+                            p_mean, (boundary.top, boundary.bottom))
+    else:
+        p_mean, average = None, None
+
+    def flow_law(solution):
+        """`rheology` at a solution, with the pressure that friction feels."""
+        u, p = split(solution)[:2]
+        return rheology(u, p if p_mean is None else p_mean)
+
+    mu, mu_creep, mu_plast, epsii = flow_law(z)
 
     # ---- solvers -------------------------------------------------------
     dt = Constant(dt_max)
@@ -690,9 +735,7 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
 
     # The flow with the viscosity held at a given iterate `z_lag`: one linear
     # solve. `solve_stokes` repeats it until iterate and solution agree.
-    z_lag = Function(Z)
-    mu_lag = rheology(*split(z_lag)[:2])[0]
-    stokes = StokesSolver(z, approx(mu_lag), **kw)
+    stokes = StokesSolver(z, approx(flow_law(z_lag)[0]), **kw)
 
     # The pseudo-timestep of the reinitialisation is tied to the thickness of the
     # interface, which scales with the cell size; a fixed one is unstable on fine
@@ -775,7 +818,7 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
                 h_min=smallest(np.diff(np.unique(np.round(
                     mesh.coordinates.dat.data_ro_with_halos[:, 0], 9))), mesh.comm),
                 free_surface=free_surface,
-                z_old=Function(Z), z_lag=z_lag, switch=switch,
+                z_old=Function(Z), z_lag=z_lag, average=average, switch=switch,
                 max_iters=40, tol=1e-4, memory=2)
 
 
@@ -834,6 +877,9 @@ class FlowDiverged(RuntimeError):
     """
 
 
+PRESSURE_WEIGHT = 0.1          # of the change in pressure, next to that in velocity
+
+
 class AndersonMixer:
     """Anderson acceleration of a fixed-point iteration z -> g(z).
 
@@ -846,14 +892,16 @@ class AndersonMixer:
     boundary conditions.
 
     ``memory`` is the number of earlier iterates that take part; 0 is the plain
-    iteration. The residual is measured on the velocity, the field that has to
-    converge. Pressure and surface height take the same weights.
+    iteration. The residual is the change in velocity together with a tenth of the
+    change in pressure, each relative to the size of its field. The pressure has to be
+    in it: in a plate that deforms evenly the velocity is right from the start, the
+    pressure is all there is to find, and weights that do not look at it would
+    scatter it. The height of the surface takes the same weights.
     """
 
     def __init__(self, z, memory):
         self.z, self.memory = z, memory
         self.comm = z.function_space().mesh().comm
-        self.velocity_size = z.subfunctions[0].dat.data_ro.size
         self.images, self.residuals = [], []
 
     @staticmethod
@@ -861,12 +909,22 @@ class AndersonMixer:
         """The unknowns this process owns, as one vector."""
         return np.concatenate([d.data_ro.ravel() for d in z.dat])
 
+    def misfit(self, image, last):
+        """What one more solve changed, from the two vectors of unknowns."""
+        parts, start = [], 0
+        for field, weight in zip(self.z.subfunctions[:2], (1.0, PRESSURE_WEIGHT)):
+            here = slice(start, start + field.dat.data_ro.size)
+            size = np.sqrt(self.comm.allreduce(float(image[here] @ image[here])))
+            parts.append(weight * (image[here] - last[here]) / max(size, 1e-30))
+            start = here.stop
+        return np.concatenate(parts)
+
     def next_iterate(self, z_last):
         """Replace z, which holds g(z_last), by the iterate to try next."""
         if self.memory == 0:
             return
         image = self.values(self.z)
-        residual = (image - self.values(z_last))[:self.velocity_size]
+        residual = self.misfit(image, self.values(z_last))
         self.images = (self.images + [image])[-self.memory - 1:]
         self.residuals = (self.residuals + [residual])[-self.memory - 1:]
         if len(self.images) == 1:
@@ -894,11 +952,14 @@ def solve_stokes(m, max_iters=None, cold=False, u_sane=1e3):
     solves the linear Stokes equations with it (a Picard iteration), and
     `AndersonMixer` works out from the last few solutions where to go next. It
     ends when one more solve changes the velocity by less than ``m["tol"]`` of its
-    size, so what is left in ``m["z"]`` is always a solution of the linear
-    equations, with a viscosity that is up to date to within that tolerance.
+    size and the pressure by less than ten times that, so what is left in ``m["z"]``
+    is always a solution of the linear equations, with a viscosity that is up to
+    date to within that tolerance.
 
     ``cold`` starts from nothing: a first solve without yielding supplies a
-    strain rate to begin with. Returns ``(iterations, converged, residuals)``.
+    strain rate to begin with. Returns ``(iterations, converged, residuals)``. A
+    residual is the larger of the relative change in velocity and a tenth of that in
+    pressure.
     """
     z, z_lag, stokes = m["z"], m["z_lag"], m["stokes"]
     max_iters = m["max_iters"] if max_iters is None else max_iters
@@ -913,6 +974,8 @@ def solve_stokes(m, max_iters=None, cold=False, u_sane=1e3):
 
     def linear_solve():
         z_lag.assign(z)
+        if m["average"] is not None:
+            m["average"].solve()
         if rewind:
             stokes.solution_old.assign(m["z_old"])
         stokes.solve()
@@ -930,10 +993,12 @@ def solve_stokes(m, max_iters=None, cold=False, u_sane=1e3):
     at_least = 10 if cold else 1
     for i in range(max_iters):
         linear_solve()
-        u, u_last = split(z)[0], split(z_lag)[0]
+        (u, p), (u_last, p_last) = split(z)[:2], split(z_lag)[:2]
         # relative to the flow, or to 1e-4 of the speed of the walls where the
-        # model all but stands still
-        residuals.append(float(norm(u - u_last)) / max(float(norm(u)), 1e-4))
+        # model all but stands still; the pressure, to at least the unit of stress
+        residuals.append(max(
+            float(norm(u - u_last)) / max(float(norm(u)), 1e-4),
+            PRESSURE_WEIGHT * float(norm(p - p_last)) / max(float(norm(p)), 1.0)))
         if residuals[-1] < m["tol"] and i + 1 >= at_least:
             converged = True
             break
@@ -1259,6 +1324,9 @@ if __name__ == "__main__":
                     help="viscosity of the plastic damper, Pa s. It sets the "
                          "width of shear zones, about 10 km for the default and "
                          "in proportion to it; keep that above two cells")
+    ap.add_argument("--pressure-scale-km", type=float, default=3.0,
+                    help="length over which the pressure in the friction law is "
+                         "averaged, km; 0 takes the pressure of the solve as it is")
     ap.add_argument("--mu-min", type=float, default=1e20,
                     help="lower limit on viscosity, Pa s")
     ap.add_argument("--mu-max", type=float, default=1e26,
@@ -1288,8 +1356,9 @@ if __name__ == "__main__":
                          "step, which starts from nothing, gets four times as "
                          "many")
     ap.add_argument("--tol", type=float, default=1e-4,
-                    help="relative change in velocity at which the iteration for "
-                         "the flow stops")
+                    help="the iteration for the flow stops when one more solve "
+                         "changes the velocity by less than this fraction, and the "
+                         "pressure by less than ten times this fraction")
     ap.add_argument("--memory", type=int, default=2,
                     help="earlier iterates that Anderson acceleration uses; 0 is "
                          "the plain Picard iteration")
@@ -1316,6 +1385,7 @@ if __name__ == "__main__":
     set_rate(args.rate_cm_yr)          # before build(): it reads the scales
 
     m = build(args.nx, args.ny, damper=args.damper, weakest=args.weakest,
+              pressure_scale_km=args.pressure_scale_km,
               seed_halfwidth_km=args.seed_km,
               crust_km=args.crust_km, t_base=args.t_base,
               heat_flow=args.heatflow,

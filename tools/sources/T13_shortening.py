@@ -148,10 +148,11 @@ assert 2.8 < at_10["pushed"][1] / at_10["pulled"][1] < 3.1
 assert all(abs(model / formula - 1.0) < 0.10 for formula, model in total.values())
 
 # %% [markdown]
-# Lines are the formula, circles the model. They part only next to the grey
-# interfaces, where the model blends one layer into the next over a cell. In (b) the
-# pressure leaves the weight of the rock by exactly half of the stress in (a), down
-# where the pull is on and up where the push is. Schmalholz et al. (2014) work out
+# Lines are the formula, circles the model. They part only at the corners. The model
+# blends one layer into the next over a cell, and the pressure that presses on its
+# faults is an average over 3 km (T10, section 5). In (b) the pressure leaves the
+# weight of the rock by exactly half of the stress in (a), down where the pull is on
+# and up where the push is. Schmalholz et al. (2014) work out
 # what this means for a whole mountain belt.
 #
 # Added up over depth, the plate as a whole is a little more than twice as strong
@@ -259,8 +260,9 @@ assert share("rift", True) > 80 and share("mountain belt", True) < 45
 #
 # In the rift, weakening and thinning pull in the same direction. The plate is weaker
 # there and thinner there, both make the next kilometre cheaper, and after eight
-# million years the force has halved. The rift takes over everything: outside the
-# middle hundred kilometres the plate has stopped deforming.
+# million years the force has fallen to little more than half. The rift takes over
+# everything: at the surface, the plate outside the middle hundred kilometres has
+# stopped deforming.
 #
 # In the mountain belt the two are opposed. The rock weakens and there is more and
 # more of it, with a growing weight of mountains on top. The force is lower than
@@ -303,11 +305,11 @@ print(f"         rift: basin {rift['topography_km'].min():.1f} km, shoulders {ri
       f"Moho {CRUST_KM - rift['moho_km'].min():.0f} km above the old one")
 trough = np.argmin(belt["topography_km"])
 print(f"crust under that trough: {belt['moho_km'][trough] + belt['topography_km'][trough]:.0f} km thick")
-assert crest > 3.0 and root > 3 * crest
+assert crest > 3.0 and root > 2.5 * crest
 assert belt["moho_km"][trough] + belt["topography_km"][trough] > CRUST_KM + 2.0
 
 # %% [markdown]
-# The belt has a crest, and under it a root four times as deep. That is what a crust
+# The belt has a crest, and under it a root three times as deep. That is what a crust
 # does that floats: most of the new thickness goes down. Beside the crest lie two
 # troughs, and they are odd: the crust under them has got thicker, and the surface
 # is kilometres lower than it was. The plate is bent there by the load in its middle,
