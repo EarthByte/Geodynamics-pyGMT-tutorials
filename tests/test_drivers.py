@@ -424,6 +424,79 @@ def test_plateau_starts_afloat_and_at_rest():
     assert np.abs(after - before).max() < 0.02 * before.max()
 
 
+def stretched(OC, **changes):
+    """A small plate that is being pulled, on a fixed timestep."""
+    OC.R.set_rate(0.25)
+    m = OC.R.build(24, 12, **{**dict(aspect=2.0, free_surface=True, thermal=True, crust_km=35.0,
+                                     mode="extension", base="open", dt_max=3e-3), **changes})
+    m.update(tol=1e-6, max_iters=300)
+    return m
+
+
+def test_a_model_goes_on_from_where_another_one_stopped(tmp_path):
+    """Four steps in one go, or two and two with everything in between on disk."""
+    import gadopt_orogen_case as OC
+
+    whole, first, second = (stretched(OC) for _ in range(3))
+    OC.R.run(whole, 4)
+    OC.R.run(first, 2)
+    OC.save_state(first, tmp_path / "state.npz")
+    OC.take_over(second, tmp_path / "state.npz")
+    for name, f in OC.unknowns(second).items():
+        assert np.array_equal(f.dat.data_ro, OC.unknowns(first)[name].dat.data_ro), name
+    OC.R.run(second, 2)
+    start = stretched(OC)
+    for name, f in OC.unknowns(whole).items():
+        here, there = f.dat.data_ro, OC.unknowns(second)[name].dat.data_ro
+        moved = np.abs(here - OC.unknowns(start)[name].dat.data_ro).max()
+        assert np.abs(here - there).max() < 2e-3 * moved, name
+
+    with pytest.raises(SystemExit, match="another mesh"):
+        OC.take_over(OC.R.build(16, 8, free_surface=True, base="open", fs_theta=1.0), tmp_path / "state.npz")
+
+
+def test_a_plate_at_rest_cools_like_a_column():
+    """Nothing moves and only heat does, so each column of the box is a column of T16."""
+    import gadopt_orogen_case as OC
+    from geodynkit import column as CO
+
+    m = stretched(OC, mode="static", seed_mode="random", seed_amp=0.0)
+    x_km, depth_km, grid, _ = OC.R.sampler(m, 24, 12)
+    T = m["Tfield"]
+    depth = 1.0 - m["X"][1]
+    T.interpolate(T + 300.0 * fd.sin(fd.pi * depth) * depth)            # hot from below, as under a rift
+    start = grid(T)
+    before = {name: f.dat.data_ro.copy() for name, f in OC.unknowns(m).items()}
+    OC.rest(m, 20.0)
+
+    z = CO.cell_centres(100.0, 400)
+    column = m["column"]
+    h = CO.evolve_column(np.interp(z / 1e3, depth_km, start[:, 5]), z, 0.05 * CO.SECONDS_PER_MYR, 400,
+                         conductivity=2.5, heat_production=CO.layer_values(z, column, "heat_production"),
+                         density=OC.LI_MANTLE_DENSITY, T_top=m["T_surface"], T_bottom=m["T_base"], save_every=400)
+    after = grid(T)
+    assert np.abs(start - after).max() > 60.0                           # it has cooled
+    assert np.abs(after[:, 5] - np.interp(depth_km, z / 1e3, h.T[-1])).max() < 4.0
+    for name, f in OC.unknowns(m).items():
+        assert name == "temperature" or np.array_equal(f.dat.data_ro, before[name]), name
+
+
+def test_sediment_fills_what_lies_below_the_level():
+    import gadopt_orogen_case as OC
+
+    m = stretched(OC)
+    OC.set_topography(m, -3.0 * fd.exp(-((m["X"][0] - 1.0) / 0.2) ** 2))
+    area = OC.deposit(m, -1.0)
+    height = OC.topography_km(m)
+    assert height.min() == pytest.approx(-1.0) and height.max() > -1e-3
+    x = np.linspace(0.0, 2.0, 25)                                       # the nodes of the surface
+    valley = np.interp(np.linspace(0, 2, 2001), x, np.minimum(-3.0 * np.exp(-((x - 1.0) / 0.2) ** 2) + 1.0, 0.0))
+    filled = np.interp(np.linspace(0, 2, 2001), x, np.maximum(-3.0 * np.exp(-((x - 1.0) / 0.2) ** 2), -1.0)
+                       + 3.0 * np.exp(-((x - 1.0) / 0.2) ** 2))
+    assert valley.min() < 0.0 and area == pytest.approx(200.0 * filled.mean(), rel=1e-2)
+    assert OC.deposit(m, -1.0) == pytest.approx(0.0, abs=1e-9)          # it is full now
+
+
 def annulus(*options):
     """The annulus model and its options, as the command line would build them."""
     import gadopt_annulus_case as AC

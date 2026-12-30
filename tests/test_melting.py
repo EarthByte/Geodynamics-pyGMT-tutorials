@@ -193,6 +193,23 @@ def test_thickened_crust_is_colder_first_and_hotter_later():
     assert h.T[-1][moho] > h.T[0][moho] + 50.0        # and it warms from within
 
 
+def test_a_stretched_column_is_hot_first_and_cold_later():
+    """Stretching by two brings every rock up to half its depth with the heat it had."""
+    ref, beta = LI.scaled_column(35.0), 2.0
+    h, layers = CO.incubate(ref, 1.0 / beta, 400.0, mantle="no root", n=400, dt_myr=1.0)
+    z = h.z
+    assert [lay.thickness_km for lay in layers] == [8.75, 8.75, 82.5]
+    geotherm = CO.steady_geotherm(np.minimum(z * beta, 100e3), ref)
+    assert np.allclose(h.T[0], np.minimum(geotherm, 1613.0), atol=1e-6)
+    assert np.all(h.T[0][z > 50e3] == 1613.0)
+    # In the end it is a plate with half the crust and half of its heat production, so
+    # it is colder than the one it was made of, and never colder than its own balance.
+    assert np.allclose(h.T[-1], CO.steady_geotherm(z, layers), atol=2.0)
+    moho = np.array([np.interp(17.5e3, z, T) for T in h.T])
+    assert np.all(np.diff(moho) < 0.0)
+    assert np.all(h.T[-1][z < 90e3] < CO.steady_geotherm(z, ref)[z < 90e3])
+
+
 def test_losing_the_root_heats_the_crust_faster():
     ref = LI.DEFAULT_COLUMN
     kept, _ = CO.incubate(ref, 1.5, 40.0, mantle="root", n=300, dt_myr=0.5)

@@ -28,6 +28,10 @@ the melting model's doing.
     regional metamorphism I. Heat transfer during the evolution of regions of
     thickened continental crust, J. Petrol. 25, 894-928.
     https://doi.org/10.1093/petrology/25.4.894
+
+    McKenzie, D. (1978), Some remarks on the development of sedimentary basins,
+    Earth Planet. Sci. Lett. 40, 25-32.
+    https://doi.org/10.1016/0012-821X(78)90071-7
 """
 
 from dataclasses import dataclass, replace
@@ -249,13 +253,19 @@ def incubate(reference, factor, duration_myr, *, mantle="root", T_top=273.0,
     thickened column starts out colder at every depth. It then warms, because
     there is ``factor`` times as much heat-producing crust under the surface.
 
+    With a factor below one the column is stretched instead, and then it is the
+    experiment of McKenzie (1978): every rock comes up with the temperature it
+    had, asthenosphere fills the room below (``mantle="no root"``), and the
+    column starts out hotter and cools.
+
     Parameters
     ----------
     reference : the column before thickening, a sequence of
         ``geodynkit.lithosphere.Layer`` with the crustal layers first and the
         mantle lithosphere last. It is taken to be in steady state with its base
         at ``T_base``.
-    factor : thickening factor (1.5 turns a 35 km crust into 52.5 km).
+    factor : thickening factor (1.5 turns a 35 km crust into 52.5 km, and
+        1 / 1.5 one of 35 km into 23.3 km).
     duration_myr : how long to follow it.
     mantle : what lies beneath the thickened crust, which decides how much heat
         the mantle goes on supplying.
@@ -300,8 +310,9 @@ def incubate(reference, factor, duration_myr, *, mantle="root", T_top=273.0,
 
     depth = sum(lay.thickness_km for lay in layers)
     z = cell_centres(depth, n)
-    # Each rock keeps the temperature it had at depth z / factor.
-    T0 = steady_geotherm(z / factor, reference, T_top=T_top, T_bottom=T_base)
+    # Each rock keeps the temperature it had at depth z / factor. What comes from
+    # below the reference column is asthenosphere.
+    T0 = np.minimum(steady_geotherm(z / factor, reference, T_top=T_top, T_bottom=T_base), T_base)
 
     if fertile == "crust":
         fertile = tuple(lay.name for lay in crust)

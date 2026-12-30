@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        notebook: [T07, T08, T09, T10, T11, T12, T13, T14, T15, T17, T18, T19]
+        notebook: [T07, T08, T09, T10, T11, T12, T13, T14, T15, T17, T18, T19, T21]
     steps:
       - uses: actions/checkout@v4
       - name: Get the image

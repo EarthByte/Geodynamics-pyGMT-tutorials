@@ -40,6 +40,7 @@ python3 -m pytest tests/test_sources.py            # the conventions below
 | `T18_cold_and_hot_orogens` | the temperature of the plate as the control | force and stiffness predicted from the geotherm |
 | `T19_melt_and_thick_crust` | melt in the flow, and a plateau that starts afloat | the column of T16, lubrication theory and the relief of Tibet |
 | `T20_critical_taper` | friction alone, and a finite-element solver to look into | the exact critical wedge, and the budget of an eroding one |
+| `T21_rift_inversion` | a model that starts where another one ended, and eight models that answer three questions | a row of strength envelopes under one push, and four rifts that became mountains |
 | `T22_three_dimensions` | a third dimension, and the shapes that it allows | the solver of T04, and the benchmark of Busse et al. (1994) |
 
 ## What all of them have in common

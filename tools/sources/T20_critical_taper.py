@@ -403,7 +403,7 @@ for place, (slope, dip) in MEASURED.items():
 #   `box.run(20)`, `box.rain = 0.2`, `box.run(40)`. Then plot `box.history`, whose columns are time, slope,
 #   length and push. How does the belt get smaller: does its front retreat, or does it get flatter?
 #
-# **Next:** T22 leaves the mountains for the mantle, and slices for boxes.
+# **Next:** T21 asks why so many mountains stand on old rifts.
 #
 # ## References
 #

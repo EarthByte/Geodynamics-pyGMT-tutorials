@@ -303,6 +303,22 @@ print(sorted({args[1] for module, args in calls if module == "figure"}))
         assert np.array_equal(plt.imread(tmp_path / "plain" / name), plt.imread(tmp_path / "named" / name))
 
 
+def test_field_stack_with_two_panels_in_a_row(tmp_path):
+    """Four panels in two rows take the room of two in height, and no more in width."""
+    pytest.importorskip("pygmt")
+    x, z = np.linspace(0.0, 200.0, 41), np.linspace(0.0, 50.0, 11)
+    fields = [np.outer(z, np.cos(x / 30.0 + k)) for k in range(4)]
+    size = {}
+    for name, some, across in (("tall", fields[:2], 1), ("square", fields, 2)):
+        fig = plotting.field_stack(some, x, z, label="f", across=across, width_cm=12.0 if across == 1 else 24.9)
+        fig.savefig(tmp_path / f"{name}.png", dpi=50)
+        size[name] = plt.imread(tmp_path / f"{name}.png").shape
+    assert size["square"][0] == pytest.approx(size["tall"][0], abs=10)       # GMT letters a wide page larger
+    assert size["square"][1] - size["tall"][1] == pytest.approx(12.9 / 2.54 * 50, abs=6)
+    with pytest.raises(ValueError, match="do not fill"):
+        plotting.field_stack(fields[:3], x, z, across=2)
+
+
 def test_panels_span_the_box_for_nodes_and_for_cell_centres():
     """A 500 km box is drawn to 500 km whichever way the field is sampled.
 

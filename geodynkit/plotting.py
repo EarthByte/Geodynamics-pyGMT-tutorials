@@ -524,12 +524,16 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
                 unit="", series=None, each=None, width_cm=15.0, gap_cm=0.35,
                 xlabel="distance (km)", ylabel="depth (km)", depth_down=True,
                 interpolation="n", cmap=None, reverse=None, height_cm=None,
-                stamp_colour="white"):
+                stamp_colour="white", across=1):
     """Several fields of one kind, one above the other, on one colour scale.
 
     For the same quantity from a set of runs, where the comparison is the
     point: every panel shares the grid, the colour scale and the colourbar, and
     only the bottom one carries the distance axis.
+
+    With ``across=2`` there are two panels in every row, filled row by row, and
+    ``width_cm`` is the width of both together. Only the panels on the left
+    carry the depth axis then.
 
     ``stamps`` labels the panels (a panel letter and what distinguishes the
     run), in ``stamp_colour``: white for dark colour maps, black for light
@@ -548,6 +552,11 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
     reverse = default_rev if reverse is None else reverse
     label = label if label is not None else kind.replace("_", " ")
     box_x, box_z = _box_length(x), _box_length(z)
+    if len(fields) % across:
+        raise ValueError(f"{len(fields)} panels do not fill rows of {across}")
+    # Between panels of a row there has to be room for the ends of two distance axes.
+    beside_cm = max(gap_cm, 0.9)
+    page_cm, width_cm = width_cm, (width_cm - (across - 1) * beside_cm) / across
     region, projection = box_projection(box_x, box_z, width_cm, depth_down,
                                         height_cm)
     panel_cm = height_cm if height_cm is not None else width_cm * box_z / box_x
@@ -561,12 +570,16 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
 
     fig = pygmt.Figure()
     pygmt.makecpt(cmap=cmap, series=series, continuous=True, reverse=reverse)
-    last = len(fields) - 1
+    rows = len(fields) // across
     for i, field in enumerate(fields):
-        if i:
-            fig.shift_origin(yshift=f"-{panel_cm + gap_cm}c")
-        frame = (box_frame(xlabel, ylabel) if i == last
-                 else ["Wsne", "xaf", f"yaf+l{ylabel}"])
+        row, col = divmod(i, across)
+        if col:
+            fig.shift_origin(xshift=f"{width_cm + beside_cm}c")
+        elif row:
+            fig.shift_origin(xshift=f"-{page_cm - width_cm}c", yshift=f"-{panel_cm + gap_cm}c")
+        frame = [("w" if col else "W") + ("S" if row == rows - 1 else "s") + "ne",
+                 "xaf" + (f"+l{xlabel}" if row == rows - 1 else ""),
+                 "yaf" + ("" if col else f"+l{ylabel}")]
         fig.grdimage(grid=to_grid(field, x, z, name=label), region=region,
                      projection=projection, cmap=True,
                      interpolation=interpolation, nan_transparent=True,
@@ -574,11 +587,12 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
         if each is not None:
             each(fig, i)
         if stamps:
-            _fits(stamps[i], 11, 0.97 * width_cm, "stamp")
-            _stamp(fig, 0.012 * box_x, 0.07 * box_z, stamps[i], 11, stamp_colour)
-    _fits(label, 12, width_cm, "colour-bar label")
+            points = 11 if across == 1 else 9
+            _fits(stamps[i], points, 0.97 * width_cm, "stamp")
+            _stamp(fig, 0.012 * box_x, 0.07 * box_z, stamps[i], points, stamp_colour)
+    _fits(label, 12, page_cm, "colour-bar label")
     frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
-    fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)
+    fig.colorbar(position=f"JBC+w{0.8 * page_cm}c/0.4c+h+o{0.5 * (width_cm - page_cm)}c/1.4c", frame=frame)
     return fig
 
 

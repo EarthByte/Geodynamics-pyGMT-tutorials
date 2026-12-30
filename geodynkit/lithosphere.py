@@ -42,7 +42,7 @@ __all__ = [
     "heat_flow_for_moho_temperature", "plate_geotherm",
     "dislocation_creep_viscosity", "drucker_prager_yield_stress",
     "strain_weakening_factor", "effective_viscosity", "strength_envelope",
-    "breaking_layers", "half_width",
+    "breaking_layers", "columns_in_a_row", "half_width",
 ]
 
 #: Universal gas constant, J/(mol K).
@@ -419,6 +419,86 @@ def breaking_layers(envelope, column=DEFAULT_COLUMN):
     top = np.concatenate([[0.0], base[:-1]])
     return np.array([np.count_nonzero(breaks & (z >= a) & (z < b)) * (z[1] - z[0])
                      for a, b in zip(top, base)])
+
+
+def columns_in_a_row(x_km, depth_km, temperature, upper_km, moho_km, speed,
+                     column=DEFAULT_COLUMN, height_km=0.0, plastic_strain=0.0,
+                     damper=0.0, g=9.81):
+    """The push that shortens a plate, and how much of it each column takes up.
+
+    A strength envelope says how strong a plate is where it is the same
+    everywhere. Where it is not, take the plate for a row of columns that slide
+    past each other freely. Each has an envelope of its own, and two things tie
+    them together. All of them carry the same push, because nothing holds a
+    plate from below. And their rates of shortening add up to the ``speed`` at
+    which the ends approach each other. This is the thin sheet of England &
+    McKenzie (1982) along one line.
+
+    The push on a column has to do one more thing than break it. A column that
+    stands high wants to spread, and one that lies low is squeezed by its
+    neighbours. The difference is that of their potential energies per area,
+
+        push = strength(rate) + integral of (W - W_ref) dz,
+
+    with W the weight of the rock above and W_ref that in ``column``, which is
+    the undeformed plate and also supplies the materials.
+
+    ``temperature`` (K) and ``plastic_strain`` are ``(depth, x)`` fields on
+    ``depth_km`` and ``x_km``, evenly spaced; ``upper_km``, ``moho_km`` and
+    ``height_km`` are the depths of the two interfaces and the height of the
+    surface along ``x_km``, all as the drivers write them. ``speed`` is in m/s.
+
+    Returns ``(push, rate)``: N/m, and the rate of shortening of each column, 1/s.
+
+        England, P. and McKenzie, D. (1982), A thin viscous sheet model for
+        continental deformation, Geophys. J. R. Astron. Soc. 70, 295-321.
+        https://doi.org/10.1111/j.1365-246X.1982.tb04969.x
+    """
+    x, z = np.asarray(x_km, float) * 1e3, np.asarray(depth_km, float)[:, None] * 1e3
+    shape = (z.size, x.size)
+    T = np.broadcast_to(np.asarray(temperature, float), shape)
+    w = strain_weakening_factor(np.broadcast_to(np.asarray(plastic_strain, float), shape))
+    h = np.broadcast_to(np.asarray(height_km, float), x.shape) * 1e3
+    upper, lower, mantle = column
+
+    def layered(value, top, bottom):
+        return np.where(z < top * 1e3, value(upper), np.where(z < bottom * 1e3, value(lower), value(mantle)))
+
+    def weight(rho):
+        """What lies on each depth inside the box, Pa."""
+        dz = np.diff(z, axis=0, prepend=0.0)
+        above = np.vstack([rho[:1], 0.5 * (rho[1:] + rho[:-1])])
+        return g * np.cumsum(above * dz, axis=0)
+
+    top, moho = np.asarray(upper_km, float), np.asarray(moho_km, float)
+    W_ref = weight(layered(lambda l: l.density, upper.thickness_km, upper.thickness_km + lower.thickness_km)
+                   * np.ones(shape))
+    W = np.maximum(weight(layered(lambda l: l.density, top, moho) * np.ones(shape))
+                   + upper.density * g * h, 0.0)
+    potential = (np.trapezoid(W - W_ref, z[:, 0], axis=0)
+                 + 0.5 * upper.density * g * np.maximum(h, 0.0) ** 2)
+
+    # The strength of every column at many rates, as in `strength_envelope`.
+    phi = np.radians(layered(lambda l: l.friction_deg, top, moho)) * w
+    at_weight = 2.0 * (layered(lambda l: l.cohesion, top, moho) * w * np.cos(phi) + W * np.sin(phi))
+    rates = np.logspace(-20, -12, 81)
+    strength = np.empty((rates.size, x.size))
+    for k, rate in enumerate(rates):
+        eta = layered(lambda l: dislocation_creep_viscosity(l, T, rate, W_ref), top, moho)
+        brittle = (at_weight + 4.0 * damper * rate) / (1.0 - np.sin(phi))
+        strength[k] = np.trapezoid(np.minimum(4.0 * eta * rate, brittle), z[:, 0], axis=0)
+
+    def rate_under(push):
+        return np.array([np.exp(np.interp(push - p, s, np.log(rates))) for s, p in zip(strength.T, potential)])
+
+    weakest, strongest = (strength + potential).min(), (strength + potential).max()
+    for _ in range(60):                       # halve the interval until the ends move at `speed`
+        push = 0.5 * (weakest + strongest)
+        if np.trapezoid(rate_under(push), x) < speed:
+            weakest = push
+        else:
+            strongest = push
+    return push, rate_under(push)
 
 
 # --------------------------------------------------------------------------

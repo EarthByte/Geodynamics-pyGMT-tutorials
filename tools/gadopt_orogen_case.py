@@ -21,6 +21,16 @@ doing, and `--melt` decides whether partial melt takes part in it:
     python3 tools/gadopt_orogen_case.py --mode static --plateau-km 150 \
         --plateau-geotherm hot.txt --melt ramp --time-myr 1 ...
 
+A model can also go on from where another one stopped, after a rest. This is how
+a rift is turned into a mountain belt: the first run stretches the plate and
+keeps its state, the second lets it cool for 100 million years, forgets which
+rocks were broken, and pushes:
+
+    python3 tools/gadopt_orogen_case.py --mode extension --time-myr 6 \
+        --save-state rift_state.npz ...
+    python3 tools/gadopt_orogen_case.py --mode shortening --time-myr 6 \
+        --start rift_state.npz --wait-myr 100 --heal ...
+
 Two benchmarks check the two boundaries before any mountain is built on them:
 
     python3 tools/gadopt_orogen_case.py --benchmark relaxation
@@ -153,6 +163,9 @@ def fastest_flow(m):
 
 def record_topography(n, m, rec):
     comm, top = m["mesh"].comm, m["boundary"].top
+    if m.get("_fill_to_km") is not None:
+        m["_deposited"] = m.get("_deposited", 0.0) + deposit(m, m["_fill_to_km"])
+        rec["deposited_km2"] = round(m["_deposited"], 4)
     topo = topography_km(m)
     mean = assemble(m["z"].subfunctions[2] * ds(top)) / m["aspect"]
     speed, x, y, ux, uy = fastest_flow(m)
@@ -186,6 +199,22 @@ def set_topography(m, eta_km):
     value = eta_km * 1e3 / R.H
     for f in (m["z"], m["z_old"]):
         f.subfunctions[2].interpolate(value)
+
+
+def deposit(m, level_km):
+    """Fill whatever lies below ``level_km`` with sediment; returns the area filled, km2.
+
+    The sediment is rock of the upper crust in every respect: density, strength
+    and heat production. It weighs on the plate from the next step on, the plate
+    goes down under it, and there is room for more.
+    """
+    top = surface_nodes(m)
+    before = assemble(m["z"].subfunctions[2] * ds(m["boundary"].top))
+    for f in (m["z"], m["z_old"]):
+        eta = f.subfunctions[2].dat
+        eta.data[top] = np.maximum(m["z"].subfunctions[2].dat.data_ro[top], level_km * 1e3 / R.H)
+    after = assemble(m["z"].subfunctions[2] * ds(m["boundary"].top))
+    return (after - before) * (R.H / 1e3) ** 2
 
 
 def surface_x_km(m):
@@ -282,6 +311,58 @@ def plateau(m, nx, ny, width_km, ramp_km, factor, geotherm):
     # surface, and stays so.
     m["T_top"].assign(m["Tfield"])
     return x_km, floating
+
+
+# ---------------------------------------------------------------------------
+# A model that goes on from another one
+# ---------------------------------------------------------------------------
+def unknowns(m):
+    """What a model remembers from one step to the next: the height of its surface,
+    its two interfaces, how much its rocks have been broken, and their temperature."""
+    return dict(height=m["z"].subfunctions[2], moho=m["ls"][0], upper=m["ls"][1],
+                strain=m["strain"], temperature=m["Tfield"])
+
+
+def save_state(m, path):
+    """Keep the state of a model, unknown by unknown, for `take_over`."""
+    if m["mesh"].comm.size > 1:
+        raise SystemExit("the state of a model can only be kept by a run on one process")
+    np.savez(path, **{name: f.dat.data_ro for name, f in unknowns(m).items()})
+
+
+def take_over(m, path):
+    """Put a freshly built model into the state that another run has kept.
+
+    The two have to have the same mesh and the same layers to start from. The
+    layers matter because the undeformed plate is what buoyancy and the open
+    base are measured against, and that is built again here. The flow is not
+    taken over. It is found from nothing at the first step, as in any run, so
+    the walls may move at another speed, or the other way.
+    """
+    if m["mesh"].comm.size > 1:
+        raise SystemExit("the state of a model can only be taken over by a run on one process")
+    kept = np.load(path)
+    for name, f in unknowns(m).items():
+        if kept[name].shape != f.dat.data_ro.shape:
+            raise SystemExit(f"{path} belongs to another mesh: {name} has {kept[name].size} values "
+                             f"there and {f.dat.data_ro.size} here")
+        f.dat.data[...] = kept[name]
+    m["z_old"].subfunctions[2].assign(m["z"].subfunctions[2])
+
+
+def rest(m, time_myr, step_myr=1.0):
+    """Let a model conduct heat for a while, with its walls and its rocks standing still.
+
+    Density in these models depends on the kind of rock and on melt, and not on
+    temperature, so a plate that floats goes on floating while it cools.
+    """
+    steps = max(1, int(np.ceil(time_myr / step_myr)))
+    m["z"].subfunctions[0].assign(0.0)
+    usual = float(m["dt"])
+    m["dt"].assign(time_myr * 1e6 * R.YEAR / R.T_SCALE / steps)
+    for _ in range(steps):
+        m["energy"].solve()
+    m["dt"].assign(usual)
 
 
 def slab_drop(nx=32, ny=16, steps=12, eta0_km=2.0, theta=1.0, crust_km=35.0):
@@ -504,7 +585,21 @@ def main():
                     help="text file of depth below the plateau's surface (km) "
                          "and temperature (K), e.g. from "
                          "geodynkit.column.incubate")
+    ap.add_argument("--fill-to-km", type=float, default=None,
+                    help="after every step, fill whatever lies below this height with "
+                         "sediment, which is rock of the upper crust")
+    ap.add_argument("--save-state", default=None,
+                    help="keep the state in which the run ends in this file")
+    ap.add_argument("--start", default=None,
+                    help="go on from the state that another run, with the same mesh "
+                         "and the same crust, has kept in this file")
+    ap.add_argument("--wait-myr", type=float, default=0.0,
+                    help="with --start: conduct heat for this long before the walls move")
+    ap.add_argument("--heal", action="store_true",
+                    help="with --start: make broken rock as good as new before the walls move")
     args = ap.parse_args()
+    if (args.wait_myr or args.heal) and not args.start:
+        raise SystemExit("--wait-myr and --heal need a state to --start from")
 
     R.set_rate(args.rate_cm_yr)               # before anything reads the scales
 
@@ -560,9 +655,19 @@ def main():
         start = {f"start_{k}": first[k] for k in
                  ("temperature", "density", "melt", "topography_km", "moho_km", "upper_km")
                  if k in first}
+    if args.start:
+        take_over(m, args.start)
+        if args.wait_myr:
+            rest(m, args.wait_myr)
+        if args.heal:
+            m["strain"].assign(0.0)
+        m["strain_initial"].assign(m["strain"])
+        first = state(m, args.nx, args.ny)
+        start = {f"start_{k}": first[k] for k in
+                 ("temperature", "density", "strain", "topography_km", "moho_km", "upper_km")}
     if args.dt_first is not None:
         m["dt"].assign(min(args.dt_first, args.dt_max))
-    m.update(_keep=args.keep, _kept={}, _cells=(args.nx, args.ny))
+    m.update(_keep=args.keep, _kept={}, _cells=(args.nx, args.ny), _fill_to_km=args.fill_to_km)
     if args.snapshots:
         m["_snapshot_every"] = args.snapshots
         m["_top_x_km"] = surface_x_km(m)[surface_nodes(m)]
@@ -581,6 +686,8 @@ def main():
         hist, secs = m.setdefault("_hist", []), time.perf_counter() - t0
         R.say(f"\nRUN STOPPED: {failure}\nSaving the state it stopped in.")
 
+    if args.save_state:
+        save_state(m, args.save_state)
     out = state(m, args.nx, args.ny)
     moho, isostatic = out["moho_km"], out["isostatic_km"]
     out.update(start)
@@ -607,7 +714,8 @@ def main():
         shortening_percent=round(
             {"shortening": 200.0, "extension": -200.0, "static": 0.0}[args.mode]
             * m.get("time", 0.0) / m["aspect"], 2),
-        time_myr=round(model_time_myr(m), 4),
+        time_myr=round(model_time_myr(m), 4), start=args.start,
+        wait_myr=args.wait_myr, healed=args.heal,
         melt=args.melt, melt_feedbacks=list(args.melt_feedbacks),
         mu_min=args.mu_min,
         melt_max=(round(float(out["melt"].max()), 4) if "melt" in out else None),

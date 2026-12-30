@@ -48,11 +48,18 @@ def command_line(options):
 
 
 def _still_good(script, command, log):
-    """Whether ``log`` is of this very command, and younger than the code."""
+    """Whether ``log`` is of this very command, and younger than the code.
+
+    A model may also have started from the state that another one left behind.
+    So whatever arrays the command names have to be there, and no younger.
+    """
     if not os.path.exists(log):
         return False
     with open(log, encoding="utf-8") as fh:
         if json.loads(fh.readline())["command"] != command:
+            return False
+    for file in (word for word in command[1:] if word.endswith(".npz")):
+        if not os.path.exists(file) or os.path.getmtime(file) > os.path.getmtime(log):
             return False
     here, there = os.path.dirname(__file__), os.path.dirname(os.path.abspath(script))
     code = [os.path.join(d, f) for d in (here, there) for f in os.listdir(d)

@@ -437,6 +437,50 @@ def test_geotherm_reaches_the_prescribed_basal_temperature():
     assert abs(float(np.atleast_1d(geotherm(100.0))[0]) - 1613.0) < 1.0
 
 
+def test_columns_in_a_row_share_one_push():
+    """One column after another: the same push on all, and rates that add up."""
+    from dataclasses import replace
+
+    from geodynkit import lithosphere as LI
+
+    column = LI.scaled_column(35.0)
+    z, x = np.linspace(0.0, 100.0, 1001), np.linspace(0.0, 200.0, 41)
+    T = np.broadcast_to(LI.geotherm(z, column, surface_heat_flow=LI.heat_flow_for_base_temperature(1613.0, column))[:, None],
+                        (z.size, x.size))
+    speed, damper = 0.5e-2 / (365.25 * 86400), 3e21
+    rate = speed / 200e3
+
+    # A plate that is the same everywhere is as strong as its envelope and shortens evenly.
+    env = LI.strength_envelope(z, strain_rate=rate, column=column, temperature=T[:, 0], mode="shortening", damper=damper)
+    whole = np.trapezoid(env["strength_MPa"] * 1e6, z * 1e3)
+    push, rates = LI.columns_in_a_row(x, z, T, 17.5, 35.0, speed, column, damper=damper)
+    assert push == pytest.approx(whole, rel=2e-3)
+    assert np.allclose(rates, rate, rtol=1e-3)
+
+    # Break the rock in a quarter of it: that quarter gives way, for less than the whole
+    # plate would ask, and each column is as strong as its envelope says at its own rate.
+    broken = np.abs(x - 100.0) <= 25.0
+    push, rates = LI.columns_in_a_row(x, z, T, 17.5, 35.0, speed, column, plastic_strain=2.0 * broken, damper=damper)
+    assert push < 0.75 * whole
+    assert np.trapezoid(rates, x * 1e3) == pytest.approx(speed, rel=1e-6)
+    assert rates[broken].min() > 5.0 * rates[~broken].max()
+    for k in (2, 20):
+        env = LI.strength_envelope(z, strain_rate=rates[k], column=column, temperature=T[:, k], mode="shortening",
+                                   damper=damper, plastic_strain=2.0 * broken[k])
+        assert np.trapezoid(env["strength_MPa"] * 1e6, z * 1e3) == pytest.approx(push, rel=1e-2)
+
+    # A slab of rock two kilometres thick on some columns. They have to be pushed against
+    # its potential energy as well, and what is left of the push is their strength: that of
+    # a column with two more kilometres of upper crust, below the slab.
+    upper, *below = column
+    push, rates = LI.columns_in_a_row(x, z, T, 17.5, 35.0, speed, column, height_km=2.0 * broken, damper=damper)
+    assert rates[broken].max() < rates[~broken].min()
+    potential = 2700.0 * 9.81 * (2e3 * 100e3 + 0.5 * 2e3**2)
+    env = LI.strength_envelope(z + 2.0, strain_rate=rates[20], mode="shortening", damper=damper, temperature=T[:, 20],
+                               column=(replace(upper, thickness_km=19.5), *below))
+    assert push - potential == pytest.approx(np.trapezoid(env["strength_MPa"] * 1e6, z * 1e3), rel=0.03)
+
+
 def test_strength_envelope_has_three_layer_structure():
     """A continental strength envelope must show brittle tops and ductile bases.
 

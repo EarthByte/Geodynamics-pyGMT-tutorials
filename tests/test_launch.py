@@ -67,3 +67,29 @@ def test_a_model_is_read_back_only_if_nothing_has_changed(script, tmp_path):
     os.utime(tmp_path / "runs" / "m.log", (before - 50, before - 50))
     launch(script, "m", folder=folder, reuse=True, power=3)
     assert os.path.getmtime(tmp_path / "runs" / "m.log") > before - 50
+
+
+def test_a_model_runs_again_if_the_state_it_started_from_has_changed(tmp_path):
+    import os
+    script = tmp_path / "model.py"
+    script.write_text(SCRIPT.replace('ap.add_argument("--out")', 'ap.add_argument("--out"); ap.add_argument("--start")'),
+                      encoding="utf-8")
+    state, log = tmp_path / "state.npz", tmp_path / "runs" / "m.log"
+    state.write_bytes(b"what another model has left")
+    os.utime(script, (1e9, 1e9)), os.utime(state, (1e9, 1e9))
+
+    def again():
+        """Whether the model is run once more when it is asked for again."""
+        before = log.stat().st_mtime_ns
+        launch(str(script), "m", folder=str(tmp_path / "runs"), reuse=True, start=str(state))
+        return log.stat().st_mtime_ns != before
+
+    launch(str(script), "m", folder=str(tmp_path / "runs"), start=str(state))
+    assert not again()
+    later = log.stat().st_mtime + 50
+    os.utime(state, (later, later))
+    assert again()
+    os.utime(state, (1e9, 1e9))
+    assert not again()
+    (tmp_path / "runs" / "m.npz").unlink()
+    assert again()

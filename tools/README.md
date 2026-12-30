@@ -8,7 +8,7 @@ many. They need the container; everything below is typed in the root of the repo
 |---|---|---|
 | `gadopt_lithosphere_case.py` | two visco-plastic layers at one instant: shear bands | T09 |
 | `gadopt_rift_case.py` | three layers that stretch, yield and weaken | T10, T11 |
-| `gadopt_orogen_case.py` | the same layers afloat, pushed or pulled, with a plateau or melting crust on request | T12, T13, T17–T19 |
+| `gadopt_orogen_case.py` | the same layers afloat, pushed or pulled, with a plateau or melting crust on request | T12, T13, T17–T19, T21 |
 | `gadopt_annulus_case.py` | convection in an annulus, with or without plates | T14, T15 |
 | `gadopt_scaling_case.py` | the time that a timestep takes | T08 |
 | `plot_model.py` | pictures of what the models wrote | |
@@ -49,6 +49,24 @@ run.fields["moho_km"], run.steps[-1]["time_myr"], run.result["seconds"]
 ```
 
 `launch_all` runs several models side by side.
+
+## One run after another
+
+A model can go on from where another one stopped, and the walls may then move the other way:
+
+```bash
+python3 tools/gadopt_orogen_case.py --mode extension --time-myr 6 --fill-to-km -1 \
+  --save-state rift_state.npz --out rift.npz
+python3 tools/gadopt_orogen_case.py --mode shortening --time-myr 6 \
+  --start rift_state.npz --wait-myr 100 --heal --out mountains.npz
+```
+
+`--save-state` keeps the height of the surface, the layers, the temperature and the plastic strain, at full
+resolution. `--start` takes them over, on the same mesh and with the same `--crust-km`. Before the walls move,
+`--wait-myr` lets the plate conduct heat for as long as it says, and `--heal` makes broken rock as good as
+new. `--fill-to-km` fills whatever lies below that height with sediment, after every step. T21 is made of
+such runs. The state that a run has started from is in its output too, as `start_temperature`, `start_moho_km`
+and so on.
 
 ## Finer and longer
 

@@ -1,6 +1,6 @@
 # Geodynamics-pyGMT tutorials
 
-Twenty-two Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
+Twenty-three Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
 dimension to rifts, mountain belts and convection in three. Every model is drawn with
 [pyGMT](https://www.pygmt.org). The suite is a sibling of
 [GPlately-pyGMT-tutorials](https://github.com/EarthByte/GPlately-pyGMT-tutorials).
@@ -21,7 +21,7 @@ dimension to rifts, mountain belts and convection in three. Every model is drawn
 </p>
 
 * **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
-  of an hour on two cores, and eighteen of the twenty-two take six minutes or less, the one in three
+  of an hour on two cores, and nineteen of the twenty-three take six minutes or less, the one in three
   dimensions among them.
 * **It is checked.** Every notebook holds its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
@@ -83,8 +83,8 @@ A slice through the whole mantle, without side walls, and then with plates on to
 
 ### Part 5: mountain belts
 
-What thick crust does with its heat and its weight, and what sand can say about a mountain front. T16
-and T20 need no container.
+What thick crust does with its heat and its weight, what sand can say about a mountain front, and why
+mountains stand on old rifts. T16 and T20 need no container.
 
 | | Notebook | Runtime |
 |---|---|---|
@@ -93,6 +93,7 @@ and T20 need no container.
 | 18 | [Cold and hot mountains: what the temperature of a plate makes of them](Notebooks/T18_cold_and_hot_orogens.ipynb) | 8 min |
 | 19 | [A plateau that flows: what melt does, and what the lowland allows](Notebooks/T19_melt_and_thick_crust.ipynb) | 15 min |
 | 20 | [Sand in front of a bulldozer: the slope that a mountain front chooses](Notebooks/T20_critical_taper.ipynb) | 3 min |
+| 21 | [Mountains on an old rift: heat says how hard, faults say where](Notebooks/T21_rift_inversion.ipynb) | 5 min |
 
 ### Part 6: the third dimension
 
@@ -109,7 +110,8 @@ What a slice cannot show: which currents are sheets and which are columns. It ne
 * **A course on numerical methods:** T01 to T06, one a week, then T07 and T08 to see what a
   research code does differently.
 * **Tectonics:** T04 for the equations, T09 to T13 for shear bands, rifts and mountain belts,
-  T16 to T19 for heat, roots and plateaus, T20 for the front of a mountain belt.
+  T16 to T19 for heat, roots and plateaus, T20 for the front of a mountain belt, T21 for what is left
+  of the rift below it.
 * **Mantle dynamics:** T06, T07, T14, T15 and T22.
 
 ## Running them
@@ -180,6 +182,7 @@ several processors. [`tools/README.md`](tools/README.md) says how.
 | Floating base | the height at which a slab floats | 0.183 of its thickness against 0.182 | T17 |
 | A wedge of sand | the slope at which it starts to slide, solved exactly by Dahlen (1984) | within 2 % on five bases | T20 |
 | Melt in the flow model | the column of T16 | temperature to 0.4 K in a rise of 64 K | T19 |
+| A stretched plate that cools | the column of T16 | temperature to 4 K while it falls by 60 K and more | tests |
 | Any lithosphere on two processes | the same model on one | every field to 1 part in 100 000 | tests |
 
 `python -m pytest` runs these checks and more. The tests of the finite-element models need the
