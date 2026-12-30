@@ -66,9 +66,9 @@ The rift above, after 8 Myr, on a small cloud machine:
 
 | Cells | Damper | Time on one process, on two | Deepest basin | Thinnest crust | Half of the stretching within |
 |---|---|---|---|---|---|
-| 128 × 32 | 3·10²¹ Pa s | 2.7 min, 2.2 min | 9.4 km | 14.2 km | 15.6 km |
-| 256 × 64 | 3·10²¹ Pa s | 14.1 min, 10.2 min | 9.5 km | 14.6 km | 15.3 km |
-| 256 × 64 | 1.5·10²¹ Pa s | –, 10.1 min | 8.9 km | 14.0 km | 8.4 km |
+| 128 × 32 | 3·10²¹ Pa s | 3.1 min, 2.8 min | 9.7 km | 14.5 km | 15.1 km |
+| 256 × 64 | 3·10²¹ Pa s | 14.1 min, 10.3 min | 9.7 km | 14.7 km | 15.0 km |
+| 256 × 64 | 1.5·10²¹ Pa s | –, 11.2 min | 9.0 km | 14.2 km | 8.5 km |
 
 The finer mesh finds the same rift. The lower damper finds one that is half as wide.
 

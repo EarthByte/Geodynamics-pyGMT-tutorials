@@ -33,7 +33,7 @@
 # * T16 (the melting model, the clock and the channel), T17 (the floating box).
 # * Runs in
 #   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
-# * **Runtime: about 14 minutes** on two cores, for two benchmarks and five model runs.
+# * **Runtime: about 15 minutes** on two cores, for two benchmarks and five model runs.
 
 # %%
 # === USER CONFIGURATION ===
@@ -338,9 +338,9 @@ assert front["800 °C, melt weakens"] > front["800 °C, no weakening"] + 20
 # In four million years the plateau in front of the cold lowland loses some two hundred
 # metres, and its edge stays as steep as it was, with weakening by melt and without. In
 # front of the hot lowland it sinks by about two kilometres, its root comes out by a hundred
-# and its margin is five times as wide. **What stands around the plateau decides, and not how
-# weak the plateau is.** Melt has its say only where there is a way out: it brings the front
-# of the root some thirty-five kilometres farther.
+# and its margin is nearly five times as wide. **What stands around the plateau decides, and
+# not how weak the plateau is.** Melt has its say only where there is a way out: it brings the
+# front of the root some thirty kilometres farther.
 #
 # The change from one to the other is not gradual either. At 700 °C the root has moved out
 # by less than twenty kilometres and the margin is still steep.
@@ -348,7 +348,7 @@ assert front["800 °C, melt weakens"] > front["800 °C, no weakening"] + 20
 # The speeds of the first step belong to a dam that breaks. In nature nothing holds a plateau
 # in place for fifty million years and then lets go. After a few hundred thousand years the
 # flow is down to centimetres a year, and what comes then can be compared with nature. At
-# the end the fastest rock in the hot plateau with melt moves at a little over 1 cm/yr. Rey et
+# the end the fastest rock in the hot plateau with melt moves at about 1 cm/yr. Rey et
 # al. (2010) put the limit for a channel that flows out of a growing plateau at 1 cm/yr, for
 # much the same reason: the crust in front is cold.
 #

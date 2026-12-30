@@ -393,15 +393,19 @@ def moho_temperature(s):
                     for d, T in zip(s["moho_km"], s["temperature"].T)]) - 273.15
 
 
-fig, a = plt.subplots(figsize=(8.0, 4.0))
+fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
 for name, (crust, moho) in COLUMNS.items():
-    a.plot(time[name], width[name], COLOUR[moho], lw=1.7,
-           ls="-" if crust == THIN else "--", label=name)
-a.axhline(200, color="0.6", lw=0.8)
-a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)",
-      xlim=(0, time["thin, hot"][-1]), ylim=(0, 210))
-a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, ncols=2, loc="center right", bbox_to_anchor=(1.0, 0.8))
+    style = dict(color=COLOUR[moho], lw=1.7, ls="-" if crust == THIN else "--", label=name)
+    ax[0].plot(time[name], width[name], **style)
+    ax[1].plot(time[name], pull[name] / pull[name][0], **style)
+ax[0].axhline(200, color="0.6", lw=0.8)
+ax[0].set(ylabel="width that takes up\nhalf of the stretching (km)", ylim=(0, 210))
+ax[1].set(ylabel="force on the walls / force at the start", ylim=(0.4, 1.25))
+for a in ax:
+    a.set(xlabel="time (Myr)", xlim=(0, time["thin, hot"][-1]))
+    a.grid(alpha=0.3)
+ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+plotting.letter(ax)
 plotting.finish(fig)
 
 print(f"{'':>10} {'time':>9} {'crust':>10} {'Moho':>9} {'force':>11} {'width':>9}   "
@@ -411,20 +415,25 @@ for name in ("thin, hot", "thick, hot"):
         crust = np.mean(s["moho_km"] + s["topography_km"])
         print(f"{name:>10} {time[name][k]:5.0f} Myr {crust:7.1f} km {moho_temperature(s):6.0f} °C "
               f"{-pull[name][k]:6.1f} TN/m {width[name][k]:6.0f} km")
+    low, high = (np.argmin(-pull[name][:STEPS]), STEPS + np.argmax(-pull[name][STEPS:]))
+    print(f"{'':>10} its force: {-pull[name][low]:.1f} TN/m at {time[name][low]:.0f} Myr, "
+          f"{-pull[name][high]:.1f} at {time[name][high]:.0f} Myr, {-pull[name][-1]:.1f} at the end")
+thin = -pull["thin, hot"]
 assert width["thin, hot"][-1] < 0.8 * width["thin, hot"][STEPS - 1]
 assert width["thick, hot"][-1] > 80.0
 assert moho_temperature(runs["thin, hot"].fields) < 600 < moho_temperature(runs["thick, hot"].fields)
-assert pull["thin, hot"][-1] < 1.15 * pull["thin, hot"][STEPS - 1] < 0.0
+assert thin[STEPS:].max() > 1.1 * thin[:STEPS].min() and thin[-1] < 0.95 * thin[STEPS:].max()
 
 # %% [markdown]
 # The grey line is even stretching. The thin, hot plate does not stay as it was. Its
 # crust is down to 21 km, its Moho has come closer to the surface with it, and has
 # cooled by more than a hundred degrees, because stretching as slow as this brings
 # heat up less quickly than conduction carries it away. The plate has walked across
-# the map, from the hot side past the boundary, and it has grown stronger on the way:
-# the force in the table goes up. In the last four million years it gathers its
-# stretching in one place. The thick crust has been stretched just as much. Its Moho
-# is still deep, still nearly as hot as it was, and has no use for a rift yet.
+# the map, from the hot side past the boundary, and it grows stronger on the way: the
+# force on its walls rises by a fifth. Now a rift pays. In the last five million years
+# the stretching gathers in one place, and the force comes down again, as it did in
+# the cold plates from the start. The thick crust has been stretched just as much. Its
+# Moho is still deep, still nearly as hot as it was, and has no use for a rift yet.
 #
 # So the thickness of the crust does matter, in second place. It decides how long
 # the heat lasts. Buck (1991) expected the same order of events, a wide rift first
@@ -460,7 +469,7 @@ for name, (c, t) in COLUMNS.items():
 # the hot side as "everywhere". The Basin and Range is wider than this box.
 #
 # **The walls pull as hard as it takes.** For the cold plates that is 21 and
-# 56 TN/m at the start, several times what the motion of plates can supply. Models
+# 57 TN/m at the start, several times what the motion of plates can supply. Models
 # like these describe how such a plate would rift, if it did. Buck (2006) argues
 # that ordinary continental lithosphere is too strong to rift at all unless magma
 # opens it from below as dykes, and there is no magma here.

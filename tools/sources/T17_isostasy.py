@@ -30,7 +30,7 @@
 # * T11 (the floating base), T13 (the belt).
 # * Runs in
 #   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
-# * **Runtime: about 5 minutes** on two cores, for three benchmarks and two model runs.
+# * **Runtime: about 4 minutes** on two cores, for three benchmarks and two model runs.
 
 # %%
 # === USER CONFIGURATION ===
@@ -256,7 +256,7 @@ print(f"\nheld up by at most {carried.max():.1f} km and down by at most {-carrie
 assert carried.max() > 1.5 and carried.min() < -3.0
 
 # %% [markdown]
-# On average the box floats to within two percent. No single column does. The
+# On average the box floats to within three percent. No single column does. The
 # troughs are far below the height they would float at, and the swells and the crest
 # are above it. What one part of the plate cannot carry another part does, and the
 # stresses that pass the load along are of the order of a hundred megapascals.
@@ -374,7 +374,7 @@ assert plates["rift", "bent plate, with the force"].explained > 0.95
 # ## 7. An elastic plate made of rock that flows and breaks
 #
 # There is nothing elastic in the model. What does it mean that it bends like an elastic
-# plate 19 or 25 km thick? The lithosphere of the model is strong down to 45 km or so.
+# plate 19 or 24 km thick? The lithosphere of the model is strong down to 45 km or so.
 #
 # Burov & Diament (1995) have an answer. The strength envelope shows strong layers
 # with weaker rock in between (T10). When a stack of sheets is bent, and the sheets can

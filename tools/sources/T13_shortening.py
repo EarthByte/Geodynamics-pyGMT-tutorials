@@ -27,7 +27,7 @@
 # * T11 and T12.
 # * Runs in
 #   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
-# * **Runtime: about 6 minutes** on two cores, for four model runs.
+# * **Runtime: about 5 minutes** on two cores, for four model runs.
 
 # %%
 # === USER CONFIGURATION ===

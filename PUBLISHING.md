@@ -31,7 +31,7 @@ version of it is made, checked and published. Changing a notebook does not need 
 4. **Try it on a BinderHub.** This link opens T07 on the Nectar Research Cloud, for anyone who can
    log in with the Australian Access Federation:
    <https://binderhub.rc.nectar.org.au/v2/gh/EarthByte/Geodynamics-pyGMT-tutorials/main?urlpath=lab/tree/Notebooks/T07_gadopt_base_case.ipynb>.
-   T07 uses Firedrake, G-ADOPT and pyGMT together, and takes about three minutes.
+   T07 uses Firedrake, G-ADOPT and pyGMT together, and takes about four minutes.
 
 Images are not pushed from a laptop. A runner starts clean, and a laptop can carry things into an
 image that nobody sees, such as a proxy's certificates or a stale package.

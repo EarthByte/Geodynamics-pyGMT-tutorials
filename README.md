@@ -16,8 +16,8 @@ dimension to rifts, mountain belts and a mantle that is driven by plates. Every 
   <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="165" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
 </p>
 
-* **It runs on a laptop.** All models are two-dimensional and chosen to be fast. The two longest
-  notebooks take about 14 minutes each on two cores, and sixteen of the twenty take six or less.
+* **It runs on a laptop.** All models are two-dimensional and chosen to be fast. The longest
+  notebook takes a quarter of an hour on two cores, and sixteen of the twenty take six minutes or less.
 * **It is checked.** Every notebook holds its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
@@ -65,7 +65,7 @@ Rock that breaks, remembers where it broke, and carries topography.
 | 10 | [A rift that makes itself: strain weakening and what it needs](Notebooks/T10_rifting.ipynb) | 4 min |
 | 11 | [A surface that moves, and something to float on](Notebooks/T11_free_surface.ipynb) | 3 min |
 | 12 | [One rift or many: what the heat in a continent decides](Notebooks/T12_mode_selection.ipynb) | 14 min |
-| 13 | [Push instead of pull: why mountains are harder to make than rifts](Notebooks/T13_shortening.ipynb) | 6 min |
+| 13 | [Push instead of pull: why mountains are harder to make than rifts](Notebooks/T13_shortening.ipynb) | 5 min |
 
 ### Part 4: the mantle
 
@@ -83,9 +83,9 @@ What thick crust does with its heat and its weight. T16 needs no container.
 | | Notebook | Runtime |
 |---|---|---|
 | 16 | [Thickened crust and the thermal clock: when a mountain belt gets hot enough to melt](Notebooks/T16_thickened_crust_thermal_clock.ipynb) | 1 min |
-| 17 | [What holds a mountain belt up: roots, and a plate that bends](Notebooks/T17_isostasy.ipynb) | 5 min |
+| 17 | [What holds a mountain belt up: roots, and a plate that bends](Notebooks/T17_isostasy.ipynb) | 4 min |
 | 18 | [Cold and hot mountains: what the temperature of a plate makes of them](Notebooks/T18_cold_and_hot_orogens.ipynb) | 8 min |
-| 19 | [A plateau that flows: what melt does, and what the lowland allows](Notebooks/T19_melt_and_thick_crust.ipynb) | 14 min |
+| 19 | [A plateau that flows: what melt does, and what the lowland allows](Notebooks/T19_melt_and_thick_crust.ipynb) | 15 min |
 
 ### Ways through
 
