@@ -1,0 +1,78 @@
+name: Windows
+
+# A scratch workflow: how often GMT breaks on Windows, with which versions, and where.
+
+on:
+  push: {branches: [windows-crash]}
+
+defaults:
+  run:
+    shell: bash -el {0}
+
+env:
+  PYGMT_USE_EXTERNAL_DISPLAY: "false"
+
+jobs:
+  count:
+    name: GMT ${{ matrix.gmt }}, Python ${{ matrix.python }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {gmt: "6.7.0", python: "3.14"}
+          - {gmt: "6.7.0", python: "3.12"}
+          - {gmt: "6.6.0", python: "3.14"}
+          - {gmt: "6.6.0", python: "3.12"}
+          - {gmt: "6.5.0", python: "3.12"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin the versions
+        shell: bash
+        run: |
+          sed -e "s/- python>=.*/- python=${{ matrix.python }}/" -e "s/- pygmt>=.*/- pygmt>=0.19,<0.21\n  - gmt=${{ matrix.gmt }}/" -e "/upper bound so/d" -e "/the interpreter the/d" environment.yml > env.yml
+          cat env.yml
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: env.yml
+          activate-environment: geodyn-pygmt
+          miniforge-version: latest
+      - run: python -c "import pygmt; pygmt.show_versions()"
+      - name: Four copies for eight minutes
+        run: python .github/windows/many.py 8 4
+
+  where:
+    name: Where it breaks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there a debugger?
+        shell: pwsh
+        run: |
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers" -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
+          [System.Environment]::OSVersion.Version
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: geodyn-pygmt
+          miniforge-version: latest
+      - name: Every allocation on a page of its own
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\python.exe"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name GlobalFlag -Value 0x02000000 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $key -Name PageHeapFlags -Value 0x3 -PropertyType DWord -Force | Out-Null
+          Get-ItemProperty -Path $key
+      - name: Draw under the page heap
+        run: |
+          CDB="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
+          PY=$(python -c "import sys; print(sys.executable)")
+          if [ -x "$CDB" ]; then
+            timeout 1200 "$CDB" -G -c "g; r; kb 60; u @rip-30 L20; lm; q" "$PY" .github/windows/stress.py 12 2>&1 | tail -300 || true
+          else
+            echo "no cdb"
+            timeout 1200 python .github/windows/stress.py 12 2>&1 | tail -100 || true
+          fi
+          tail -n 2 stress_*.txt || true
