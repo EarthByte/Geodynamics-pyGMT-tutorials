@@ -8,6 +8,7 @@ unrelated edit can remove without anything else noticing:
 * the image installs ``jupyterhub``, which provides the ``jupyterhub-singleuser``
   executable a BinderHub starts the image with;
 * the image exports ``NB_USER``, which ``.binder/Dockerfile`` relies on;
+* a session on a BinderHub finds the notebooks in its home directory;
 * every package the image adds is installed at a pinned version, and G-ADOPT's
   pin belongs to the Firedrake release the base image carries;
 * the kernel is not one of the ipykernel releases that can lose a request, in
@@ -205,6 +206,16 @@ def test_one_image_tag_everywhere():
         f"another tag: {stale}. The places that name the image move together")
 
 
+def test_a_binder_session_has_the_notebooks():
+    """A BinderHub adds nothing of the repository to a build that has a Dockerfile."""
+    binder = instructions(ROOT / ".binder" / "Dockerfile")
+    copies = [text.split() for keyword, text in binder if keyword == "COPY"]
+    assert ["--chown=1000:1000", ".", "${HOME}"] in copies, (
+        "without a COPY of the repository into the home directory, owned by the user of "
+        "the image, a session opens on an empty folder")
+    assert binder[-1] == ("WORKDIR", "${HOME}"), "a session starts in the last WORKDIR"
+
+
 @pytest.mark.parametrize("script", ["check_image.sh", "list_added_packages.sh",
                                     "hub_launch_test.py"])
 def test_image_check_tools_are_present(script):
@@ -215,6 +226,7 @@ def test_image_check_covers_what_notebooks_take_from_the_image():
     text = (ROOT / "tools" / "image-checks" / "check_image.sh").read_text(encoding="utf-8")
     assert "GEODYN_PLATE_DIR" in text, "the plate reconstruction T15 reads is not checked"
     assert "base_case.py" in text, "the G-ADOPT base case T07 runs is not checked"
+    assert ".binder/Dockerfile" in text, "nobody looks whether a session has the notebooks"
 
 
 def launch_kernels():
