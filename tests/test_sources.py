@@ -9,6 +9,7 @@ rules for figures, and that text and reference list belong together.
 import ast
 import re
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ every = pytest.mark.parametrize("path", SOURCES, ids=lambda p: p.stem[:3])
 
 
 def cells(path, kind):
-    return [body for k, body in parse_percent(path.read_text()) if k == kind]
+    return [body for k, body in parse_percent(path.read_text(encoding="utf-8")) if k == kind]
 
 
 def calls(path):
@@ -41,7 +42,8 @@ def test_the_parts_that_every_notebook_has(path):
     for heading in ("## Learning objectives", "## Prerequisites and runtime", "## References"):
         assert text.count(heading) == 1, heading
     assert re.search(r"^## (\d+\. )?Extend this$", text, re.M)
-    assert re.search(r"\*\*[^*]*runtime: [^*]*\*\*", text, re.I), "the header has to state a runtime"
+    assert re.search(r"\*\*Runtime: (under|about) \d+ (seconds|minutes?)\.?\*\*", text)
+    assert text.count("Runs in\n  [the container](") + text.count("Runs in\n  [the conda environment](") == 1
     code = cells(path, "code")
     assert "# === USER CONFIGURATION ===" in code[0] or "# === USER CONFIGURATION ===" in code[1]
     assert any("assert " in body for body in code), "a notebook checks its own results"
@@ -91,3 +93,14 @@ def test_reference_links_are_dois_or_pages(path):
         assert link.startswith("https://"), link
         if "doi.org" in link:
             assert re.match(r"https://doi\.org/10\.\d{4,}/\S+$", link), link
+
+
+def test_ci_executes_every_notebook():
+    """The conda environment runs the notebooks that need no container, the image the others."""
+    workflows = ROOT / ".github" / "workflows"
+    light = re.findall(r"Notebooks/(\S+?)\*\.ipynb", (workflows / "ci.yml").read_text(encoding="utf-8"))
+    boxed = re.search(r"notebook: \[(.*)\]", (workflows / "container.yml").read_text(encoding="utf-8"))
+    for path in SOURCES:
+        name, needs = path.stem[:3], "[the container](" in "\n".join(cells(path, "markdown"))
+        assert (name in boxed.group(1).split(", ")) == needs, name
+        assert any(fnmatch(name, pattern) for pattern in light) != needs, name

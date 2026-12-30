@@ -1,16 +1,30 @@
 name: CI
 
+# What runs in the conda environment: the tests of geodynkit and of the repository, and the
+# notebooks that need no container, on Linux, macOS and Windows. container.yml runs the rest.
+
 on:
   push: {branches: [main]}
   pull_request:
   workflow_dispatch:            # and by hand, from the Actions page
   schedule:
-    - cron: "0 15 * * 0"        # weekly full run, Sunday
+    - cron: "0 15 * * 0"        # every Sunday, to notice when a new release of a package breaks something
+
+defaults:
+  run:
+    shell: bash -el {0}         # a login shell, which is where conda's environment is
+
+env:
+  PYGMT_USE_EXTERNAL_DISPLAY: "false"
 
 jobs:
   tests:
-    name: Verification tests
-    runs-on: ubuntu-latest
+    name: Tests, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: conda-incubator/setup-miniconda@v3
@@ -18,24 +32,19 @@ jobs:
           environment-file: environment.yml
           activate-environment: geodyn-pygmt
           miniforge-version: latest
-      - name: Install geodynkit
-        # Without this, a bare `pytest` cannot import geodynkit: pytest does not
-        # put the repo root on sys.path, so collection dies before any test
-        # runs. --no-deps because conda already resolved the dependency tree.
-        shell: bash -el {0}
-        run: pip install -e . --no-deps
-
-      - name: Fast verification suite
-        shell: bash -el {0}
-        run: pytest tests -v -m "not slow"
-      - name: Slow benchmarks (scheduled runs only)
+      - name: Fast tests
+        run: python -m pytest tests -v -m "not slow"
+      - name: Slow benchmarks, on the weekly run
         if: github.event_name == 'schedule'
-        shell: bash -el {0}
-        run: pytest tests -v -m "slow"
+        run: python -m pytest tests -v -m "slow"
 
   notebooks:
-    name: Execute notebooks (runtime budget enforced)
-    runs-on: ubuntu-latest
+    name: Notebooks, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: conda-incubator/setup-miniconda@v3
@@ -43,31 +52,13 @@ jobs:
           environment-file: environment.yml
           activate-environment: geodyn-pygmt
           miniforge-version: latest
-      - name: Install geodynkit
-        # Without this, a bare `pytest` cannot import geodynkit: pytest does not
-        # put the repo root on sys.path, so collection dies before any test
-        # runs. --no-deps because conda already resolved the dependency tree.
-        shell: bash -el {0}
-        run: pip install -e . --no-deps
-
-      - name: Quick notebooks — must finish in 5 minutes each
-        shell: bash -el {0}
-        env:
-          PYGMT_USE_EXTERNAL_DISPLAY: "false"
-        run: |
-          pytest --nbmake --nbmake-timeout=300 -v \
-            Notebooks/T0[0-5]*.ipynb Notebooks/T16*.ipynb
-      - name: Blankenbach notebook — 20 minute ceiling
-        if: github.event_name == 'schedule'
-        shell: bash -el {0}
-        env:
-          PYGMT_USE_EXTERNAL_DISPLAY: "false"
-        run: pytest --nbmake --nbmake-timeout=1200 -v Notebooks/T06*.ipynb
+      - name: Part 1 and T16, five minutes at most for each
+        run: python -m pytest --nbmake --nbmake-timeout=300 -v Notebooks/T0[0-6]*.ipynb Notebooks/T16*.ipynb
 
   manifest:
-    name: README matches reality
+    name: The README files agree with the notebooks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Notebook manifest check
-        run: python tools/check_manifest.py
+      - run: python3 tools/check_manifest.py
+        shell: bash

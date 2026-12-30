@@ -35,7 +35,7 @@ LOSES_REQUESTS = SpecifierSet(">=7.0.0,<7.4.0")
 def instructions(path):
     """The instructions of a Dockerfile: continuation lines joined, comments dropped."""
     found, current = [], ""
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith("#") or (not current and not line.strip()):
             continue
         current += " " + line.rstrip().removesuffix("\\")
@@ -79,7 +79,7 @@ def normalise(name):
 def pins():
     """``image-constraints.txt`` as {normalised name: version}."""
     out = {}
-    for line in (ROOT / "image-constraints.txt").read_text().splitlines():
+    for line in (ROOT / "image-constraints.txt").read_text(encoding="utf-8").splitlines():
         line = line.split("#")[0].strip()
         if not line:
             continue
@@ -103,7 +103,7 @@ def test_image_exports_the_variables_the_binder_entry_point_uses():
     for keyword, text in instructions(ROOT / "Dockerfile"):
         if keyword == "ENV":
             exported.update(re.findall(r"(\w+)=", text))
-    used = set(re.findall(r"\$\{(\w+)\}", (ROOT / ".binder" / "Dockerfile").read_text()))
+    used = set(re.findall(r"\$\{(\w+)\}", (ROOT / ".binder" / "Dockerfile").read_text(encoding="utf-8")))
     assert "NB_USER" in used, ".binder/Dockerfile is expected to say USER ${NB_USER}"
     missing = used - exported
     assert not missing, (
@@ -166,7 +166,7 @@ def test_the_image_kernel_is_named_and_does_not_lose_requests():
     ("requirements.txt", r"^ipykernel\b([^#\n]*)"),
 ])
 def test_environment_files_keep_those_kernels_out(name, pattern):
-    found = re.findall(pattern, (ROOT / name).read_text(), flags=re.M)
+    found = re.findall(pattern, (ROOT / name).read_text(encoding="utf-8"), flags=re.M)
     assert len(found) == 1, f"{name} should name ipykernel once, with the releases to avoid"
     allowed = SpecifierSet(found[0].strip())
     refused = [v for v in ("7.0.0", "7.0.1", "7.1.0", "7.2.0", "7.3.0")
@@ -188,7 +188,7 @@ def tagged_mentions():
         if path.suffix not in suffixes and path.name != "Dockerfile":
             continue
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
         for tag in pattern.findall(text):
@@ -199,9 +199,7 @@ def test_one_image_tag_everywhere():
     binder = [t for k, t in instructions(ROOT / ".binder" / "Dockerfile") if k == "FROM"][0]
     assert binder.startswith(IMAGE + ":"), f".binder/Dockerfile builds on {binder}"
     current = binder.split(":", 1)[1]
-    # PUBLISHING.md is the dated record of the first release and names that one.
-    stale = [(path, tag) for path, tag in tagged_mentions()
-             if tag != current and path != "PUBLISHING.md"]
+    stale = [(path, tag) for path, tag in tagged_mentions() if tag != current]
     assert not stale, (
         f".binder/Dockerfile runs {IMAGE}:{current}, but other files name "
         f"another tag: {stale}. The places that name the image move together")
@@ -214,16 +212,16 @@ def test_image_check_tools_are_present(script):
 
 
 def test_image_check_covers_what_notebooks_take_from_the_image():
-    text = (ROOT / "tools" / "image-checks" / "check_image.sh").read_text()
+    text = (ROOT / "tools" / "image-checks" / "check_image.sh").read_text(encoding="utf-8")
     assert "GEODYN_PLATE_DIR" in text, "the plate reconstruction T15 reads is not checked"
     assert "base_case.py" in text, "the G-ADOPT base case T07 runs is not checked"
 
 
 def launch_kernels():
     """(further kernels one launch starts, Hub versions the workflow launches behind)."""
-    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text()
+    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text(encoding="utf-8")
     kernels = int(re.search(r'"--kernels", type=int, default=(\d+)', launch).group(1))
-    workflow = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text()
+    workflow = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text(encoding="utf-8")
     # the command, with its continuation line: the image, then the Hub versions
     command = re.search(r"bash \S*check_image\.sh((?:[^\n]*\\\n)*[^\n]*)", workflow).group(1)
     hubs = re.findall(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])", command)
@@ -244,19 +242,19 @@ def test_launch_test_starts_enough_kernels_to_see_a_rare_fault():
 
 def test_texts_give_the_number_of_kernels_the_launch_starts():
     kernels, hubs = launch_kernels()
-    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text()
+    launch = (ROOT / "tools" / "image-checks" / "hub_launch_test.py").read_text(encoding="utf-8")
     assert f"The default of {kernels} kernels" in launch
     assert f"makes {kernels * len(hubs)} starts for each image" in " ".join(launch.split())
-    gate = " ".join((ROOT / "tools" / "image-checks" / "check_image.sh").read_text().split())
+    gate = " ".join((ROOT / "tools" / "image-checks" / "check_image.sh").read_text(encoding="utf-8").split())
     assert f"then in # {kernels} more" in gate, "check_image.sh's header gives another number"
-    readme = " ".join((ROOT / "README.md").read_text().split())
-    for phrase in (f"each of {kernels + 1} kernels", f"starts {kernels} more kernels",
+    guide = " ".join((ROOT / "PUBLISHING.md").read_text(encoding="utf-8").split())
+    for phrase in (f"{kernels + 1} kernels", f"then {kernels} more",
                    f"{kernels * len(hubs)} starts for each image"):
-        assert phrase in readme, f"README.md no longer says {phrase!r}"
+        assert phrase in guide, f"PUBLISHING.md no longer says {phrase!r}"
 
 
 def test_publish_workflow_checks_before_it_tags():
-    text = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text()
+    text = (ROOT / ".github" / "workflows" / "publish-image.yml").read_text(encoding="utf-8")
     check = text.index("tools/image-checks/check_image.sh")
     tag = text.index("imagetools create")
     assert check < tag, "the image checks must run before the tag is created"
