@@ -11,6 +11,7 @@ has neither. With IMAGE the image that `.binder/Dockerfile` builds on:
 import pathlib
 import sys
 
+import numpy as np
 import pytest
 
 # PETSc reads sys.argv when Firedrake is imported and then complains about
@@ -126,7 +127,6 @@ def test_creep_in_the_driver_is_the_lithosphere_module():
     the two layers with the level set as the weight, and the test does too, so
     the two have to agree to rounding everywhere.
     """
-    import numpy as np
     import gadopt_rift_case as RC
     from geodynkit import lithosphere as LI
 
@@ -156,7 +156,6 @@ def test_acceleration_changes_the_path_and_not_the_flow(free_surface):
     that by the number of iterations it would still take, so the two fields are
     compared at a hundred times the tolerance and more.
     """
-    import numpy as np
     import gadopt_rift_case as RC
 
     RC.set_rate(0.25)
@@ -179,7 +178,6 @@ def test_every_mesh_starts_from_the_same_seed():
     number drawn at every node instead, a finer mesh would start from another
     model, and a resolution test would compare nothing.
     """
-    import numpy as np
     import gadopt_rift_case as RC
 
     RC.set_rate(0.25)
@@ -267,7 +265,6 @@ def test_total_pressure_at_rest_is_the_weight_of_the_rock_above(base):
     Stokes solve returns, and which reference state depends on the base, so this
     is the check that the two belong together.
     """
-    import numpy as np
     import gadopt_rift_case as RC
     from geodynkit import lithosphere as LI
 
@@ -289,8 +286,6 @@ def test_total_pressure_at_rest_is_the_weight_of_the_rock_above(base):
 # ---------------------------------------------------------------------------
 def hot_column():
     """Depth (km) and temperature (K) of a lithosphere hot enough to melt its crust."""
-    import numpy as np
-
     z = np.linspace(0.0, 100.0, 201)
     return z, 273.0 + np.minimum(1340.0, 28.0 * z)
 
@@ -304,7 +299,6 @@ def test_melt_in_the_driver_is_the_melting_module(rule):
     the blend is checked too: melt fraction times the crust fraction, and the
     viscosity factor to the power of it.
     """
-    import numpy as np
     import gadopt_rift_case as RC
     from geodynkit import lithosphere as LI, melting as ME
 
@@ -349,7 +343,6 @@ def test_still_column_heats_as_the_column_solver_says():
     heat and without: the two must each match, and must differ from each other,
     or the test would pass with the latent heat missing.
     """
-    import numpy as np
     import gadopt_orogen_case as OC
     from geodynkit import column as CO, lithosphere as LI, melting as ME
 
@@ -390,7 +383,6 @@ def test_plateau_starts_afloat_and_at_rest():
     still be where the starting balance put it, and the block's height must be
     the Airy height of its extra crust and its melt.
     """
-    import numpy as np
     import gadopt_orogen_case as OC
     from geodynkit import lithosphere as LI
 
@@ -412,3 +404,97 @@ def test_plateau_starts_afloat_and_at_rest():
     OC.R.run(m, 2, each_step=OC.record_topography)
     after = OC.topography_km(m)
     assert np.abs(after - before).max() < 0.02 * before.max()
+
+
+def annulus(*options):
+    """The annulus model and its options, as the command line would build them."""
+    import gadopt_annulus_case as AC
+
+    argv, sys.argv = sys.argv, ["gadopt_annulus_case.py", *map(str, options)]
+    try:
+        a = AC.parse()
+    finally:
+        sys.argv = argv
+    return AC, a, AC.build(a)
+
+
+def test_the_annulus_conducts_as_a_logarithm():
+    """From the temperature of a flat layer, without buoyancy, to that of an annulus."""
+    from geodynkit import annulus as AN
+
+    AC, a, m = annulus("--ncells", 32, "--nlayers", 8, "--ra", 0, "--start", "flat", "--amplitude", 0,
+                       "--tol", 1e-6, "--dt-first", 1e-3, "--dt-max", 0.05, "--ntheta", 13, "--nr", 21)
+    rows, steady, _ = AC.run(m, a, {})
+    r = np.linspace(AN.RMIN, AN.RMAX, a.nr)
+    assert steady
+    assert np.abs(AC.sample(m, a)["temperature"] - AN.conduction(r)[:, None]).max() < 1e-4
+    assert rows[-1]["heat_base"] == pytest.approx(AN.conductive_flow(AN.RMIN), rel=1e-4)
+    assert rows[-1]["heat_top"] == pytest.approx(AN.conductive_flow(AN.RMAX), rel=1e-4)
+
+
+def test_the_annulus_flows_as_the_stream_function_says():
+    """Also that the solver leaves the spin out, which nothing in the equations fixes."""
+    from geodynkit import annulus as AN
+
+    AC, a, m = annulus("--ncells", 48, "--nlayers", 12, "--forcing", 4)
+    m["stokes"].solve()
+    f = AC.sample(m, a)
+    R, TH = np.meshgrid(np.linspace(AN.RMIN, AN.RMAX, a.nr), np.radians(np.linspace(0, 360, a.ntheta)), indexing="ij")
+    u_r, u_theta = AN.driven_flow(4, a.ra)(R, TH)
+    fastest = np.hypot(u_r, u_theta).max()
+    assert np.abs(f["u_r"] - u_r).max() < 5e-3 * fastest
+    assert np.abs(f["u_theta"] - u_theta).max() < 5e-3 * fastest
+    assert abs(f["u_theta"][:, :-1].mean()) < 1e-6 * fastest
+
+
+def test_plates_move_the_surface_and_change_with_time(tmp_path):
+    """Between two times the surface moves as the file says, and it carries no rock through."""
+    angle = np.arange(0.0, 360.0, 5.0)
+    pattern = 1000.0 * np.sin(2 * np.radians(angle))
+    np.savez(tmp_path / "plates.npz", theta_deg=angle, time=np.array([0.0, 1.0]),
+             velocity=np.array([pattern, -pattern]))
+    AC, a, m = annulus("--ncells", 64, "--nlayers", 8, "--ra", 0, "--plates", tmp_path / "plates.npz")
+    for t, share in ((0.0, 1.0), (0.25, 0.5), (2.0, -1.0)):
+        m["plates"].move_to(t)
+        m["stokes"].solve()
+        f = AC.sample(m, a)
+        th = np.linspace(0.0, 360.0, a.ntheta)
+        assert np.allclose(f["u_theta"][-1], share * np.interp(th, angle, pattern, period=360.0), atol=5.0)
+        assert np.abs(f["u_r"][[0, -1]]).max() < 5.0
+
+
+@pytest.mark.parametrize("su", [False, True])
+def test_the_heat_flow_from_the_equation_closes_the_budget(su, tmp_path):
+    """What comes in at the base less what leaves at the surface is what the mantle gains."""
+    from geodynkit import annulus as AN
+
+    angle = np.arange(0.0, 360.0, 5.0)
+    np.savez(tmp_path / "plates.npz", theta_deg=angle, time=0.0, velocity=1000.0 * np.sin(2 * np.radians(angle)))
+    AC, a, m = annulus("--ncells", 64, "--nlayers", 16, "--refine", 3, "--ra", 1e5, "--start", "mixed",
+                       "--plates", tmp_path / "plates.npz", "--time", 4e-4, *(["--su"] if su else []))
+    volume = np.pi * (AN.RMAX**2 - AN.RMIN**2)
+    before = m["gd"].T_avg() * volume
+    rows, _, _ = AC.run(m, a, {})
+    gained = rows[-1]["T_mean"] * volume - before
+    flow = sum(r["dt"] * 2 * np.pi * (AN.RMIN * r["heat_base"] - AN.RMAX * r["heat_top"]) for r in rows)
+    passed = sum(r["dt"] * 2 * np.pi * AN.RMAX * r["heat_top"] for r in rows)
+    assert flow == pytest.approx(gained, abs=0.01 * passed)
+
+
+def test_a_section_through_the_reconstruction_agrees_with_pygplates():
+    """Along and across the slice together give the speed that pyGPlates has for a point."""
+    import os
+
+    import pygplates
+
+    from geodynkit import plates as PL
+
+    folder = os.environ.get("GEODYN_PLATE_DIR", "/opt/plate-model")
+    model = PL.load(folder)
+    cut = PL.section(model, [100.0], np.arange(0.0, 360.0, 30.0), pole=(30.0, 300.0))
+    assert (cut.plate > 0).all()
+    for j in range(0, 12, 3):
+        turn = model.rotations.get_rotation(100.0, int(cut.plate[0, j]), 101.0)
+        v = pygplates.calculate_velocities([pygplates.PointOnSphere(cut.lat[j], cut.lon[j])], turn, 1.0,
+                                           pygplates.VelocityUnits.cms_per_yr)[0]
+        assert np.hypot(cut.along[0, j], cut.across[0, j]) == pytest.approx(v.get_magnitude(), rel=1e-6)

@@ -1,283 +1,420 @@
 # %% [markdown]
-# # T15 — Driving the mantle with plate reconstructions
+# # T15 — Plates that drive a mantle: 250 million years in one slice
 #
 # **Cluster E — Part 4, mantle scale.** Requires the container.
 #
-# Every boundary condition in this suite so far has been invented. Free slip,
-# no slip, a prescribed velocity of one — all chosen because they are clean, none
-# because the Earth does them.
+# The mantle of T14 kept the pattern that it was given, for longer than the Earth is
+# old. The pattern of the real one is given by its plates. They cool at the surface, sink
+# at the trenches, and by now some of them have reached the core. Where they went down is
+# known from plate reconstructions, and how deep they are from seismology.
 #
-# This notebook replaces the top boundary of T14's annulus with **surface
-# velocities from a plate reconstruction**. The mantle stops being a convecting
-# shell that happens to have a lid and becomes a mantle *driven by plates*, which
-# is the configuration most global mantle-flow studies actually use — and the
-# point at which this suite stops being a teaching exercise.
-#
-# The reconstruction is [Müller et al.
-# (2022)](https://doi.org/10.5194/se-13-1127-2022), a billion-year model, read
-# with [pyGPlates](https://www.gplates.org/docs/pygplates/).
+# Here the free surface of T14 is replaced by plates that move as Müller et al. (2022) have
+# reconstructed them. The model starts 250 million years ago with a mantle that has no
+# slabs in it, and what is there today, the plates have put there. Three questions follow. Does
+# the model treat a moving plate correctly? How viscous does the mantle have to be for its
+# slabs to sink as fast as geology says? And do slabs sink straight down?
 #
 # ## Learning objectives
 #
-# 1. Extract surface velocities from a plate model along a great circle, and say what a cross-section throws away.
-# 2. Convert cm/yr into the non-dimensional velocity a Boussinesq model expects, and sanity-check the number.
-# 3. Recognise when a kinematic boundary condition removes a nullspace.
-# 4. Diagnose an advection-dominated energy equation from the cell Péclet number before it produces nonsense.
+# 1. Read plate velocities along a great circle with pyGPlates, and choose a circle that
+#    leaves little of the motion out.
+# 2. Read ridges, trenches and vanished oceans off a diagram of angle against age.
+# 3. Convert between centimetres per year and the units of a convection model.
+# 4. Test a plate-driven model against the cooling of a half-space.
+# 5. Estimate the viscosity of the mantle from the speed of slabs, and say what the
+#    estimate rests on.
 #
 # ## Prerequisites and runtime
 #
-# * T03 (advection), T14 (the annulus). **Requires the container**, which carries
-#   pyGPlates and the reconstruction.
-# * **Measured runtime: about 7 minutes.**
+# * T14 (the annulus). **Requires the container**, which carries pyGPlates and the
+#   reconstruction.
+# * **Measured runtime: about 7 minutes** on two cores.
 
 # %%
 # === USER CONFIGURATION ===
-NCELLS, NLAYERS = 64, 16
-RA = 1e5
-STEPS = 200
-AGES = (0.0, 100.0)        # Ma
+POLE = (30.0, 300.0)                 # pole of the slice: latitude and longitude, °
+START = 250                          # age at which the model starts, Ma
+VISCOSITY = (1e23, 3e22, 1e22)       # of the whole mantle, Pa s
+NCELLS, NLAYERS, REFINE = 256, 48, 4 # cells around and across; thickest layer over thinnest
+INTERIOR = 0.53                      # temperature inside at the start: 1600 K, between 273 and 2773 K
 
 # %%
-import glob
-import json
 import os
-import subprocess
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
+import pygmt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, plates as PL
+from geodynkit import annulus as AN, launch, plates as PL, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_annulus_case.py")
-
-# The container carries the reconstruction at /opt/plate-model. Override with
-# GEODYN_PLATE_DIR to point at your own copy.
+# The container has the reconstruction there. Set GEODYN_PLATE_DIR to use a copy of your own.
 PLATE_DIR = os.environ.get("GEODYN_PLATE_DIR", "/opt/plate-model")
-
-ROT = sorted(glob.glob(f"{PLATE_DIR}/**/*.rot", recursive=True))
-TOP = sorted(glob.glob(f"{PLATE_DIR}/**/*.gpml", recursive=True)
-             + glob.glob(f"{PLATE_DIR}/**/*.gpmlz", recursive=True))
-print(f"reconstruction at {PLATE_DIR}: {len(ROT)} rotation file(s), "
-      f"{len(TOP)} topology files")
-
-
-def run(tag, age=None, su=True, steps=STEPS, **kw):
-    cmd = [sys.executable, DRIVER, "--ncells", str(NCELLS),
-           "--nlayers", str(NLAYERS), "--ra", str(RA), "--tol", "0",
-           "--max-steps", str(steps), "--out", f"{tag}.npz"]
-    if age is not None:
-        cmd += ["--plate-dir", PLATE_DIR, "--plate-age", str(age)]
-    if su:
-        cmd += ["--su"]
-    for k, v in kw.items():
-        cmd += [f"--{k.replace('_', '-')}", str(v)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-
+DEPTH_KM = PL.MANTLE["depth"] / 1e3
+os.makedirs("runs", exist_ok=True)
 
 # %% [markdown]
-# ## 1. A cross-section keeps one component and throws the other away
+# ## 1. A slice is worth the motion that it contains
 #
-# An annulus is a slice through the Earth, so driving one with plate motions means
-# choosing a **great circle** and sampling the plate model along it. The default
-# here is the equator.
-#
-# Plate velocity is a vector on a sphere. The section has one direction. So there
-# is a decision to make about the component perpendicular to the slice, and it is
-# a modelling decision rather than a detail:
-#
-# **Only the in-plane component is kept.** Out-of-plane motion is discarded, not
-# projected or averaged. A plate moving obliquely to the section therefore appears
-# to converge less than it really does. Choose the circle so the tectonics you
-# care about is roughly in-plane, and read any comparison against a 3-D model in
-# that light.
-#
-# This is also why G-ADOPT's own `GplatesVelocityFunction` is not used here: it
-# assumes a three-dimensional spherical shell, seeds a Fibonacci sphere and works
-# in (latitude, longitude). An annulus has one angular coordinate, so
-# `geodynkit.plates` does the sampling instead, in about eighty lines.
-#
-# ## 2. Velocities out of a reconstruction
+# An annulus is a slice through the Earth along a great circle. It has one direction, and of
+# a plate it can take the part of the velocity that points along the slice. What a plate
+# does across it is lost. `plates.section` reads both parts from the reconstruction, so the loss
+# can be measured before anything is modelled.
 
 # %%
-theta = np.linspace(0.0, 360.0, 181)
-prof = PL.surface_velocity_profile(ROT, TOP, 0.0, theta)
-v = prof["velocity_cm_yr"]
-pid = prof["plate_id"]
-bnd = theta[:-1][np.diff(pid) != 0]
-
-print(f"equator at 0 Ma: {len(set(pid))} plates crossed, "
-      f"{len(bnd)} boundaries")
-print(f"in-plane speed {v.min():+.2f} to {v.max():+.2f} cm/yr")
-for name, p in (("Pacific", 901), ("South America", 201),
-                ("Africa", 701), ("Eurasia", 301)):
-    sel = pid == p
-    if sel.any():
-        print(f"  plate {p:>4} ({name:<14}) spans "
-              f"{100 * sel.mean():5.1f}% of the section, "
-              f"mean in-plane {v[sel].mean():+.2f} cm/yr")
-
-# %%
-fig, ax = plt.subplots(figsize=(11, 3.4))
-ax.plot(theta, v, "k-", lw=2)
-ax.axhline(0, color="0.5", lw=0.8)
-for b in bnd:
-    ax.axvline(b, color="C3", lw=0.8, alpha=0.7)
-ax.set(xlabel="angle around the annulus = longitude (deg)",
-       ylabel="in-plane velocity (cm/yr)",
-       title="Müller et al. (2022) surface velocity along the equator, 0 Ma",
-       xlim=(0, 360))
-ax.grid(alpha=0.3)
-fig.tight_layout()
-plt.show()
+model = PL.load(PLATE_DIR)
+print("root-mean-square plate velocity since "
+      f"{START} Ma (cm/yr)\n{'circle around':>16} {'along':>7} {'across':>7} {'share of the motion':>20}")
+share = {}
+for name, pole in (("the North Pole", (90.0, 0.0)), ("30° N, 60° W", POLE)):
+    look = PL.section(model, np.arange(0, START + 1, 10), np.arange(0.0, 360.0, 5.0), pole)
+    along, across = (look.along ** 2).mean(), (look.across ** 2).mean()
+    share[name] = along / (along + across)
+    print(f"{name:>16} {np.sqrt(along):7.1f} {np.sqrt(across):7.1f} {100 * share[name]:19.0f}%")
+assert share["30° N, 60° W"] > 0.8 > 0.5 > share["the North Pole"]
 
 # %% [markdown]
-# The red lines are plate boundaries — places where the plate id changes along the
-# section. The velocity is piecewise smooth between them and jumps across them,
-# which is exactly what a plate model is: rigid pieces with all the deformation at
-# the edges.
+# The share is that of the squared velocity. The equator is the obvious slice, and it holds less
+# than half of the motion: India and the Pacific have spent much of the time going north. A
+# circle around a point in the western Atlantic holds 85 %. It follows the way of the Pacific
+# plate and of its predecessors, and that of Africa and Arabia towards Eurasia.
 #
-# Where the velocity steps **down** going left to right, the section is
-# convergent; where it steps **up**, divergent. Those are the places the mantle
-# below should respond to.
+# ## 2. A history read along a circle
 #
-# ## 3. What 1 cm/yr is worth
-#
-# The Boussinesq annulus is non-dimensionalised with the velocity scale
-# $\kappa / L$, so a dimensional speed becomes $u^* = u L / \kappa$ with
-# $L = 2890$ km and $\kappa = 10^{-6}$ m²/s. Do that arithmetic before running
-# anything:
+# Now the slice in full, every two million years and every degree. The angle starts in
+# southern Africa and grows towards Arabia.
 
 # %%
-print(f"1 cm/yr  -> {PL.nondimensionalise_velocity(1.0):8.0f} non-dimensional")
-print(f"peak plate speed here ({np.abs(v).max():.1f} cm/yr) -> "
-      f"{PL.nondimensionalise_velocity(np.abs(v).max()):8.0f}")
-print(f"free-slip annulus at Ra = {RA:.0e} convects at u_rms ~ 193 (T14)")
-print(f"\nratio: the surface drives {PL.nondimensionalise_velocity(np.abs(v).max()) / 193:.0f}x "
-      "harder than the interior convects")
+cut = PL.section(model, np.arange(0, START + 1, 2), np.arange(0.0, 360.0, 1.0), POLE)
+edge = PL.boundaries(cut, least=1.0)
+
+fig = pygmt.Figure()
+with pygmt.config(FONT_ANNOT_PRIMARY="8p", FONT_LABEL="9p", MAP_FRAME_TYPE="plain", MAP_FRAME_PEN="1p",
+                  MAP_TICK_LENGTH_PRIMARY="3p"):
+    pygmt.makecpt(cmap="SCM/vik", series=[-12, 12, 0.5], background=True)
+    fig.coast(region=[0, 360, -75, 75], projection="Q180/16c", land="gray85", resolution="c",
+              area_thresh=10000, frame=["WSne", "xa60f30", "ya30f15"])
+    for line in PL.outlines(model, 0.0):
+        fig.plot(data=line, pen="0.5p,gray30")
+    fig.plot(x=cut.lon, y=cut.lat, fill=cut.along[0], cmap=True, style="c0.16c")
+    ticks = [t for t in range(0, 360, 30) if 10 < cut.lon[t] < 350]
+    fig.text(x=cut.lon[ticks], y=cut.lat[ticks], text=[f"{t}°" for t in ticks], font="8p,Helvetica-Bold",
+             offset="0c/0.35c", fill="white@30", clearance="0.03c/0.03c")
+    fig.text(position="TL", text="a", font="11p,Helvetica-Bold", offset="0.15c/-0.15c", fill="white@25")
+    fig.shift_origin(yshift="-9.2c")
+    fig.grdimage(plotting.to_grid(cut.along, cut.theta_deg, cut.age), region=[0, 360, 0, START],
+                 projection="X16c/-8c", cmap=True,
+                 frame=["WSne", "xa30f10+langle along the slice (°)", "ya50f10+lage (Ma)"])
+    for here, colour in ((edge.rate < 0, "black"), (edge.rate > 0, "white")):
+        fig.plot(x=edge.theta_deg[here], y=edge.age[here], style="c0.07c", fill=colour, pen="0.1p,black")
+    fig.text(x=[190, 150, 250, 85, 338, 301], y=[20, 120, 135, 60, 60, 66],
+             text=["Pacific", "Izanagi", "Phoenix", "Eurasia", "Africa", "S. Am."],
+             font="8p,Helvetica-Bold", fill="white@35", clearance="0.05c/0.05c")
+    fig.text(position="TL", text="b", font="11p,Helvetica-Bold", offset="0.15c/-0.15c", fill="white@25")
+    fig.colorbar(position="JBC+w9c/0.3c+h+o0c/1.1c+e", frame="xa4f2+lvelocity along the slice (cm/yr)")
+fig.show()
 
 # %% [markdown]
-# **The surface wins by more than an order of magnitude.** That is not a mistake
-# in the setup; it is what plate-driven flow means at this Rayleigh number. But it
-# is worth being explicit that buoyancy is close to a passenger here: Earth's
-# mantle runs at $Ra \sim 10^7$–$10^8$, where convective velocities are comparable
-# to plate speeds and the two genuinely compete. At $10^5$ they do not.
+# (a) The slice on today's plates, coloured by the velocity along it: red towards larger angles,
+# blue towards smaller ones. (b) The same velocity back to 250 Ma. Black dots are trenches,
+# white dots ridges.
 #
-# Anyone reading a plate-driven mantle model should ask this question of it, and
-# the answer is one line of arithmetic.
+# A diagram like this is quickly read. Where red lies to the left of blue, plates meet, and
+# where blue lies to the left of red, they part. A boundary that leans moves with time.
 #
-# ## 4. Imposing the plates, and the nullspace that disappears
+# * The trench near 120° has been there all the time, off northeastern Asia. First the
+#   Izanagi plate went down in it, for 200 million years and at up to 20 cm/yr. The ridge
+#   between Izanagi and the Pacific plate came closer and closer, and at 55 Ma it was gone
+#   down the trench as well. A whole ocean plate has vanished. Seton et al. (2015) connect
+#   this event with the change in plate motions around the world at that time.
+# * The trench near 285° is that of the southern Andes and the Antarctic Peninsula. It
+#   swallowed the Phoenix plate.
+# * Between 40° and 55° Africa and Arabia close the Tethys, an ocean that is the Zagros
+#   mountains now.
+# * The ridge that appears near 305° at 125 Ma is the South Atlantic opening.
 #
-# T14's surface was free slip: normal velocity zero, tangential stress zero, the
-# interior free to move the surface however it liked. Now the **full velocity
-# vector** is prescribed — normal component zero, tangential component from the
-# reconstruction.
+# ## 3. From centimetres a year to the model
 #
-# One consequence is easy to miss. T14 had to declare a **rotational nullspace**
-# because a closed annulus with free-slip boundaries can spin at no cost. Pin the
-# surface velocity and it cannot: the nullspace is gone, and declaring it anyway
-# would project out part of a solution that is now perfectly physical.
+# The model has no units. Its velocities are multiples of $\kappa/L$ and its times of
+# $L^2/\kappa$, with the depth of the mantle $L = 2890$ km and $\kappa = 10^{-6}$ m²/s. The
+# viscosity comes in through the Rayleigh number (`plates.MANTLE` has the other properties).
 #
-# ```python
-# rotational = plate_profile is None
-# ns = create_stokes_nullspace(Z, closed=True, rotational=rotational)
-# ```
-#
-# ## 5. Cell Péclet, and T03 arriving in a real model
-#
-# Before running, one more number. The cell Péclet number is $u h / \kappa$, which
-# non-dimensionally is just $u \, h$:
+# One thing has to be taken out of the velocities first. Averaged around the circle they are
+# not zero, and as the base slips freely, that average would spin the whole mantle. On the
+# sphere it cannot, because the plates on the other side of the slice hold it back. So the
+# average is subtracted, at every age. Plates meet and part as fast as before.
 
 # %%
-h = 1.0 / NLAYERS
-for label, u in (("free slip (T14)", 193), ("plate driven", 2000)):
-    print(f"{label:>18}: u ~ {u:5.0f}, h = {h:.4f}  ->  cell Peclet {u * h:6.1f}")
+spin = cut.along.mean(axis=1)
+drive = cut.along - spin[:, None]
+order = np.argsort(-cut.age)                       # the model runs forwards
+np.savez("runs/plates.npz", theta_deg=cut.theta_deg, time=PL.model_time(START - cut.age[order]),
+         velocity=PL.model_velocity(drive[order]))
+
+print(f"  1 cm/yr is {PL.model_velocity(1.0):.0f}, {START} Myr are {PL.model_time(START):.2e}")
+print(f"  the plates' common motion along the slice: up to {np.abs(spin).max():.1f} cm/yr, "
+      f"{np.degrees(np.trapezoid(spin, cut.age) * 10 / 6371):+.0f}° in all")
+print("\nviscosity (Pa s)   Rayleigh number")
+for eta in VISCOSITY:
+    print(f"{eta:16.0e}   {PL.rayleigh(eta):15.2e}")
 
 # %% [markdown]
-# Twelve is borderline and plain Galerkin copes. **A hundred and twenty-five does
-# not.** Here is what that looks like:
+# ## 4. A plate with a known answer
+#
+# Before the model gets the plates of the Earth, it gets four that are easier: two ridges and two
+# trenches, a quarter of the circle apart, and 5 cm/yr everywhere. A plate that leaves a
+# ridge at velocity $v$ is $t = x/v$ old at a distance $x$. It cools from above like a
+# half-space (T01), and its heat flow is
+#
+# $$q = \frac{T_i}{\sqrt{\pi\,t}}$$
+#
+# in the units of the model, with $T_i$ the temperature underneath. In the model a velocity
+# cannot jump from one side of a ridge to the other. It changes over a few degrees, and new
+# plate forms over that width. The law stays exact if the age is taken as
+# $t = \int_0^x u\,dx'\,/\,u^2$, which is $x/v$ again where the velocity $u$ is constant.
+#
+# For the test the whole mantle starts as hot as its base, so that $T_i = 1$ everywhere, and
+# it has no buoyancy ($Ra = 0$). In 250 million years every plate is renewed.
 
 # %%
-# Both at the full step count: the oscillation grows with the shear, and a
-# short run understates it badly (0.2% of the domain at 60 steps against
-# 2.5% at 200).
-no_su = run("plate_nosu", age=0.0, su=False)
-with_su = run("plate_su_ref", age=0.0, su=True)
-print(f"{'':>14} {'T min':>9} {'T max':>9} {'outside [0,1]':>15} {'seconds':>9}")
-for name, r in (("plain Galerkin", no_su), ("streamline-upwind", with_su)):
-    print(f"{name:>14} {r['T_min']:>9.4f} {r['T_max']:>9.4f} "
-          f"{100 * r['T_out_of_bounds']:>14.1f}% {r['seconds']:>9.1f}")
+angle = np.arange(0.0, 360.0, 0.5)
+wave = np.sin(2.0 * np.radians(angle))             # positive after the ridges at 0° and 180°
+u = PL.model_velocity(5.0) * np.tanh(wave / np.sin(np.radians(4.0)))
+np.savez("runs/four_plates.npz", theta_deg=angle, time=0.0, velocity=u)
+four = launch.launch_all(DRIVER, {"four plates, 128": dict(ncells=128, nlayers=32),
+                                  "four plates, 256": dict(ncells=NCELLS, nlayers=NLAYERS)},
+                         plates="runs/four_plates.npz", ra=0, refine=REFINE, time=PL.model_time(START),
+                         start="mixed", interior=1.0, layer=0.03, amplitude=0)
+
+x = np.radians(angle) * AN.RMAX
+carried = np.concatenate([[0.0], np.cumsum(0.5 * (u[1:] + u[:-1]) * np.diff(x))])
+plate = (angle % 1 == 0) & (angle >= 1) & (angle <= 84)
+age = carried[plate] / u[plate] ** 2
+fig, a = plt.subplots(figsize=(7.5, 3.9))
+for r, mark in zip(four.values(), ("C1o", "ko")):
+    q = r.fields["heat_flow_top"][angle[plate].astype(int)]
+    ratio = q * np.sqrt(np.pi * age)
+    a.plot(age / PL.model_time(1.0), q, mark, ms=3.5, label=f"{r.result['ncells']} by {r.result['nlayers']} cells")
+    print(f"{r.result['ncells']:4d} cells around, heat flow over that of the half-space: " + ", ".join(
+        f"{np.interp(PL.model_time(m), age, ratio):.3f} at {m} Myr" for m in (10, 30, 100, 180)))
+old = np.linspace(4.0, 190.0, 200)
+a.plot(old, 1.0 / np.sqrt(np.pi * PL.model_time(old)), "C3", lw=1.5, label="cooling half-space")
+a.set(xlabel="age of the plate (Myr)", ylabel="heat flow at the surface", xlim=(0, 190), ylim=(0, None))
+a.legend(fontsize=9, frameon=False)
+a.grid(alpha=0.3)
+plotting.finish(fig)
+assert np.all(np.abs(ratio[age > PL.model_time(10.0)] - 1) < 0.06)
 
 # %% [markdown]
-# Temperature is a normalised quantity bounded by its boundary conditions: it
-# cannot be negative. Plain Galerkin drives it well below zero over a few percent
-# of the domain — the classic dispersive overshoot of an under-resolved advection
-# term, and precisely the failure T03 demonstrated on a 1-D pulse.
+# The heat flow follows the law to within a few percent, and the two meshes agree. The old
+# plate gives off a little less than the law says, because the half-space moves as one,
+# whereas in the mantle the rock below a plate lags behind it.
 #
-# Streamline-upwind stabilisation removes it at no measurable cost in time. The
-# cost is elsewhere, and T03 named that too: **numerical diffusion along the
-# flow**, which is what damps the oscillation and what smears a sharp thermal
-# front. On this mesh that is a bargain. On a mesh fine enough to resolve a slab,
-# it might not be.
+# ## 5. The mantle that the plates make
 #
-# ## 6. Two ages, two mantles
+# Now the plates of section 2, from 250 Ma to today. The mantle starts at 1600 K, with a cold
+# layer at the surface and a hot one at the base. Three models differ in viscosity. A fourth has
+# no buoyancy at all, so that its rock goes only where the plates push it.
 
 # %%
-res = {age: run(f"plate_{int(age)}", age=age, su=True) for age in AGES}
-print(f"{'age':>6} {'peak cm/yr':>11} {'u_rms':>9} {'Nu top':>8} {'Nu base':>9} {'T range':>18}")
-for age, r in res.items():
-    d = np.load(f"plate_{int(age)}.npz")
-    pk = np.abs(d["plate_velocity_cm_yr"]).max()
-    print(f"{age:>6.0f} {pk:>11.2f} {r['u_rms']:>9.0f} {r['nu_top']:>8.2f} "
-          f"{r['nu_base']:>9.2f} {r['T_min']:>8.3f} to {r['T_max']:>5.3f}")
+TIMES = np.arange(10, START, 10)                   # Myr after the start
+cases = {f"{eta:.0e} Pa s".replace("e+", "e"): dict(ra=PL.rayleigh(eta)) for eta in VISCOSITY}
+cases["no buoyancy"] = dict(ra=0)
+runs = launch.launch_all(DRIVER, {f"plates, {name}": case for name, case in cases.items()},
+                         plates="runs/plates.npz", ncells=NCELLS, nlayers=NLAYERS, refine=REFINE,
+                         time=PL.model_time(START), keep_at=[float(PL.model_time(t)) for t in TIMES],
+                         start="mixed", interior=INTERIOR, layer=0.03, amplitude=0)
+runs = {name: runs[f"plates, {name}"] for name in cases}
+
+
+def state(run, myr):
+    """The fields of a run, `myr` after the start."""
+    return run.fields if myr == START else run.states[run.kept[int(np.flatnonzero(TIMES == myr)[0])]]
+
+
+first = runs["1e23 Pa s"]
+theta, radius = first.fields["theta_deg"], first.fields["radius"]
+SHOWN = (50, 90, 130, 170, 210, 250)
+fig = plotting.annulus_panels([state(first, t)["temperature"] for t in SHOWN], theta, radius,
+                              stamps=[[letter, f"{START - t} Ma" if t < START else "today"]
+                                      for letter, t in zip("abcdef", SHOWN)],
+                              columns=3, width_cm=5.0, series=[0, 1, 0.02], angles="a90f30")
+fig.show()
+
+# %% [markdown]
+# The model with a viscosity of $10^{23}$ Pa s, seen from above the pole of the slice, with
+# southern Africa at the right. Blue is cold. The slab at the upper left is that of
+# northeastern Asia, the one at the bottom right that of the southern Andes. Each grows from its
+# trench and goes on sinking after the plate behind it has changed. Hot rock leaves the base in
+# between, away from the slabs.
+#
+# ## 6. How fast does a slab sink?
+#
+# The first slab goes down into a mantle without any, so its tip is easy to follow: it is the
+# deepest rock that is clearly colder than the inside.
 
 # %%
-for age in AGES:
-    d = np.load(f"plate_{int(age)}.npz")
-    fig = plotting.annulus_panel(
-        d["temperature"], d["theta_deg"], d["radius"], kind="temperature",
-        title=f"Plate-driven annulus, {age:.0f} Ma", label="temperature",
-        unit="non-dimensional", u_r=d["u_r"], u_theta=d["u_theta"],
-        every=8, width_cm=13.0, arrow_cm=0.5,
-        stamp=f"peak plate speed {np.abs(d['plate_velocity_cm_yr']).max():.1f} cm/yr",
-    )
-    fig.show()
+depth = (AN.RMAX - radius) * DEPTH_KM
+
+
+def tip(fields):
+    """Depth (km) of the deepest rock that is 250 K colder than the inside was."""
+    return depth[(fields["temperature"] < INTERIOR - 0.1).any(axis=1)].max()
+
+
+when = np.append(TIMES, START)
+tips = {name: np.array([tip(state(r, t)) for t in when]) for name, r in runs.items()}
+speed = {}
+fig, a = plt.subplots(figsize=(8.0, 4.3))
+for (name, d), colour in zip(tips.items(), ("k", "C0", "C1", "0.6")):
+    a.plot(when, d, "o-", color=colour, ms=3.5, lw=1.3, label=name)
+    deep = (d > 660) & (d < 2500)
+    speed[name] = np.polyfit(when[deep], d[deep], 1)[0] / 10.0
+t = np.array([0.0, 300.0])
+a.fill_between(t, 9.0 * t, 15.0 * t, color="C2", alpha=0.18, lw=0, label="1.2 ± 0.3 cm/yr")
+a.set(xlabel="time since the start (Myr)", ylabel="depth of the slab's tip (km)", xlim=(0, START), ylim=(2890, 0))
+a.legend(fontsize=9, frameon=False, loc="lower left")
+a.grid(alpha=0.3)
+plotting.finish(fig)
+print("speed of the tip between 660 and 2500 km")
+for name, v in speed.items():
+    print(f"  {name:<12} {v:4.1f} cm/yr")
+assert speed["1e22 Pa s"] > speed["3e22 Pa s"] > speed["1e23 Pa s"] > speed["no buoyancy"]
 
 # %% [markdown]
-# The surface has sheared the thermal field into spirals, and the two ages differ
-# because the plate configuration differs — at 100 Ma the peak in-plane speed is
-# higher and the boundaries are in different places, so the downwellings are too.
+# Geology has a number for this. Divide the depth at which a slab is seen today by the time
+# since it went down, and for the lower mantle you get 1.2 ± 0.3 cm/yr (van der Meer et al.,
+# 2010) or 1.3 ± 0.3 cm/yr (Butterworth et al., 2014). The model gets there with a viscosity
+# near $10^{23}$ Pa s. At $3 \times 10^{22}$ its slab falls more than twice as fast, and at
+# $10^{22}$ five times.
 #
-# Be careful what you claim from these. The **flow** is instantaneous: Stokes has
-# no memory, so the velocity field is fully determined by the plates and the
-# current buoyancy. The **thermal structure** is not — 200 steps covers a model
-# time of about 0.003, against the 0.17 T14 needed to reach steady state. What you
-# are seeing is the flow the plates drive through a thermal field that has barely
-# begun to respond, which is a legitimate thing to look at and is not a
-# reconstruction of the mantle at 100 Ma.
+# Is that the viscosity of the mantle, then? Look at the model without buoyancy first. Its
+# slab weighs nothing and sinks as fast as the one at $10^{23}$. The plates push it down. Two
+# of them meet at the trench, and what they carry there has to go somewhere. At $10^{23}$ Pa s
+# the weight of a slab adds little to that, and at a higher viscosity it would add nothing. So
+# **the speed of the slabs gives a lower limit.** This mantle cannot be much less viscous than
+# $10^{23}$ Pa s. How much more viscous it is, the speed does not tell.
 #
-# ## 7. What research use would need
+# Nor does the number carry over to the Earth as it is. Čížková et al. (2012) found 3 to
+# 4 × $10^{22}$ Pa s for the lower mantle from the same speed. In a slice, slabs go on for ever
+# in the third direction and rock cannot flow around them, so the plates push harder than
+# on a sphere. And the slabs are too heavy at depth, where rock expands less with
+# temperature than the constant value in `plates.MANTLE` says.
 #
-# Four things, in rough order of importance:
+# ## 7. Do slabs sink straight down?
 #
-# 1. **Three dimensions.** The out-of-plane component thrown away in section 1 is not small for most plates, and slabs are not two-dimensional.
-# 2. **A realistic Rayleigh number.** At $10^5$ the surface out-drives the interior thirty-five to one; at Earth's $10^7$–$10^8$ they compete, which is the regime where the interesting questions live.
-# 3. **Time-dependent boundary conditions.** The plates here are frozen at one age. A real reconstruction run updates the surface velocity every step and integrates through geological time — which is what G-ADOPT's `GplatesVelocityFunction` does for the 3-D case.
-# 4. **Something to compare against.** Seismic tomography is the usual target, and the comparison is what makes the exercise science rather than an illustration.
+# If they did, a map of the slabs would be a map of old trenches, and the depth of a slab
+# would give its age. Van der Meer et al. (2010) used this to find the longitude at which
+# continents once were. The model can check it, because it knows both the slabs and the trenches.
 #
-# None of those is a change of method. They are changes of scale, and the machinery
-# in this notebook is the machinery they would use.
+# Lay the angle out as a straight line. A trench that was active $t$ million years ago gets a
+# dot at the depth that rock reaches in that time with the speed of section 6. If the slabs
+# sank straight down, they would lie on these dots.
+
+# %%
+trench = edge.rate < -2.0
+
+
+def dots(fig, i):
+    """Trenches at the depth that a slab from there would have reached straight down."""
+    v = speed[list(runs)[i]]
+    fig.plot(x=edge.theta_deg[trench], y=10.0 * v * edge.age[trench], style="c0.05c", fill="black")
+
+
+nice = {"1e23 Pa s": "10@+23@+ Pa s", "3e22 Pa s": "3 x 10@+22@+ Pa s", "1e22 Pa s": "10@+22@+ Pa s",
+        "no buoyancy": "no buoyancy"}
+fig = plotting.field_stack(
+    [r.fields["temperature"][::-1] for r in runs.values()], theta, depth[::-1],
+    stamps=[f"{letter}  {nice[name]}" for letter, name in zip("abcd", runs)], kind="temperature",
+    series=[0, 1, 0.02], each=dots, width_cm=16.0, height_cm=3.0, xlabel="angle along the slice (°)",
+    stamp_colour="black")
+fig.show()
+
+slabs = {"northeastern Asia": ((85, 140), (110, 140), -1), "southern Andes": ((285, 320), (280, 290), 1)}
+print("1e23 Pa s: distance of the slab from the trench that it came from, towards the overriding plate (km)")
+print(f"{'depth (km)':>12} {'went down (Ma)':>15} " + " ".join(f"{name:>18}" for name in slabs))
+now, v, landward = first.fields["temperature"][:, :-1], speed["1e23 Pa s"], {}
+for d in (600, 1000, 1400, 1800, 2200):
+    k, went = int(np.argmin(np.abs(depth - d))), d / (10.0 * v)
+    line = f"{d:12d} {went:15.0f} "
+    for name, ((lo, hi), (near, far), side) in slabs.items():
+        coldest = lo + int(np.argmin(now[k, lo:hi]))
+        there = trench & (np.abs(edge.age - went) <= 4) & (edge.theta_deg > near) & (edge.theta_deg < far)
+        landward[name, d] = side * np.radians(coldest - edge.theta_deg[there].mean()) * radius[k] * DEPTH_KM
+        line += f"{landward[name, d]:18.0f} "
+    print(line)
+assert all(km > 300 for km in landward.values())
 
 # %% [markdown]
+# Most dots have cold rock nearby, but not on them. The two great slabs of (a) lie 500 to
+# 2000 km away from their trenches, under the plate that overrides them. Under Asia the
+# distance grows with depth. The plate that goes down is faster than the one above, and it
+# drags along what lies between them.
+#
+# The depths are off as well. The dots assume one speed, and slabs slow down when they come
+# near the base, where they spread out and pile up.
+#
+# Peng & Liu (2022) come to the same conclusion with global models: their slabs drift sideways
+# by up to 6000 km on the way down. A slab in the deep mantle is a witness of a trench, but
+# not of its longitude.
+#
+# ## What this leaves out
+#
+# * **The third dimension.** 15 % of the motion crosses the slice, more at some times than
+#   at others, and the way around a slab is closed.
+# * **A viscosity that varies.** Upper mantle, slabs and plates differ from the lower mantle by
+#   orders of magnitude. Here the plates are stiff only because their velocity is given.
+# * **Trenches with one plate going down.** The model takes the cold rock of both.
+# * **The time before 250 Ma.** The first slabs meet a mantle that has none.
+#
+# None of this is a change of method. Global models with these ingredients (Bower et al., 2013, for
+# one) read the same kind of reconstruction, and G-ADOPT drives a three-dimensional shell with
+# it as well. They are compared with what seismologists see.
+#
 # ## Extend this
 #
-# * Change the great circle. `pole_lat=0, pole_lon=90` gives a section through the poles; a circle down the Pacific gives a very different velocity profile. Which sections are most nearly in-plane?
-# * Sweep the age from 0 to 200 Ma in 20 Ma steps and plot peak in-plane speed against age. Does the model's plate motion speed up or slow down?
-# * Raise `RA` to 1e6 and re-run at 128×32. At what Rayleigh number does the interior stop being a passenger?
-# * Run the 0 Ma case for 2000 steps and watch whether downwellings organise beneath the convergent boundaries identified in section 2.
-# * Compare the free-slip Nusselt ratio check from T14 against these runs. Why does it no longer hold, and what would replace it?
+# * Take the equator, `POLE = (90, 0)`. The angle is then the longitude. Which trenches do
+#   you meet, and are there slabs under them today? (The windows in `slabs`, in section 7,
+#   belong to the old slice.)
+# * Rock deep in the mantle expands about half as much with temperature as assumed here. Which
+#   viscosity gives the slabs the same speed then? (No new model is needed.)
+# * Leave the spin in (`velocity=PL.model_velocity(cut.along[order])`). How far do the slabs move,
+#   and which way?
+# * Start at 400 Ma (`START = 400`, every five million years is enough). Is the mantle of today a
+#   different one?
+#
+# **Next:** Part 5 leaves the mantle and goes back to its lid: T16 thickens a crust and waits.
+#
+# ## References
+#
+# Bower, D. J., Gurnis, M., & Seton, M. (2013). Lower mantle structure from
+# paleogeographically constrained dynamic Earth models. *Geochemistry, Geophysics,
+# Geosystems*, 14(1), 44–63. https://doi.org/10.1029/2012GC004267
+#
+# Butterworth, N. P., Talsma, A. S., Müller, R. D., Seton, M., Bunge, H.-P., Schuberth, B. S. A.,
+# Shephard, G. E., & Heine, C. (2014). Geological, tomographic, kinematic and geodynamic
+# constraints on the dynamics of sinking slabs. *Journal of Geodynamics*, 73, 1–13.
+# https://doi.org/10.1016/j.jog.2013.10.006
+#
+# Čížková, H., van den Berg, A. P., Spakman, W., & Matyska, C. (2012). The viscosity of
+# Earth's lower mantle inferred from sinking speed of subducted lithosphere. *Physics of the
+# Earth and Planetary Interiors*, 200–201, 56–62. https://doi.org/10.1016/j.pepi.2012.02.010
+#
+# Müller, R. D., Flament, N., Cannon, J., Tetley, M. G., Williams, S. E., Cao, X., Bodur, Ö. F.,
+# Zahirovic, S., & Merdith, A. (2022). A tectonic-rules-based mantle reference frame since 1
+# billion years ago – implications for supercontinent cycles and plate–mantle system
+# evolution. *Solid Earth*, 13(7), 1127–1159. https://doi.org/10.5194/se-13-1127-2022
+#
+# Peng, D., & Liu, L. (2022). Quantifying slab sinking rates using global geodynamic models
+# with data-assimilation. *Earth-Science Reviews*, 230, 104039.
+# https://doi.org/10.1016/j.earscirev.2022.104039
+#
+# Seton, M., Flament, N., Whittaker, J., Müller, R. D., Gurnis, M., & Bower, D. J. (2015). Ridge
+# subduction sparked reorganization of the Pacific plate-mantle system 60–50 million years
+# ago. *Geophysical Research Letters*, 42(6), 1732–1740. https://doi.org/10.1002/2015GL063057
+#
+# van der Meer, D. G., Spakman, W., van Hinsbergen, D. J. J., Amaru, M. L., & Torsvik, T. H.
+# (2010). Towards absolute plate motions constrained by lower-mantle slab remnants. *Nature
+# Geoscience*, 3(1), 36–40. https://doi.org/10.1038/ngeo708

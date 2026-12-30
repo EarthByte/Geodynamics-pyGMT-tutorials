@@ -1,126 +1,147 @@
 """
-Surface velocities from a plate reconstruction, sampled along a great circle.
+A section through a plate reconstruction, and the units that take it into a model.
 
-A 2-D cylindrical annulus is a cross-section through the Earth, so driving one
-with plate motions means sampling a plate model along a **great circle** and
-resolving the surface velocity onto the tangent of that circle. That is what
-this module does.
+A two-dimensional annulus is a slice through the Earth along a **great circle**.
+To drive one with plates, their velocities are read along that circle and split
+into two parts: along the slice, which the model can take, and across it, which
+it cannot. `section` returns both, so that what is left out can be measured.
 
-Why not use G-ADOPT's `GplatesVelocityFunction` directly? Because it assumes a
-three-dimensional spherical shell: it seeds a Fibonacci sphere, works in
-(latitude, longitude) from 3-D Cartesian coordinates, and hands velocities to a
-2-D spherical *surface*. An annulus has one angular coordinate, not two, and the
-component of plate motion perpendicular to the section has nowhere to go. The
-choice of what to do with it is a modelling decision, not a detail, and it
-belongs in the open:
+G-ADOPT has a function for the same purpose, `GplatesVelocityFunction`, which
+serves a three-dimensional shell and puts whole velocity vectors on a sphere. An
+annulus has one angle instead of two.
 
-**Only the in-plane component is kept.** Motion perpendicular to the section is
-discarded rather than projected or averaged. A cross-section through a plate
-moving obliquely to it therefore shows less convergence than the plate really
-has. Choose the great circle so the tectonics you care about is roughly in-plane,
-and read any comparison with the 3-D case in that light.
-
-Requires `pygplates`, and a reconstruction (rotation model plus topological plate
-boundaries). Both are in the project container; see `PUBLISHING.md`.
+Reading a reconstruction needs `pygplates`. In the project's container both it
+and the reconstruction of Müller et al. (2022) are there.
 """
+
+import glob
+import os
+from types import SimpleNamespace
 
 import numpy as np
 
-__all__ = ["great_circle_latlon", "surface_velocity_profile",
-           "nondimensionalise_velocity"]
+__all__ = ["load", "great_circle", "section", "boundaries", "outlines",
+           "MANTLE", "model_velocity", "model_time", "rayleigh"]
 
-#: G-ADOPT's mantle-convection convention: velocity scale is kappa / L.
-NONDIM_LENGTH_M = 2890e3
-NONDIM_KAPPA = 1e-6
-SECONDS_PER_YEAR = 365 * 24 * 60 * 60
+SECONDS_PER_MYR = 1e6 * 365.25 * 24 * 3600
+
+#: Mean properties of the mantle: depth (m), thermal diffusivity (m2/s), density
+#: (kg/m3), gravity (m/s2), thermal expansion (1/K) and the difference in
+#: temperature between base and surface (K), without what compression adds.
+MANTLE = dict(depth=2890e3, diffusivity=1e-6, density=4400.0, gravity=10.0,
+              expansion=2e-5, contrast=2500.0)
 
 
-def great_circle_latlon(theta_deg, pole_lat=90.0, pole_lon=0.0, origin_lon=0.0):
-    """Latitude and longitude of points on a great circle, at angles ``theta_deg``.
+def model_velocity(cm_per_year):
+    """A velocity in units of kappa / L: 1 cm/yr is 916."""
+    return (np.asarray(cm_per_year, dtype=float) * 1e4 / SECONDS_PER_MYR
+            * MANTLE["depth"] / MANTLE["diffusivity"])
 
-    The circle is the one whose pole is at (``pole_lat``, ``pole_lon``); the
-    default pole at the north pole gives the **equator**, with ``theta_deg``
-    measured as longitude east from ``origin_lon``.
 
-    Returns ``(lat, lon, tangent)`` — degrees, degrees, and the unit tangent to
-    the circle at each point as a 3-vector, which is what the velocity has to be
-    projected onto.
+def model_time(myr):
+    """A time in units of L^2 / kappa, which is 265 billion years."""
+    return (np.asarray(myr, dtype=float) * SECONDS_PER_MYR
+            * MANTLE["diffusivity"] / MANTLE["depth"] ** 2)
+
+
+def rayleigh(viscosity):
+    """Rayleigh number of a mantle with the properties above and this viscosity (Pa s)."""
+    m = MANTLE
+    return (m["density"] * m["gravity"] * m["expansion"] * m["contrast"] * m["depth"] ** 3
+            / (m["diffusivity"] * viscosity))
+
+
+def great_circle(theta_deg, pole=(90.0, 0.0)):
+    """Points at angles ``theta_deg`` along the great circle around ``pole`` (latitude, longitude).
+
+    Around the North Pole that is the equator, and the angle is the longitude.
+    Returns the points and the unit vectors along the circle, both as ``(n, 3)``
+    arrays of Cartesian components, and the unit vector to the pole.
     """
-    th = np.radians(np.asarray(theta_deg, dtype=float) + origin_lon)
-    plat, plon = np.radians(pole_lat), np.radians(pole_lon)
-
-    # Orthonormal frame: p is the pole, (a, b) span the plane of the circle.
-    p = np.array([np.cos(plat) * np.cos(plon),
-                  np.cos(plat) * np.sin(plon),
-                  np.sin(plat)])
-    seed = np.array([0.0, 0.0, 1.0])
-    if abs(np.dot(seed, p)) > 0.99:                 # pole near the z axis
-        seed = np.array([1.0, 0.0, 0.0])
-    a = seed - np.dot(seed, p) * p
+    lat, lon = np.radians(pole)
+    up = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)])
+    # The angle starts where the circle comes closest to longitude 0 on the equator.
+    start = np.array([1.0, 0.0, 0.0]) if abs(up[0]) < 0.99 else np.array([0.0, 1.0, 0.0])
+    a = start - (start @ up) * up
     a /= np.linalg.norm(a)
-    b = np.cross(p, a)
-
-    pts = np.cos(th)[:, None] * a + np.sin(th)[:, None] * b       # (n, 3)
-    tang = -np.sin(th)[:, None] * a + np.cos(th)[:, None] * b     # d/dtheta
-    lat = np.degrees(np.arcsin(np.clip(pts[:, 2], -1, 1)))
-    lon = np.degrees(np.arctan2(pts[:, 1], pts[:, 0]))
-    return lat, lon, tang
+    b = np.cross(up, a)
+    th = np.radians(np.asarray(theta_deg, dtype=float))[:, None]
+    return np.cos(th) * a + np.sin(th) * b, -np.sin(th) * a + np.cos(th) * b, up
 
 
-def surface_velocity_profile(rotation_files, topology_files, age_ma, theta_deg,
-                             pole_lat=90.0, pole_lon=0.0, origin_lon=0.0,
-                             delta_t=1.0):
-    """In-plane surface velocity along a great circle, in cm/yr.
+def _latlon(points):
+    x, y, z = np.moveaxis(np.asarray(points), -1, 0)
+    return np.degrees(np.arcsin(np.clip(z, -1.0, 1.0))), np.degrees(np.arctan2(y, x)) % 360.0
 
-    Positive is in the direction of increasing ``theta_deg``.
 
-    Returns a dict with the velocity, the plate id at each sample (useful for
-    marking plate boundaries on a plot) and the sample coordinates.
+def load(folder):
+    """The rotations and the topologies of a reconstruction, from every such file under ``folder``."""
+    import pygplates
+
+    def files(*endings):
+        return sorted(f for e in endings for f in glob.glob(os.path.join(folder, "**", "*" + e), recursive=True))
+
+    rotations, topologies = files(".rot"), files(".gpml", ".gpmlz")
+    if not rotations or not topologies:
+        raise FileNotFoundError(f"no rotations (.rot) and topologies (.gpml) under {folder}")
+    return SimpleNamespace(rotations=pygplates.RotationModel(rotations),
+                           topologies=[pygplates.FeatureCollection(f) for f in topologies])
+
+
+def section(model, ages, theta_deg, pole=(90.0, 0.0)):
+    """Plates and their velocities (cm/yr) along a great circle, at each of ``ages`` (Ma).
+
+    ``along`` is positive in the direction of increasing angle and ``across``
+    towards the pole of the circle; along the equator they are the velocities to
+    the east and to the north. These two and ``plate`` are arrays of ages by angles.
     """
     import pygplates
 
-    theta_deg = np.asarray(theta_deg, dtype=float)
-    lat, lon, tang = great_circle_latlon(theta_deg, pole_lat, pole_lon, origin_lon)
-
-    rotation_model = pygplates.RotationModel(list(rotation_files))
-    resolved = []
-    pygplates.resolve_topologies(list(topology_files), rotation_model, resolved,
-                                 float(age_ma))
-    partitioner = pygplates.PlatePartitioner(resolved, rotation_model)
-
-    v_par = np.zeros(theta_deg.size)
-    plate_ids = np.full(theta_deg.size, -1, dtype=int)
-
-    for i in range(theta_deg.size):
-        point = pygplates.PointOnSphere(float(lat[i]), float(lon[i]))
-        found = partitioner.partition_point(point)
-        if found is None:                       # a gap in the topologies
-            continue
-        pid = found.get_feature().get_reconstruction_plate_id()
-        plate_ids[i] = pid
-        stage = rotation_model.get_rotation(float(age_ma), pid,
-                                            float(age_ma) + delta_t)
-        vec = pygplates.calculate_velocities(
-            [point], stage, delta_t, pygplates.VelocityUnits.cms_per_yr)[0]
-        # pygplates returns the velocity in the global 3-D Cartesian frame, so
-        # the in-plane component is a plain dot product with the tangent.
-        v_par[i] = float(np.dot(np.asarray(vec.to_xyz()), tang[i]))
-
-    return dict(theta_deg=theta_deg, lat=lat, lon=lon,
-                velocity_cm_yr=v_par, plate_id=plate_ids)
+    ages, theta_deg = np.atleast_1d(np.asarray(ages, dtype=float)), np.asarray(theta_deg, dtype=float)
+    points, along, up = great_circle(theta_deg, pole)
+    where = [pygplates.PointOnSphere(*map(float, p)) for p in points]
+    shape = (ages.size, theta_deg.size)
+    out = SimpleNamespace(age=ages, theta_deg=theta_deg, along=np.zeros(shape), across=np.zeros(shape),
+                          plate=np.full(shape, -1), lat=_latlon(points)[0], lon=_latlon(points)[1])
+    for i, age in enumerate(ages):
+        plates = []
+        pygplates.resolve_topologies(model.topologies, model.rotations, plates, float(age))
+        find = pygplates.PlatePartitioner(plates, model.rotations)
+        for j, point in enumerate(where):
+            plate = find.partition_point(point)
+            if plate is not None:
+                out.plate[i, j] = plate.get_feature().get_reconstruction_plate_id()
+        for plate in set(out.plate[i]) - {-1}:
+            here = np.flatnonzero(out.plate[i] == plate)
+            turn = model.rotations.get_rotation(float(age), int(plate), float(age) + 1.0)
+            v = np.array([w.to_xyz() for w in pygplates.calculate_velocities(
+                [where[j] for j in here], turn, 1.0, pygplates.VelocityUnits.cms_per_yr)])
+            out.along[i, here] = np.sum(v * along[here], axis=1)
+            out.across[i, here] = v @ up
+    return out
 
 
-def nondimensionalise_velocity(v_cm_yr, length_m=NONDIM_LENGTH_M,
-                               kappa=NONDIM_KAPPA):
-    """cm/yr to the non-dimensional velocity a Boussinesq annulus expects.
+def boundaries(cut, least=1.0):
+    """Where plates part or meet along a `section`, faster than ``least`` cm/yr.
 
-    G-ADOPT's convention is ``u* = u L / kappa`` with L = 2890 km and
-    kappa = 1e-6 m^2/s, so 1 cm/yr maps to about 916. That number deserves a
-    moment: the annulus at Ra = 1e5 convects with u_rms of order 200, so
-    imposing Earth-like plate speeds of a few cm/yr makes the **surface** the
-    dominant driver by more than an order of magnitude. That is not a bug — it
-    is what "plate-driven mantle flow" means — but it does mean buoyancy in such
-    a model is a passenger unless Ra is raised towards Earth's 1e7-1e8.
+    Returns the age, the angle and the rate of each: the velocity on the far side
+    minus the one on the near side, positive at a ridge and negative at a trench.
     """
-    return (np.asarray(v_cm_yr, dtype=float) * 1e-2 / SECONDS_PER_YEAR
-            * length_m / kappa)
+    step = cut.theta_deg[1] - cut.theta_deg[0]
+    rate = np.roll(cut.along, -1, axis=1) - cut.along
+    i, j = np.nonzero((np.roll(cut.plate, -1, axis=1) != cut.plate) & (np.abs(rate) >= least))
+    return SimpleNamespace(age=cut.age[i], theta_deg=(cut.theta_deg[j] + 0.5 * step) % 360.0, rate=rate[i, j])
+
+
+def outlines(model, age):
+    """The plate boundaries at ``age`` (Ma) as a list of lines, each an ``(n, 2)`` array of lon and lat."""
+    import pygplates
+
+    plates, shared = [], []
+    pygplates.resolve_topologies(model.topologies, model.rotations, plates, float(age), shared)
+    lines = []
+    for boundary in shared:
+        for piece in boundary.get_shared_sub_segments():
+            latlon = np.array(piece.get_resolved_geometry().to_lat_lon_list())
+            lines.append(latlon[:, ::-1])
+    return lines

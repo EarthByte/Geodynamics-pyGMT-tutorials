@@ -26,7 +26,7 @@ __all__ = [
     "field_stack",
     "quiver",
     "streamlines",
-    "annulus_panel",
+    "annulus_panels",
     "set_headless",
     "check_text",
     "letter",
@@ -545,90 +545,105 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
 # --------------------------------------------------------------------------
 # Annulus (polar) geometry
 # --------------------------------------------------------------------------
-def annulus_panel(field, theta_deg, radius, kind="temperature",
-                  label=None, unit="", series=None, width_cm=13.0,
-                  cmap=None, reverse=None, contours=None, stamp=None,
-                  u_r=None, u_theta=None, every=12, arrow_cm=0.5, title=""):
-    """One panel of a 2-D cylindrical annulus, in GMT's polar projection.
+def annulus_panels(fields, theta_deg, radius, stamps=None, kind="temperature", label=None,
+                   unit="", series=None, columns=None, width_cm=7.0, gap_cm=None, cmap=None,
+                   reverse=None, u_r=None, u_theta=None, every=12, arrow_cm=0.5,
+                   angles="a90f30", each=None):
+    """Annuli side by side, on one colour scale, in GMT's polar projection.
 
-    Every panel in this suite so far has been a Cartesian box. An annulus needs
-    GMT's **polar** projection, ``-JP``, which takes the data as ``(theta, r)``
-    rather than ``(x, y)`` — so the grid handed in has *angle* along its columns
-    and *radius* along its rows, and no coordinate conversion happens here.
+    Every other panel of the suite is a Cartesian box. An annulus needs GMT's
+    **polar** projection, ``-JP``, which takes the data as ``(theta, r)`` rather than
+    ``(x, y)``: the grids handed in have *angle* along their columns and *radius*
+    along their rows. Two things about ``-JP`` are worth knowing before you fight it.
 
-    Two things about ``-JP`` are worth knowing before you fight it:
+    * The region is ``theta_min/theta_max/r_min/r_max``, **angles first**, the
+      opposite order to every Cartesian region you have written.
+    * Its width is the diameter of the whole circle, not that of the ring, so a
+      panel of 7 cm around radii of 1.22 to 2.22 has a ring 1.6 cm thick.
 
-    * the region is ``theta_min/theta_max/r_min/r_max``, **angles first**, which
-      is the opposite order to every Cartesian region you have written;
-    * the projection width is the diameter of the full circle, not the width of
-      the annulus, so a 13 cm panel of an annulus with rmax/rmin = 1.8 draws a
-      ring about 3 cm across. Size for the outer radius.
+    ``stamps`` go into the hole in the middle: for each panel a string, or a list of
+    them for as many lines, the first one bold. ``u_r`` and ``u_theta`` are lists
+    like ``fields`` and add arrows. They must already be the radial and tangential
+    parts of the velocity: on a polar projection Cartesian ``(vx, vy)`` would point
+    every arrow the wrong way except at theta = 0. ``angles`` are the ticks around
+    the circle (None for none), and ``each(fig, i)`` is called while panel ``i`` is current.
 
-    Vector components, if given, must already be resolved into radial and
-    tangential parts — plotting Cartesian ``(vx, vy)`` on a polar projection
-    puts every arrow in the wrong direction except at theta = 0.
+    Returns the ``pygmt.Figure``.
     """
     import pygmt
 
-    field = np.asarray(field, dtype=float)
+    fields = [np.asarray(f, dtype=float) for f in fields]
     theta_deg = np.asarray(theta_deg, dtype=float)
     radius = np.asarray(radius, dtype=float)
-
+    columns = columns or len(fields)
+    rows = -(-len(fields) // columns)
     default_cmap, default_rev = SCM.get(kind, ("SCM/batlow", False))
     cmap = cmap or default_cmap
     reverse = default_rev if reverse is None else reverse
     label = label if label is not None else kind.replace("_", " ")
-
-    grid = to_grid(field, theta_deg, radius, name=label)
     region = [theta_deg.min(), theta_deg.max(), radius.min(), radius.max()]
     projection = f"P{width_cm}c"
-
     if series is None:
-        lo, hi = float(np.nanmin(field)), float(np.nanmax(field))
+        lo = min(float(np.nanmin(f)) for f in fields)
+        hi = max(float(np.nanmax(f)) for f in fields)
         if hi <= lo:
             hi = lo + 1.0
         series = [lo, hi, (hi - lo) / 50.0]
 
     fig = pygmt.Figure()
     pygmt.makecpt(cmap=cmap, series=series, reverse=reverse, background=True)
-    fig.grdimage(grid=grid, region=region, projection=projection,
-                 cmap=True, nan_transparent=True)
-    if contours is not None:
-        fig.grdcontour(grid=grid, region=region, projection=projection,
-                       levels=contours, pen="0.3p,gray30")
-
-    if u_r is not None and u_theta is not None:
-        s = int(every)
-        pick = (slice(s // 2, None, s), slice(s // 2, None, s))
-        TH, RR = np.meshgrid(np.radians(theta_deg), radius)
-        TH, RR = TH[pick], RR[pick]
-        ur = np.asarray(u_r)[pick]
-        ut = np.asarray(u_theta)[pick]
-        # Back to Cartesian: on this projection GMT measures a vector's angle
-        # on the page, anticlockwise from the horizontal.
-        vx = ur * np.cos(TH) - ut * np.sin(TH)
-        vy = ur * np.sin(TH) + ut * np.cos(TH)
-        angle, length, _ = _arrows(vx, vy, arrow_cm)
-        if angle is not None:
-            with pygmt.config(PROJ_LENGTH_UNIT="c"):
-                fig.plot(
-                    x=np.degrees(TH).ravel(), y=RR.ravel(),
-                    style=f"v0.15c+e+a40+gblack+n{0.5 * arrow_cm:g}c",
-                    direction=[angle.ravel(), length.ravel()],
-                    pen="0.4p,black", region=region, projection=projection,
-                )
-
-    fig.basemap(region=region, projection=projection, frame=["xa45f15", "ya0.25"])
-    if title:
-        fig.text(position="TC", text=title, font="12p,Helvetica-Bold",
-                 offset="0/0.7c", no_clip=True)
-    if stamp:
-        _fits(stamp, 9, 0.9 * width_cm, "stamp")
-        fig.text(position="BL", text=stamp, font="9p,Helvetica",
-                 offset="0.3c/0.3c", no_clip=True)
+    gap_cm = gap_cm if gap_cm is not None else 1.5 if angles else 0.5      # the ticks need room
+    step = width_cm + gap_cm
+    points = 9 if width_cm < 6 else 11
+    for i, field in enumerate(fields):
+        if i:
+            right, down = (1, 0) if i % columns else (1 - columns, 1)
+            fig.shift_origin(xshift=f"{right * step}c", yshift=f"{-down * step}c")
+        with pygmt.config(FONT_ANNOT_PRIMARY=f"{points - 2}p", MAP_ANNOT_OFFSET_PRIMARY="0.1c",
+                          MAP_TICK_LENGTH_PRIMARY="0.1c", FORMAT_GEO_MAP="+ddd"):
+            fig.grdimage(grid=to_grid(field, theta_deg, radius, name=label), region=region,
+                         projection=projection, cmap=True, nan_transparent=True)
+            if u_r is not None and u_theta is not None:
+                _polar_arrows(fig, theta_deg, radius, u_r[i], u_theta[i], every, arrow_cm)
+            fig.basemap(region=region, projection=projection, frame=[f"x{angles}"] if angles else "wsne")
+        if each is not None:
+            each(fig, i)
+        if stamps:
+            lines = [stamps[i]] if isinstance(stamps[i], str) else list(stamps[i])
+            for k, line in enumerate(lines):
+                _fits(line, points, 0.9 * width_cm * region[2] / region[3], "stamp")
+                bold = "-Bold" if k == 0 else ""
+                fig.text(position="MC", text=line, font=f"{points}p,Helvetica{bold}",
+                         offset=f"0c/{(0.5 * (len(lines) - 1) - k) * 0.045 * points:.3f}c", no_clip=True)
+    # The colour bar goes under the middle of the last row.
+    last = (len(fields) - 1) % columns
+    middle = (0.5 * (columns - 1) - last) * step
+    bar = min(0.6 * (columns * step - gap_cm), 12.0)
+    if rows > 1 and last < columns - 1:
+        fig.shift_origin(xshift=f"{middle}c")
+        middle = 0.0
+        fig.basemap(region=region, projection=projection, frame="+n")
     # No quotes around the label: GMT takes the rest of the modifier verbatim,
     # so quoting it puts literal quote marks on the colour bar.
     frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
-    fig.colorbar(frame=frame,
-                 position=f"JBC+w{0.55 * width_cm}c/0.35c+h+o0/1.2c")
+    fig.colorbar(position=f"JBC+w{bar}c/0.35c+h+o{middle}c/1.0c", frame=frame)
     return fig
+
+
+def _polar_arrows(fig, theta_deg, radius, u_r, u_theta, every, arrow_cm):
+    """Every ``every``-th velocity of a polar grid as an arrow, the longest ``arrow_cm`` long."""
+    import pygmt
+
+    s = int(every)
+    pick = (slice(s // 2, None, s), slice(s // 2, None, s))
+    TH, RR = np.meshgrid(np.radians(theta_deg), radius)
+    TH, RR = TH[pick], RR[pick]
+    ur, ut = np.asarray(u_r)[pick], np.asarray(u_theta)[pick]
+    # Back to Cartesian: on this projection GMT measures the angle of a vector on
+    # the page, anticlockwise from the horizontal.
+    angle, length, _ = _arrows(ur * np.cos(TH) - ut * np.sin(TH), ur * np.sin(TH) + ut * np.cos(TH), arrow_cm)
+    if angle is not None:
+        with pygmt.config(PROJ_LENGTH_UNIT="c"):
+            fig.plot(x=np.degrees(TH).ravel(), y=RR.ravel(),
+                     style=f"v0.15c+e+a40+gblack+n{0.5 * arrow_cm:g}c",
+                     direction=[angle.ravel(), length.ravel()], pen="0.4p,black")
