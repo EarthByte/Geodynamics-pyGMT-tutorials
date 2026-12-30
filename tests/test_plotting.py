@@ -6,6 +6,11 @@ guard: does it stay quiet on a good figure, and does it speak up on a bad one?
 The panels draw with pyGMT and are tested where pyGMT is installed.
 """
 
+import os
+import pathlib
+import subprocess
+import sys
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -264,6 +269,38 @@ def test_field_stack_draws_one_panel_per_field(tmp_path):
     fig.savefig(three, dpi=dpi)
     added = plt.imread(three).shape[0] - plt.imread(one).shape[0]
     assert added == pytest.approx(2 * (panel_cm + gap_cm) / 2.54 * dpi, abs=3)
+
+
+def test_a_format_with_a_name_changes_nothing_in_the_pictures(tmp_path):
+    """Two figures, drawn in turns, with pyGMT as it is and with the format spelled out."""
+    pytest.importorskip("pygmt")
+    script = """
+import sys
+import pygmt
+from geodynkit import plotting
+calls, call = [], pygmt.clib.Session.call_module
+pygmt.clib.Session.call_module = lambda self, module, args: calls.append((module, args)) or call(self, module, args)
+if sys.argv[1] == "named":
+    plotting.name_the_format()
+    plotting.name_the_format()                       # twice is once
+one, two = pygmt.Figure(), pygmt.Figure()
+for fig in (one, two, one):
+    fig.basemap(region=[0, 1, 0, 1], projection="X4c", frame=True)
+    fig.text(x=0.5, y=0.5, text="here")
+one.savefig("one.png", dpi=80), two.savefig("two.png", dpi=80)
+print(sorted({args[1] for module, args in calls if module == "figure"}))
+"""
+    root, found = str(pathlib.Path(__file__).resolve().parent.parent), {}
+    for way in ("plain", "named"):
+        (tmp_path / way).mkdir()
+        done = subprocess.run([sys.executable, "-c", script, way], cwd=tmp_path / way, capture_output=True, text=True,
+                              env={**os.environ, "PYTHONPATH": root})
+        assert done.returncode == 0, done.stderr[-2000:]
+        found[way] = done.stdout.strip()
+        assert sorted(f.name for f in (tmp_path / way).iterdir()) == ["one.png", "two.png"]
+    assert found == dict(plain="['-']", named="['-zpdf']")
+    for name in ("one.png", "two.png"):
+        assert np.array_equal(plt.imread(tmp_path / "plain" / name), plt.imread(tmp_path / "named" / name))
 
 
 def test_panels_span_the_box_for_nodes_and_for_cell_centres():
