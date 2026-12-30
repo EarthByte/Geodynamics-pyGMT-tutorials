@@ -13,72 +13,34 @@ env:
   PYGMT_USE_EXTERNAL_DISPLAY: "false"
 
 jobs:
-  count:
-    name: GMT ${{ matrix.gmt }}, spared ${{ matrix.spare }}
+  notebooks:
+    name: Notebooks, format ${{ matrix.format }}, ${{ matrix.lot }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        gmt: ["6.7.0", "6.5.0"]
-        spare: ["0", "1"]
-        include:
-          - {gmt: "6.7.0", python: "3.14"}
-          - {gmt: "6.5.0", python: "3.12"}
+        format: [named, dash]
+        lot: [1, 2]
     env:
-      SPARE: ${{ matrix.spare }}
+      PYTHONFAULTHANDLER: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Pin the versions
+      - name: As pyGMT does it
+        if: matrix.format == 'dash'
         shell: bash
         run: |
-          sed -e "s/- python>=.*/- python=${{ matrix.python }}/" -e "s/- pygmt>=.*/- pygmt>=0.19,<0.21\n  - gmt=${{ matrix.gmt }}/" -e "/upper bound so/d" -e "/the interpreter the/d" environment.yml > env.yml
+          sed -i 's/if sys.platform == "win32":/if sys.platform == "never":/' geodynkit/plotting.py
+          grep -n 'sys.platform ==' geodynkit/plotting.py
       - uses: conda-incubator/setup-miniconda@v3
         with:
-          environment-file: env.yml
+          environment-file: environment.yml
           activate-environment: geodyn-pygmt
           miniforge-version: latest
-      - name: Four copies for twelve minutes, twice
+      - name: Part 1 and T16, ten times
         run: |
-          python .github/windows/many.py 12 4
-          rm -f stress_*.txt
-          python .github/windows/many.py 12 4
-
-  where:
-    name: What else breaks, GMT ${{ matrix.gmt }}
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {gmt: "6.7.0", python: "3.14"}
-          - {gmt: "6.5.0", python: "3.12"}
-    env:
-      SPARE: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - name: Pin the versions
-        shell: bash
-        run: |
-          sed -e "s/- python>=.*/- python=${{ matrix.python }}/" -e "s/- pygmt>=.*/- pygmt>=0.19,<0.21\n  - gmt=${{ matrix.gmt }}/" -e "/upper bound so/d" -e "/the interpreter the/d" environment.yml > env.yml
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          environment-file: env.yml
-          activate-environment: geodyn-pygmt
-          miniforge-version: latest
-      - name: Every allocation on a page of its own
-        shell: pwsh
-        run: |
-          $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\python.exe"
-          New-Item -Path $key -Force | Out-Null
-          New-ItemProperty -Path $key -Name GlobalFlag -Value 0x02000000 -PropertyType DWord -Force | Out-Null
-          New-ItemProperty -Path $key -Name PageHeapFlags -Value 0x3 -PropertyType DWord -Force | Out-Null
-      - name: Draw under the page heap
-        run: |
-          CDB="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
-          PY=$(python -c "import sys; print(sys.executable)")
-          for i in 1 2; do
-            echo "############ run $i"
-            timeout 600 "$CDB" -G -c "g; .echo HERE; .lastevent; r; kn 24; ub @rip L14; u @rip L4; .echo THERE; q" "$PY" .github/windows/stress.py 5 2>&1 | tee run_$i.txt | sed -n '/^HERE/,/^THERE/p' | cut -c1-200 || true
-            tail -n 5 run_$i.txt | cut -c1-200
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "######## pass $i"
+            python -m pytest --nbmake --nbmake-timeout=300 -q Notebooks/T0[0-6]*.ipynb Notebooks/T16*.ipynb > pass_$i.txt 2>&1 || true
+            tail -n 1 pass_$i.txt
+            grep -n "^FAILED\|Windows fatal\|access violation\|  File .*pygmt.src" pass_$i.txt | head -20 || true
           done
-          tail -n 2 stress_*.txt || true
