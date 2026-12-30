@@ -171,7 +171,13 @@ Once the package is public:
 1. Go to **https://binderhub.rc.nectar.org.au/**
 2. Log in with AAF → University of Sydney → your UniKey.
 3. Point it at `https://github.com/EarthByte/Geodynamics-pyGMT-tutorials`,
-   branch `main`.
+   branch `main`. Or do both in one go with a launch link, which also opens the
+   notebook:
+   `https://binderhub.rc.nectar.org.au/v2/gh/EarthByte/Geodynamics-pyGMT-tutorials/main?urlpath=lab/tree/Notebooks/T07_gadopt_base_case.ipynb`
+
+A session starts in the home directory, and the repository is in it:
+`.binder/Dockerfile` copies it there, because a BinderHub adds nothing of the
+repository to a build that has a Dockerfile of its own.
 
 Nectar gives 16 GB RAM, 8 vCPU and 12-hour sessions, which is what makes it the
 right home for this — mybinder.org's 2 GB and one-CPU-hour cap would not survive

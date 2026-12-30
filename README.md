@@ -228,8 +228,9 @@ is one of the releases that can lose a kernel's first cell, and the image runs
 
 `tools/image-checks/check_image.sh <image>` checks an image, built locally or
 pulled: the whole stack imports in one interpreter, the image is fit to start
-on a BinderHub, it carries no stray CA certificates, and its packages are the
-pinned ones. Followed by JupyterHub versions (`check_image.sh <image> 6.3.0
+on a BinderHub, it carries no stray CA certificates, its packages are the pinned
+ones, and `.binder/Dockerfile`, built on it as a BinderHub would, opens on the
+notebooks. Followed by JupyterHub versions (`check_image.sh <image> 6.3.0
 5.6.0`), it also starts the image's notebook server behind a real Hub of each
 version, logs in through it, loads JupyterLab's scripts and runs a cell in each
 of 151 kernels, started one after another.

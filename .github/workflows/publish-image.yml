@@ -5,8 +5,8 @@ name: Publish container image
 # The order is the point. Each architecture's image is first pushed by digest
 # only -- a digest is not a name anyone pulls. It is then checked on a clean
 # runner of its own architecture (tools/image-checks/check_image.sh: imports,
-# BinderHub readiness, trust store, pinned packages, and a launch behind a real
-# JupyterHub). Only when both architectures pass does the last job give the
+# BinderHub readiness, trust store, pinned packages, a session that opens on the
+# notebooks, and a launch behind a real JupyterHub). Only when both architectures pass does the last job give the
 # pair its tag. A failed check leaves every existing tag where it was, so a tag
 # that exists is an image that passed.
 #
