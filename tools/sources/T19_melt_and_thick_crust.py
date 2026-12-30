@@ -491,9 +491,9 @@ assert far["600 °C, melt weakens"][1] < 0.3 * far["600 °C, melt weakens"][0]
 #
 # Eastern Tibet comes down to the lowlands in two ways. Clark & Royden (2000) read a strong
 # lower crust under its steep margins, and under the gentle ones a crust a thousand times
-# less viscous. Its relief is public, and `pygmt.grdtrack` cuts profiles across any line, so
-# the margins can be measured just as the models were. The grid has a point every ten
-# arc-minutes, or 18 km (`tools/eastern_tibet.py` says where it comes from).
+# less viscous. Its relief is public (ETOPO1; NOAA National Geophysical Data Center, 2009), and
+# `pygmt.grdtrack` cuts profiles across any line, so the margins can be measured just as the
+# models were. The grid has a point every ten arc-minutes, or 18 km (Uieda, 2022).
 
 # %%
 relief = xr.open_dataset("../tools/eastern_tibet.nc")["relief"].astype(float) / 1e3
@@ -628,6 +628,9 @@ assert margin(*surfaces["Longmen Shan"]) < 100 < 400 < southeast
 # western Sichuan, China. *Geoenergy Science and Engineering*, 228, 212009.
 # https://doi.org/10.1016/j.geoen.2023.212009
 #
+# NOAA National Geophysical Data Center (2009). *ETOPO1 1 arc-minute global relief model* [Data
+# set]. https://doi.org/10.7289/V5C8276M
+#
 # Penney, C., & Copley, A. (2021). Lateral variations in lower crustal strength control the
 # temporal evolution of mountain ranges: Examples from south-east Tibet. *Geochemistry,
 # Geophysics, Geosystems*, 22(2), e2020GC009092. https://doi.org/10.1029/2020GC009092
@@ -635,6 +638,5 @@ assert margin(*surfaces["Longmen Shan"]) < 100 < 400 < southeast
 # Rey, P. F., Teyssier, C., & Whitney, D. L. (2010). Limit of channel flow in orogenic
 # plateaux. *Lithosphere*, 2(5), 328–332. https://doi.org/10.1130/L114.1
 #
-# The relief is that of ETOPO1 (NOAA National Geophysical Data Center, 2009,
-# https://doi.org/10.7289/V5C8276M), as gridded by Uieda, L. (2022), *Earth: Topography grid
-# at 10 arc-minute resolution* [Data set], Zenodo, https://doi.org/10.5281/zenodo.5882203.
+# Uieda, L. (2022). *Fatiando a Terra data: Earth – topography grid at 10 arc-minute
+# resolution* [Data set]. Zenodo. https://doi.org/10.5281/zenodo.5882203

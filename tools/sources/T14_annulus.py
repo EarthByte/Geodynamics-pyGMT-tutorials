@@ -52,7 +52,8 @@ RMIN, RMAX = AN.RMIN, AN.RMAX
 #
 # The annulus lies between the radii $r_{\min} = 1.22$ and $r_{\max} = 2.22$. It is one unit
 # deep, like the boxes, and the ratio of its radii is that of the Earth's core and surface.
-# The base is at a temperature of 1, the surface at 0, and both slip freely.
+# The base is at a temperature of 1, the surface at 0, and both slip freely. This is the test
+# case of Davies et al. (2022), whose equations and elements the model uses.
 #
 # **Its boundaries differ in length.** The surface is $r_{\max}/r_{\min} = 1.82$ times longer
 # than the base. In a steady state the heat that comes in at the base leaves at the

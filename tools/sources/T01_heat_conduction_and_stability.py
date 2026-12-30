@@ -288,8 +288,5 @@ plotting.finish(fig)
 # *Mathematical Proceedings of the Cambridge Philosophical Society*, 43(1),
 # 50–67. https://doi.org/10.1017/S0305004100023197
 #
-# Gerya, T. (2019). *Introduction to Numerical Geodynamic Modelling* (2nd ed.).
-# Cambridge University Press. https://doi.org/10.1017/9781316534243
-#
 # Turcotte, D. L., & Schubert, G. (2014). *Geodynamics* (3rd ed.). Cambridge
 # University Press. https://doi.org/10.1017/CBO9780511843877

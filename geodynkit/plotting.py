@@ -302,17 +302,15 @@ def _box_length(c):
 
 
 def box_frame(xlabel="distance (km)", ylabel="depth (km)",
-              xa=None, xf=None, ya=None, yf=None, title=""):
+              xa=None, xf=None, ya=None, yf=None):
     """Readable wrapper around GMT's ``-B`` syntax.
 
     Passing ``None`` for the tick intervals lets GMT choose them, which is
-    usually right and keeps notebooks uncluttered. The suite's figures carry
-    no title; ``title`` remains for the notebooks not yet brought to that rule.
+    usually right and keeps notebooks uncluttered.
     """
     xspec = f"xa{xa}f{xf}" if xa is not None else "xaf"
     yspec = f"ya{ya}f{yf}" if ya is not None else "yaf"
-    sides = f"WSne+t{title}" if title else "WSne"
-    return [sides, f"{xspec}+l{xlabel}", f"{yspec}+l{ylabel}"]
+    return ["WSne", f"{xspec}+l{xlabel}", f"{yspec}+l{ylabel}"]
 
 
 # --------------------------------------------------------------------------
@@ -419,7 +417,7 @@ def field_panel(field, x, z, kind="temperature", label=None,
                 vx=None, vz=None, every=10, stamp=None, width_cm=15.0,
                 xlabel="distance (km)", ylabel="depth (km)",
                 depth_down=True, interpolation="n", cmap=None, reverse=None,
-                height_cm=None, title=""):
+                height_cm=None):
     """Build one publication-grade panel: raster + contours + arrows + colourbar.
 
     ``kind`` picks a sensible Crameri colour map from :data:`SCM`; override
@@ -458,7 +456,7 @@ def field_panel(field, x, z, kind="temperature", label=None,
         grid=grid, region=region, projection=projection, cmap=True,
         interpolation=interpolation,   # "n" shows the real model cells
         nan_transparent=True,          # masks sticky air / inactive cells
-        frame=box_frame(xlabel, ylabel, title=title),
+        frame=box_frame(xlabel, ylabel),
     )
 
     if contours is not None:

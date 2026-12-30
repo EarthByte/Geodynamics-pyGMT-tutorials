@@ -61,8 +61,9 @@ YEAR = 86400 * 365.25
 # ## 1. What the lithosphere is made of
 #
 # Three layers, 100 km in all: 17.5 km of upper crust with the creep strength of
-# wet quartzite, 17.5 km of lower crust (wet anorthite) and mantle lithosphere
-# (dry olivine). `geodynkit.lithosphere` holds their flow laws, derived there
+# wet quartzite (Gleason & Tullis, 1995), 17.5 km of lower crust (wet anorthite,
+# Rybacki et al., 2006) and mantle lithosphere (dry olivine, Hirth & Kohlstedt,
+# 2003). `geodynkit.lithosphere` holds their flow laws, derived there
 # from the laboratory constants, and the friction, cohesion and weakening that go
 # with them, after Naliboff & Buiter (2015).
 #

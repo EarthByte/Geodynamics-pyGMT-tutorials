@@ -282,3 +282,12 @@ def test_panels_span_the_box_for_nodes_and_for_cell_centres():
         fig = plotting.field_stack([field, field], coords, coords, label="f")
         assert np.allclose(fig.region, [0.0, 500.0, 0.0, 500.0])
 
+
+def test_no_panel_takes_a_title():
+    """What a figure shows is said in the text beside it."""
+    import inspect
+
+    for name in plotting.__all__:
+        thing = getattr(plotting, name)
+        if inspect.isfunction(thing):
+            assert "title" not in inspect.signature(thing).parameters, name

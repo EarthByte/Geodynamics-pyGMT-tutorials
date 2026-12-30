@@ -56,7 +56,8 @@ G, H, U0, MU0 = 9.81, 100e3, 0.25e-2 / (86400 * 365.25), 1e22    # the driver's 
 # ## 1. A free surface needs rock to have a weight
 #
 # G-ADOPT adds one unknown to velocity and pressure, the height $\eta$ of the
-# surface, and two statements about it. The surface moves with the rock,
+# surface, and two statements about it (Kramer et al., 2012). The surface moves with
+# the rock,
 #
 # $$\frac{\partial \eta}{\partial t} = \mathbf{u}\cdot\mathbf{n},$$
 #
