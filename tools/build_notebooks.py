@@ -165,7 +165,7 @@ def main():
             # same thing everywhere. Building from the repo root instead let
             # those paths be wrong-but-harmless here and broken elsewhere.
             client = NotebookClient(nb, timeout=args.timeout,
-                                    kernel_name="python3",
+                                    kernel_name="python3", record_timing=False,
                                     resources={"metadata": {"path": str(OUT)}})
             try:
                 client.execute()
