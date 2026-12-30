@@ -1,430 +1,408 @@
 # %% [markdown]
-# # T18 — Cold and hot orogens: the same convergence at four Moho temperatures
+# # T18 — Cold and hot mountains: what the temperature of a plate makes of them
 #
 # **Cluster F — Part 5, orogens.** Requires the container.
 #
-# T17 built one mountain belt, on one lithosphere. This notebook builds four,
-# and changes a single number between them: the temperature at the Moho. The
-# walls move at the same speed for the same time, the crust is the same crust,
-# and the same 32 km of convergence goes into each.
+# T13 pushed a plate until it was a mountain belt, and T17 took the belt apart. This
+# notebook builds four belts and changes one number between them, the temperature at
+# the Moho, from the 450 °C of an old continent to the 850 °C of the country behind a
+# subduction zone. The crust is the same, and the walls move at the same speed for the
+# same time.
 #
-# What comes out is not one belt at four sizes. The coldest plate shortens over
-# a broad zone and sits on a shallow, flat-bottomed root. The next two break
-# along a single shear zone that dips through the crust, one side riding over
-# the other. The hottest folds its crust into a narrow, upright keel, pushes it
-# into the asthenosphere, and stands half as high. Between 450 and 850 °C the
-# root doubles in depth and the mountain above it halves.
-#
-# The Moho temperature is the axis along which the regime diagrams of
-# continental collision are drawn (Toussaint, Burov & Jolivet 2004; Burov & Yamato 2008),
-# and it is the first thing to settle about any orogen: T16 showed that it is
-# mostly a matter of how long the crust has been thick.
+# Two things about each plate can be worked out from its strength envelope before any
+# model runs: the force that shortens it (T13) and the stiffness with which it bends
+# (T17). The models have to agree with both. Put next to each other, the two numbers
+# also say which plates fold when they are pushed and which ones pile up, and that can
+# be compared with collision models that others have run, and with what gravity says
+# about the plates of Canada and India.
 #
 # ## Learning objectives
 #
-# 1. Turn a Moho temperature into a geotherm, a plate thickness and a strength profile, and predict from the profile where a lithosphere will give way.
-# 2. Describe a deformed lithosphere with numbers: how wide, how one-sided, how deep, and how much of its topography the plate is holding up.
-# 3. Use an invariant as a check: say what the thermal state cannot change, and confirm that it did not.
-# 4. Read a model result against published regime boundaries, and say what the comparison is and is not worth.
+# 1. Turn a temperature at the Moho into a geotherm, a force and a stiffness.
+# 2. Test both predictions on four models.
+# 3. Read the stiffness of a plate off the shape of its surface.
+# 4. Say when a plate that is pushed will fold and when it will thicken.
+# 5. Compare the elastic thickness of models with that of continents, and explain the
+#    difference.
 #
 # ## Prerequisites and runtime
 #
-# * T17 (the floating box and its measures). **Requires the container.**
-# * **Measured runtime: about 23 minutes on two cores.** Four model runs,
-#   two at a time; with four cores and `JOBS = 4` they run together.
+# * T13 (the force) and T17 (the bent plate). **Requires the container.**
+# * **Measured runtime: about 10 minutes** on two cores. Four model runs.
 
 # %%
 # === USER CONFIGURATION ===
-MOHO_C = (450.0, 550.0, 700.0, 850.0)   # temperature at the Moho, °C
-NX, NY = 96, 24
-WIDTH_KM = 400.0       # the box of T17
-STEPS = 40             # 32 km of convergence at the timestep cap below
-DT_MAX = 4e-3
+MOHO_C = (450, 550, 700, 850)     # temperature at the Moho, °C
 CRUST_KM = 35.0
-JOBS = 2               # model runs side by side; each uses one core
+NX, NY = 128, 32                  # cells across and down a box of 400 km by 100 km
+DT = 5e-3                         # longest timestep, in units of H/U0 = 40 Myr
+STEPS = 40                        # 8 Myr, in which the walls move by 40 km
 
 # %%
-import json
 import os
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, lithosphere as LI
+from geodynkit import flexure as FL, launch, lithosphere as LI, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_orogen_case.py")
 COLUMN = LI.scaled_column(CRUST_KM)
-RHO_M = COLUMN[-1].density
-COLOURS = ("C0", "C2", "C1", "C3")           # cold to hot
-
-
-def driver(*args):
-    """Run the orogen driver and return its RESULT dict."""
-    cmd = [sys.executable, DRIVER, *map(str, args)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-
-
-def finish(fig):
-    """Lay the figure out, check that no lettering collides, and show it."""
-    fig.tight_layout()
-    plotting.check_text(fig)
-    plt.show()
-
+YEAR = 86400 * 365.25
+RATE = 0.5e-2 / YEAR / 400e3          # mean strain rate: 5 mm/yr across 400 km
+DAMPER = 3e21                         # Pa s, the regularisation of T10
+AVAILABLE = 7.0                       # TN/m, what holds up Tibet (T13)
+COLOUR = dict(zip(MOHO_C, ("C0", "C2", "C1", "C3")))
 
 # %% [markdown]
-# ## 1. One number for the thermal state
+# ## 1. One number for the heat of a plate
 #
-# Give a lithosphere its Moho temperature and the rest follows. The crust
-# conducts with its own heat production, which fixes the heat flow at the
-# surface and what is left of it at the Moho; the mantle beneath carries that
-# remainder down a straight line until it meets the adiabat, and the depth at
-# which it does is the base of the plate. So a hot Moho does not mean a hot
-# mantle. It means a *thin plate* over the same mantle — young lithosphere, or
-# lithosphere that has lately lost its lower part — and a cold Moho means an
-# old, thick one.
+# Give a plate the temperature at its Moho and the rest follows. The heat production of
+# the crust fixes how much heat flows at the surface and how much of it comes up through
+# the Moho. The mantle brings that much up along a straight geotherm, and where the
+# geotherm meets the adiabat, there the plate ends. A hot Moho, then, says nothing about
+# hot mantle. It belongs to a thin plate on the same mantle as everywhere.
 #
-# `lithosphere.plate_geotherm` does that arithmetic, and
-# `lithosphere.strength_envelope` turns the result into the stress each depth
-# can support at a strain rate of 10⁻¹⁵ s⁻¹: friction where the rock is cold,
-# creep where it is hot, whichever is less.
+# The strength envelope of a plate that is pushed gives the rest: its area is the force
+# that shortens the plate, and the layers that break before they flow are the sheets
+# that bend. A stack of sheets is as stiff as one sheet of thickness
+# $(h_1^3 + h_2^3 + h_3^3)^{1/3}$ (T17, section 7).
 
 # %%
-depth = np.linspace(0.0, 100.0, 401)
-plates = {}
-print(f"{'Moho':>8} {'surface heat flow':>18} {'plate':>8} {'strength':>10} "
-      f"{'of which mantle':>16}")
-for T in MOHO_C:
-    Tz, info = LI.plate_geotherm(depth, T + 273.15, COLUMN)
-    env = LI.strength_envelope(depth, column=COLUMN, temperature=Tz)
-    total = np.trapezoid(env["strength_MPa"], depth) * 1e9 / 1e12      # TN/m
-    below = depth >= CRUST_KM
-    mantle = np.trapezoid(env["strength_MPa"][below], depth[below]) * 1e9 / 1e12
-    plates[T] = dict(T=Tz, env=env, info=info, strength=total, mantle=mantle)
-    print(f"{T:>5.0f} °C {1e3 * info['surface_heat_flow']:>12.0f} mW/m2 "
-          f"{info['lithosphere_km']:>5.0f} km {total:>5.1f} TN/m {100 * mantle / total:>14.0f}%")
+z = np.linspace(0.0, 100.0, 2001)
 
-# %%
+
+def predict(moho_c, faster=1.0):
+    """What a strength envelope says about a pushed plate, from its temperature at the Moho."""
+    T, info = LI.plate_geotherm(z, moho_c + 273.15, COLUMN)
+    env = LI.strength_envelope(z, strain_rate=RATE * faster, column=COLUMN, temperature=T,
+                               mode="shortening", damper=DAMPER / faster)
+    layers = LI.breaking_layers(env, COLUMN)
+    return SimpleNamespace(
+        T=T, plate_km=info["lithosphere_km"], heat_flow=1e3 * info["surface_heat_flow"],
+        strength=env["strength_MPa"], layers=layers, elastic_km=FL.stack(layers),
+        force=np.trapezoid(env["strength_MPa"], z) * 1e9 / 1e12)              # TN/m
+
+
+plates = {t: predict(t) for t in MOHO_C}
+print(f"{'Moho':>6} {'heat flow':>12} {'plate':>8} {'force':>11} {'in the mantle':>14}   "
+      f"{'layers that break':>18} {'as stiff as':>12}")
+for t, p in plates.items():
+    below = z >= CRUST_KM
+    mantle = np.trapezoid(p.strength[below], z[below]) / np.trapezoid(p.strength, z)
+    print(f"{t:3d} °C {p.heat_flow:6.0f} mW/m2 {p.plate_km:5.0f} km {p.force:6.1f} TN/m "
+          f"{100 * mantle:12.0f} %   {'  '.join(f'{h:3.0f}' for h in p.layers):>15} km "
+          f"{p.elastic_km:9.0f} km")
+assert plates[850].force < 0.1 * plates[450].force
+assert plates[850].elastic_km < 0.45 * plates[450].elastic_km
+
 fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.6), sharey=True)
-for T, colour in zip(MOHO_C, COLOURS):
-    ax[0].plot(plates[T]["T"] - 273.15, depth, colour, lw=1.8, label=f"{T:.0f} °C")
-    ax[1].plot(plates[T]["env"]["strength_MPa"], depth, colour, lw=1.8)
-for a, letter in zip(ax, "ab"):
+for t, p in plates.items():
+    ax[0].plot(p.T - 273.15, z, COLOUR[t], lw=1.8, label=f"{t} °C")
+    ax[1].plot(p.strength, z, COLOUR[t], lw=1.8)
+for a in ax:
     a.axhline(CRUST_KM, color="0.4", lw=0.8, ls="--")
     a.axhline(CRUST_KM / 2, color="0.7", lw=0.8)
-    a.text(0.96, 0.93, letter, transform=a.transAxes, ha="right", fontweight="bold")
     a.grid(alpha=0.3)
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400), ylim=(100, 0))
-ax[1].set(xlabel="strength (MPa)", xlim=(0, None))
+ax[1].set(xlabel="strength when pushed (MPa)", xlim=(0, None))
 ax[0].legend(fontsize=9, frameon=False, loc="lower left", title="Moho at")
-finish(fig)
+plotting.letter(ax)
+plotting.finish(fig)
 
 # %% [markdown]
-# **(a)** The four geotherms and **(b)** the stress each lithosphere supports at
-# 10⁻¹⁵ s⁻¹. The dashed line is the Moho and the grey line the base of the upper
-# crust.
+# The dashed line is the Moho, the grey one the base of the upper crust. Between 450 and
+# 850 °C the plate loses fifteen sixteenths of its strength, and loses it from below. In
+# the coldest plate the mantle is the strongest part. At 550 °C its strong layer is down
+# to six kilometres, at 700 °C it is gone, and at 850 °C the lower crust has gone the
+# same way and only the upper nine kilometres are left.
 #
-# The table and panel (b) are the prediction, and they are made before any
-# solver runs. Warming the Moho from 450 to 850 °C takes four-fifths of the
-# plate's strength away, and takes it from the bottom up. At 450 °C the mantle
-# is the strong layer: it carries nearly two-thirds of the total, it is brittle
-# to 50 km, and the plate is thicker than the box. At 550 °C it still carries a
-# third. At 700 °C it carries 3%, and at 850 °C nothing: the plate is 58 km
-# thick and the Moho has asthenosphere 23 km beneath it. The crust changes far
-# less — an upper crust that is strong to about 10 km in every case, over a
-# lower crust whose strong top thins as it warms.
+# The stiffness falls as well, but by much less, from 24 km to 9. Keep the two apart. The
+# force is the sum of all that is strong. The stiffness goes with the cube of the
+# thickness, so the thickest sheet decides and the thin ones hardly count.
 #
-# So the runs have two questions to answer: what a crust does when it is
-# shortened on a strong mantle, and what it does with nothing under it but its
-# own lower half.
-
-# %% [markdown]
-# ## 2. Four runs
+# ## 2. Four belts
 #
-# The box is T17's, floor open, 400 km wide, with the same weak patch at its
-# centre to say where the belt is to form. Only `--moho-c` changes. The runs
-# know nothing of each other, so `JOBS` of them go at once.
+# The box is that of T13, and so is the weak patch in the middle that says where the
+# belt is to form.
 
 # %%
-common = ("--nx", NX, "--ny", NY, "--width-km", WIDTH_KM, "--steps", STEPS,
-          "--dt-max", DT_MAX, "--crust-km", CRUST_KM, "--base", "open")
-with ThreadPoolExecutor(JOBS) as pool:
-    started = {T: pool.submit(driver, *common, "--moho-c", T,
-                              "--out", f"t18_{T:.0f}.npz") for T in MOHO_C}
-runs = {T: job.result() for T, job in started.items()}
-data = {T: np.load(f"t18_{T:.0f}.npz") for T in MOHO_C}
-x, z = data[MOHO_C[0]]["x_km"], data[MOHO_C[0]]["depth_km"]
-
-for T, r in runs.items():
-    note = "" if r["failure"] is None else f"   STOPPED: {r['failure'][:60]}"
-    print(f"Moho {T:.0f} °C: {r['steps_completed']}/{r['steps_requested']} steps, "
-          f"{r['shortening_percent']:.1f}% shortening, {r['seconds'] / 60:.0f} min{note}")
+runs = launch.launch_all(DRIVER, {
+    f"Moho {t}": dict(moho_c=t) for t in MOHO_C
+}, mode="shortening", base="open", width_km=400, crust_km=CRUST_KM, nx=NX, ny=NY,
+   dt_max=DT, steps=STEPS, max_iters=80, seed_mode="centre", seed_km=10)
+runs = {t: runs[f"Moho {t}"] for t in MOHO_C}
+assert all(r.result["failure"] is None for r in runs.values())
+assert all(r.result["steps_not_converged"] == 0 for r in runs.values())
 
 # %%
-letters = "abcd"
+def interfaces(fig, i):
+    """Draw the base of the upper crust and the Moho on panel i."""
+    f = runs[MOHO_C[i]].fields
+    for key in ("upper_km", "moho_km"):
+        fig.plot(x=f["x_km"], y=f[key], pen="0.8p,white")
+
+
+x, depth = runs[450].fields["x_km"], runs[450].fields["depth_km"]
 fig = plotting.field_stack(
-    [data[T]["strain"] for T in MOHO_C], x, z,
-    stamps=[f"{letters[i]}  {T:.0f} °C" for i, T in enumerate(MOHO_C)],
-    kind="strain_rate", label="plastic strain", series=[0, 2.5, 0.05],
-    each=lambda fig, i: fig.grdcontour(
-        grid=plotting.to_grid(data[MOHO_C[i]]["density"], x, z),
-        levels=[2800, 3100], pen="0.9p,white"),
-    width_cm=17.0)
+    [np.log10(r.fields["strain_rate"]) for r in runs.values()], x, depth,
+    stamps=[f"{letter}  Moho at {t} °C" for letter, t in zip("abcd", MOHO_C)],
+    kind="strain_rate", series=[-16.5, -14.3, 0.05], each=interfaces,
+    label="log@-10@- strain rate", unit="1/s", width_cm=16.0)
 fig.show()
 
 # %% [markdown]
-# Accumulated plastic strain after 32 km of convergence, coldest Moho at the
-# top. The white lines are the base of the upper crust and the Moho.
+# The white lines are the base of the upper crust and the Moho after eight million years.
+# In all four plates the crust has broken along shear zones that dip towards the middle.
+# What the rest of the plate does is different every time. The coldest one bends: its
+# Moho is a wave as wide as the box, and the mantle under the two swells is shortened
+# hardest where the bend squeezes it. In the hottest one the mantle flows evenly from
+# one wall to the other, takes no notice of the belt, and the Moho sags only under
+# the belt itself.
+#
+# ## 3. How hard they are to push
 
 # %%
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 5.8), sharex=True)
-for T, colour in zip(MOHO_C, COLOURS):
-    ax[0].plot(x, data[T]["topography_km"], colour, lw=1.6, label=f"{T:.0f} °C")
-    ax[1].plot(x, data[T]["moho_km"], colour, lw=1.6)
-ax[0].axhline(0.0, color="k", lw=0.6)
-ax[1].axhline(CRUST_KM, color="k", lw=0.6, ls=":")
-ax[0].set(ylabel="surface (km)")
-ax[1].set(xlabel="distance (km)", ylabel="Moho depth (km)")
-ax[1].invert_yaxis()
-ax[0].legend(fontsize=9, frameon=False, loc="upper right", ncols=2, title="Moho at")
-for axis, letter in zip(ax, "ab"):
-    axis.text(0.012, 0.9, letter, transform=axis.transAxes, fontweight="bold")
-    axis.grid(alpha=0.3)
-finish(fig)
+fig, a = plt.subplots(figsize=(7.6, 4.2))
+print(f"{'Moho':>6} {'estimate':>9} {'first step':>11} {'after 8 Myr':>12}   (TN/m)")
+for t, r in runs.items():
+    time = np.array([s["time_myr"] for s in r.steps])
+    push = np.array([s["force_tn_m"] for s in r.steps])
+    a.semilogy(time, push, COLOUR[t], lw=1.8, label=f"{t} °C")
+    a.plot(0, plates[t].force, "o", color=COLOUR[t], ms=6, mfc="white", clip_on=False, zorder=5)
+    print(f"{t:3d} °C {plates[t].force:9.1f} {push[0]:11.1f} {push[-1]:12.1f}")
+    assert 0.65 < push[0] / plates[t].force < 1.02 and push[-1] > 1.05 * push[0]
+a.axhline(AVAILABLE, color="k", lw=1.2, ls=":")
+a.text(7.9, AVAILABLE * 1.04, "around Tibet", ha="right", va="bottom", fontsize=9)
+a.set(xlabel="time (Myr)", ylabel="force (TN/m)", xlim=(0, 8), ylim=(3, 200))
+a.set_yticks([5, 10, 20, 50, 100, 200], labels=["5", "10", "20", "50", "100", "200"])
+a.grid(alpha=0.3)
+a.legend(fontsize=9, frameon=False, ncols=4, loc="upper center", title="Moho at")
+plotting.finish(fig)
+assert runs[850].steps[-1]["force_tn_m"] < AVAILABLE < runs[700].steps[0]["force_tn_m"]
 
 # %% [markdown]
-# **(a)** The surface and **(b)** the Moho of the four models; the dotted line is
-# the Moho they all started with.
+# The open circles are the estimates of section 1. The cold plates start within ten
+# percent of them. The hot ones start lower, because the models have a weak patch and the
+# estimate has none: a plate whose strength is all in its crust loses more to a patch of
+# weak crust.
 #
-# **At 450 °C** the upper crust breaks in a narrow zone at the weak patch, but
-# beneath it the lower crust and the mantle shorten across a hundred
-# kilometres. The Moho goes down by 11 km on a broad, flat-bottomed root, the
-# surface stands 5 km high above it, and 130 km to either side the surface
-# rises again by 2 km.
+# Every one of the four gets harder to push as it thickens, as T13 found for its own. And
+# only the hottest stays below what plates can do. The other three are mountains that a
+# model can build and plates cannot, unless something weaker than a random patch is there
+# to start with. It is the hot regions behind subduction zones that are made into
+# mountain belts (Hyndman, 2019).
 #
-# **At 550 °C** — T17's plate, to within 11 °C — the lithosphere fails along
-# one shear zone that dips through the whole crust. One side overrides the
-# other, the root is lopsided, and the basin on one side of the belt is twice
-# as deep as the basin on the other.
+# ## 4. How stiff they are
 #
-# **At 700 °C** the same kind of zone is steeper and confined to the lower
-# crust, and the root below it is narrow, with one wall nearly vertical.
-#
-# **At 850 °C** the asymmetry is gone again. The crust thickens in an upright
-# keel, straight down into the asthenosphere, and the surface above it rises
-# less than 3 km, between two moats nearly as deep as the ridge is high.
-
-# %% [markdown]
-# ## 3. Four measures
-#
-# "Narrow", "one-sided" and "deep" are words. Each has a number.
-#
-# * **Width**, twice. $W_{50}$ of T12 is the fraction of the box that holds
-#   half of the plastic strain added; small is localised. The same number is
-#   taken for the crust added — the Moho depth plus the surface height, less
-#   the 35 km the crust started with. The two need not agree. Plastic strain
-#   records rock that yielded, and rock that crept leaves none.
-# * **One-sidedness.** Fold the strain added, summed down each column, about the
-#   centre of the box and compare the two halves:
-#   $\sum |f(x) - f(L - x)| / \sum (f(x) + f(L - x))$. Zero is a mirror image,
-#   one is a belt entirely on one side.
-# * **Root**: how far the Moho has gone below where it started.
-# * **Support**: the height of the summit against the height at which the
-#   summit's own column would float (T17, section 7). The difference is what
-#   something other than buoyancy is doing there.
+# T17 fitted a bent plate to the surface of one belt. The load is the thickening of the
+# crust, the push is what the model recorded, and two numbers are looked for, the
+# rigidity of the plate and the part of the thickening that would stand on top of it.
 
 # %%
-def w50(profile):
-    """The fraction of the box that holds half of a non-negative profile along x."""
-    share = np.sort(profile / profile.sum())[::-1]
-    return float((np.searchsorted(np.cumsum(share), 0.5) + 1) / share.size)
-
-
-def measures(d):
-    strain = np.maximum(d["strain"] - d["strain_initial"], 0.0).sum(axis=0)
-    topo, iso = d["topography_km"], d["isostatic_km"]
-    crust = np.maximum(d["moho_km"] + topo - CRUST_KM, 0.0)
-    near = np.abs(d["x_km"] - 0.5 * WIDTH_KM) <= 50.0
-    summit = int(topo.argmax())
-    return dict(width_strain=w50(strain), width_crust=w50(crust),
-                near=float(np.trapezoid(crust[near], d["x_km"][near])
-                           / np.trapezoid(crust, d["x_km"])),
-                mirror=float(np.abs(strain - strain[::-1]).sum()
-                             / (strain + strain[::-1]).sum()),
-                root=float(d["moho_km"].max() - CRUST_KM),
-                summit=float(topo[summit]), floats=float(iso[summit]))
-
-
-table = {T: measures(data[T]) for T in MOHO_C}
-print(f"{'Moho':>8} {'W50, strain':>12} {'W50, crust':>11} {'within 50 km':>13} "
-      f"{'one-sided':>10} {'root':>6} {'summit':>8} {'floats at':>10}")
-for T in MOHO_C:
-    m = table[T]
-    print(f"{T:>5.0f} °C {m['width_strain']:>12.3f} {m['width_crust']:>11.3f} "
-          f"{100 * m['near']:>12.0f}% {m['mirror']:>10.2f} {m['root']:>3.0f} km "
-          f"{m['summit']:>5.1f} km {m['floats']:>7.1f} km")
-
-# %%
-fig, ax = plt.subplots(1, 4, figsize=(11, 3.3))
-panels = ((("width_strain", "plastic strain"), ("width_crust", "crust added"), "$W_{50}$"),
-          (("mirror", None), None, "one-sidedness"),
-          (("root", None), None, "root (km)"),
-          (("summit", "summit"), ("floats", "where it would float"), "height (km)"))
-for a, (filled, hollow, label), letter in zip(ax, panels, "abcd"):
-    values = [table[T][filled[0]] for T in MOHO_C]
-    a.plot(MOHO_C, values, "k-", lw=1.0, zorder=1)
-    a.scatter(MOHO_C, values, c=COLOURS, s=45, zorder=2, label=filled[1])
-    if hollow:
-        values = [table[T][hollow[0]] for T in MOHO_C]
-        a.plot(MOHO_C, values, "k--", lw=1.0, zorder=1)
-        a.scatter(MOHO_C, values, facecolors="white", edgecolors=COLOURS, s=45,
-                  zorder=2, label=hollow[1])
-        a.legend(fontsize=9, frameon=False)
-    a.set(xlabel="Moho temperature (°C)", ylabel=label, ylim=(0, None))
-    a.set_title(letter, loc="left", fontweight="bold", fontsize=10)   # panel letter
+fig, ax = plt.subplots(2, 2, figsize=(11, 6.0), sharex=True, sharey=True)
+bent, swell = {}, {}
+print(f"{'':>6} {'elastic thickness (km)':^24}   {'the bent plate':^20}   {'the swells stand at (km)':^26}")
+print(f"{'Moho':>6} {'model':>12} {'envelope':>11}   {'misfit':>9} {'explained':>10}   "
+      f"{'model':>12} {'plate':>13}")
+for a, (t, r) in zip(ax.flat, runs.items()):
+    f = r.fields
+    h, N = f["topography_km"], r.steps[-1]["force_tn_m"] * 1e12
+    p = bent[t] = FL.fit_plate(f["x_km"], h, FL.thickening(f, COLUMN), push=N)
+    a.plot(f["x_km"], h, "k-", lw=2, label="the model")
+    a.plot(f["x_km"], p.surface_km, color=COLOUR[t], lw=1.7, label="bent plate")
     a.grid(alpha=0.3)
-finish(fig)
+
+    # Beyond its trough the surface of a line load goes as exp(-ax) cos(bx + c), with
+    # b^2 = sqrt(rho g / 4 D) + N / 4 D. The first swell is half a wave from the load.
+    b = np.sqrt(np.sqrt(3300 * 9.81 / (4 * p.D)) + N / (4 * p.D))
+    trough = np.argmin(np.where(f["x_km"] < 200, h, np.inf))
+    swell[t] = 200.0 - f["x_km"][np.argmax(h[:trough])], np.pi / b / 1e3
+    print(f"{t:3d} °C {p.elastic_km:12.0f} {plates[t].elastic_km:11.0f}   {p.misfit_km:6.2f} km "
+          f"{100 * p.explained:8.0f} %   {swell[t][0]:12.0f} {swell[t][1]:13.0f}")
+    assert p.explained > 0.75 and abs(p.elastic_km - plates[t].elastic_km) < 4.5
+    assert abs(swell[t][0] / swell[t][1] - 1) < 0.25
+for a in ax[1]:
+    a.set(xlabel="distance (km)", xlim=(0, 400))
+for a in ax[:, 0]:
+    a.set(ylabel="height (km)", ylim=(-6, 7))
+ax[0, 0].legend(fontsize=9, frameon=False, loc="upper center")
+plotting.letter(ax, [f"Moho at {t} °C" for t in MOHO_C])
+plotting.finish(fig)
 
 # %% [markdown]
-# The measures against Moho temperature: **(a)** width of the deforming zone,
-# by plastic strain (filled) and by crust added (open); **(b)** one-sidedness;
-# **(c)** depth of the root below the original Moho; **(d)** height of the
-# summit (filled) and the height at which its column would float (open).
+# One equation covers all four surfaces. The elastic thickness goes from 25 km in the
+# coldest plate to 5 km in the hottest, and what the envelope promised is right to within
+# four kilometres each time.
 #
-# **The two widths disagree, and the disagreement is a result.** By plastic
-# strain the deforming zone narrows steadily, sixfold from the coldest plate to
-# the hottest. By where the crust went, the coldest plate is the wide one —
-# two-thirds of its new crust lies within 50 km of the centre, against
-# four-fifths for the others — and from 550 °C up the width hardly changes.
-# Plastic strain goes on narrowing because less and less of the lithosphere
-# yields: in the hot plates everything below the upper crust creeps, and creep
-# leaves no plastic strain to count. T12 warned about trusting a width measured
-# on one field. Here are two fields, and they answer different questions.
+# The stiffness can be read off the surface with a ruler. The colder the plate, the
+# farther the swells stand from the range, from 150 km down to 50. The last column gives
+# the distance that the theory of a line load on a plate asks for, with the push
+# included, and the models keep to it. In front of a real mountain belt the swell is the
+# outer edge of the foreland basin. That is why stiff plates have wide and shallow
+# basins, like the Ganges, and weak ones narrow and deep basins, like that of the
+# Apennines (Watts, 1992).
 #
-# **One-sidedness peaks in the middle.** The coldest and the hottest plate
-# deform as mirror images about the patch; the two between them pick a side. A
-# single dipping shear zone needs a strong layer to move as a block and a weak
-# one beneath for it to move on. The cold plate has nothing weak above 50 km,
-# and the hot one has no block.
+# ## 5. Fold or thicken?
 #
-# **The root deepens and the mountain shrinks.** The root goes from 11 km at
-# 450 °C to 20 km at 700 and 850 °C, while the summit drops from 5–6 km to
-# under 3. Panel (d) shows what separates them. At 450 and 550 °C the summit
-# stands 3 km above the height at which its own column would float: a narrow
-# peak over a broad root, held up by the strength of the plate, as in T17. At
-# 700 °C that margin has halved. At 850 °C it is negative. The summit is
-# 0.8 km *below* where it would float — nothing holds this belt up, and the
-# keel beneath it is being pushed into the asthenosphere faster than buoyancy
-# can bring it back.
-
-# %% [markdown]
-# ## 4. Verification: what the temperature cannot change
+# Look at panel (a) again. The highest ground of the coldest model is not its mountain
+# belt. It is on the swells, 150 km away, and the belt stands at the bottom of a valley
+# between them. This plate is on the point of folding.
 #
-# The four belts look nothing alike, and one thing about them has to be
-# identical. The walls pushed the same crust into each box, and each box floats.
-# Whatever shape the thickening takes, the *mean* height of the surface is set
-# by how much crust was added and by two densities (T17, section 6) — the
-# temperature of the plate is not in that sum.
+# An elastic plate folds without any load when it is pushed harder than
+#
+# $$N_c = 2\sqrt{D\,\rho_m g} ,$$
+#
+# and short of that, a push $N$ makes waves of the width in which it would fold
+# $1/(1 - N/N_c)$ times as deep as the load alone does. A plate that is being shortened is
+# pushed with all of its strength. So the envelope can answer the question of this
+# section by itself: is the strength of a plate more than its stiffness can bear?
 
 # %%
-strain = runs[MOHO_C[0]]["shortening_percent"] / 100
-by_hand = sum(strain * layer.thickness_km * (1 - layer.density / RHO_M)
-              for layer in COLUMN[:-1])
-print(f"mean surface height by hand: {by_hand:+.3f} km\n")
-print(f"{'Moho':>8} {'mean surface':>13} {'mean floating height':>21} {'highest':>9}")
-for T in MOHO_C:
-    r = runs[T]
-    print(f"{T:>5.0f} °C {r['topography_mean_km']:>+10.3f} km {r['isostatic_mean_km']:>+18.3f} km "
-          f"{r['topography_km'][1]:>+6.1f} km")
-means = np.array([runs[T]["topography_mean_km"] for T in MOHO_C])
-peaks = np.array([runs[T]["topography_km"][1] for T in MOHO_C])
-print(f"\nspread of the mean:    {100 * np.ptp(means) / means.mean():.0f}% of its value")
-print(f"spread of the highest: {100 * np.ptp(peaks) / peaks.mean():.0f}%")
+moho = np.arange(400, 901, 12.5)
+fig, a = plt.subplots(figsize=(7.8, 4.4))
+a.axvspan(500, 650, color="0.9", zorder=0)
+a.text(575, 0.06, "models of Toussaint et al.\nthat fold", ha="center", fontsize=9)
+ratio = {}
+for faster, ls, name in ((1, "-", "5 mm/yr across 400 km"), (10, "--", "ten times as fast")):
+    ratio[faster] = np.array([(q := predict(t, faster)).force * 1e12
+                              / FL.critical_push(FL.rigidity(q.elastic_km)) for t in moho])
+    a.plot(moho, ratio[faster], "k", ls=ls, lw=1.6, label=f"from the envelope, {name}")
+for t, r in runs.items():
+    measured = r.steps[-1]["force_tn_m"] * 1e12 / FL.critical_push(bent[t].D)
+    a.plot(t, measured, "o", color=COLOUR[t], ms=8, label="the four models" if t == 450 else None)
+    print(f"Moho at {t} °C: pushed with {100 * measured:3.0f} % of what folds the plate; "
+          f"waves are {1 / (1 - measured):4.1f} times as deep as without a push")
+a.axhline(1.0, color="0.5", lw=0.8)
+a.set(xlabel="temperature at the Moho (°C)", ylabel="strength / push that folds",
+      xlim=(400, 900), ylim=(0, 1.35))
+a.grid(alpha=0.3)
+a.legend(fontsize=9, frameon=False, loc="upper right")
+plotting.finish(fig)
+
+near = moho[ratio[1] > 0.85]
+print(f"\nfrom the envelope, within 15 % of folding: Moho between {near.min():.0f} and {near.max():.0f} °C")
+assert ratio[1][moho == 700][0] < 0.5 and 0.9 < ratio[1].max() < 1.05
+assert 480 < moho[ratio[1].argmax()] < 530
 
 # %% [markdown]
-# The mean height of the surface is the same in the four models to within 3%,
-# while the summit varies by 65%; and the floating height agrees with the
-# estimate by hand to the same 3%, for the reasons T17's section 7 gives. The
-# thermal state decided where the crust went — how wide, how deep, on which
-# side — and had no say in how much of it stands above the reference level.
+# Up to a Moho temperature of some 560 °C a plate is about as strong as it takes to fold
+# it. Then the mantle drops out and takes the strength along, and what is left is still
+# rather stiff for its strength: such a plate shortens long before it can fold. **Cold
+# plates fold and hot plates thicken**, and the change comes within a hundred degrees.
+# (The four models scatter about the curve. $N_c$ goes with the elastic thickness to the
+# power of 1.5, so three kilometres more or less in section 4 show here.)
 #
-# That is what makes it a check and not an observation. Had one mean been out
-# of line, the run would have lost or gained crust, or its base would not have
-# been floating, however reasonable its pictures looked.
+# Toussaint et al. (2004) let models of whole continents collide and sorted the results
+# by the same two things, the temperature at the Moho and the speed. Theirs fold when the
+# Moho is at 500 to 650 °C and thicken above that. They were made to converge much faster
+# than the ones here, at centimetres a year, and the dashed curve shows what speed does:
+# rock that creeps is stronger then, and the change moves to hotter plates. Below 550 °C
+# and above some 5 cm/yr their plates find a third way, and one slides under the other.
+# This box has no such option. It has no old plate boundary to slide on, and its walls
+# are only 400 km apart.
+#
+# ## 6. The plates of Canada and India
+#
+# What is known about real plates? Their stiffness shows in the gravity field, which
+# tells how the roots of the topography are spread out, and their temperature in the heat
+# that flows out of them. In western Canada both have been measured. The Moho of the
+# Cordillera is at 800–850 °C and that of the shield next to it at about 450 °C (Hyndman,
+# 2019), and the elastic thickness goes from 20–40 km on the one side to 100 km and more
+# on the other (Flück et al., 2003).
+
+# %%
+curve = np.array([predict(t).elastic_km for t in moho])
+sheets = np.array([predict(t).layers.sum() for t in moho])
+fig, a = plt.subplots(figsize=(7.8, 4.4))
+for (t0, t1), (e0, e1), name, where in (((800, 850), (20, 40), "Cordillera", 47),
+                                        ((430, 470), (100, 140), "Canadian Shield", 150)):
+    a.fill_between([t0, t1], e0, e1, color="C4", alpha=0.35, lw=0)
+    a.text(0.5 * (t0 + t1), where, name, ha="center", fontsize=9)
+a.semilogy(moho, sheets, "0.55", lw=1.4, ls="--", label="all strong layers in one piece")
+a.plot(moho, curve, "k-", lw=1.6, label="strong layers that slide on each other")
+for t in MOHO_C:
+    a.plot(t, bent[t].elastic_km, "o", color=COLOUR[t], ms=8,
+           label="the four models" if t == 450 else None)
+a.set(xlabel="temperature at the Moho (°C)", ylabel="elastic thickness (km)",
+      xlim=(390, 910), ylim=(4, 240))
+a.set_yticks([5, 10, 20, 50, 100, 200], labels=["5", "10", "20", "50", "100", "200"])
+a.grid(alpha=0.3, which="both")
+a.legend(fontsize=9, frameon=False, loc="lower left")
+plotting.finish(fig)
+
+print(f"from cold to hot the elastic thickness falls by a factor of "
+      f"{bent[450].elastic_km / bent[850].elastic_km:.1f} in the models and of {120 / 30:.0f} in Canada")
+print(f"in one piece, the strong layers of the coldest plate would make {plates[450].layers.sum():.0f} km")
 
 # %% [markdown]
-# ## 5. Against the published regimes
+# The trend is the same, by the same factor of four or five. The numbers are not. Every
+# plate of this notebook is about four times thinner than its counterpart in Canada.
 #
-# Toussaint, Burov & Jolivet (2004) ran lithosphere-scale collision models
-# across Moho temperature and convergence rate and found four ways for
-# convergence to be taken up: stable subduction of one plate under the other,
-# shortening by pure-shear thickening, shortening by large-scale folding, and
-# gravitational instability of the mantle lithosphere. Subduction needed a Moho
-# below about 550 °C *and* convergence faster than 4–5 cm/yr. Folding was
-# favoured between 500 and 650 °C, pure-shear thickening above 650 °C, and
-# instability took over above 800 °C. Burov & Yamato (2008) extend the same
-# experiments.
+# There are three reasons, and each says something about elastic thickness. The
+# lithosphere of the shield reaches down to 200–250 km (Hyndman, 2019), and that of the
+# coldest plate here to 126, with the same temperature at the Moho. The mantle under the
+# shield is cold and strong to a greater depth. Then, the layers of a quiet continent may
+# be welded to each other and bend as one. In these models the weak base of each layer
+# lets the next one slide, which costs up to half of the thickness (dashed line against
+# full line). And a plate that is being shortened has spent its strength already. All
+# that is strong in it is about to break, and little is left to resist a bend. Burov &
+# Diament (1995) worked this out for real belts and found that a large one takes 30 to
+# 80 % off the elastic thickness of the plate that it bends.
 #
-# This box converges at half a centimetre a year, a tenth of the rate
-# subduction needed, so on that map none of the four runs should subduct. None
-# does: nothing here goes down as a slab. Beyond that the comparison has to be
-# made with care in both directions.
+# India shows it on the way into the Himalaya. In the foreland its elastic thickness is
+# 40 to 100 km, and under the plateau of Tibet, where the crust is thick and hot, it is
+# below 20 (Jordan & Watts, 2005).
 #
-# **Where the two agree.** Shortening is taken up by thickening in every run;
-# the coldest plate shortens in bulk, mantle and all, and the hottest thickens
-# its crust in place, symmetrically, in a structure that points straight down.
+# ## What this leaves out
 #
-# **What this box cannot show.** Folding is a train of waves, and a 400 km box
-# holds one and a half wavelengths of anything a plate does at that scale. The
-# rises 130 km either side of the cold belt may be the start of a fold train or
-# the forebulges of T17; this model cannot tell them apart. Gravitational
-# instability needs a root that is denser than what lies beneath it, and here
-# density depends on material alone — the keel of the 850 °C run goes down
-# because it is pushed, not because it is heavy.
-#
-# **What is the box's own.** The two middle runs take up their shortening on a
-# single dipping shear zone, where the published diagram has folding. That may
-# be the plate, or it may be a box too short to fold with a weak patch to break
-# at. A wider box and a noisier seed would say (see "Extend this").
-#
-# A regime diagram is drawn from models far larger than this one and run far
-# longer. What a small box can do is show, in half an hour, that the axis the
-# diagram is drawn along is the right one: change the Moho temperature and
-# nothing else, and the same convergence builds a different mountain.
-
-# %% [markdown]
-# ## What this model leaves out
-#
-# * **A slab.** Convergence here is symmetric at the walls and nothing is
-#   subducted; the published regime "stable subduction" has no counterpart in
-#   this box, however cold the plate.
-# * **Thermal buoyancy.** Density depends on material, not temperature. A cold
-#   thickened root is no heavier than the mantle beside it, so nothing drips
-#   for the reason drips happen; where the mantle sinks here, it is pushed.
-# * **Melt.** The hottest lithosphere has a lower crust above its solidus from
-#   the first step, and the model does not know. T19 does.
-# * **Erosion, and time.** 32 km of convergence in 6.4 Myr is the first act of
-#   an orogeny. The regime diagrams are drawn after hundreds of kilometres.
+# * **A plate that goes under.** Real cold plates do not fold for long. They slide under
+#   their neighbour along the boundary that brought them together.
+# * **The weight of cold rock.** Density depends on the rock alone here. The thickened
+#   mantle of a cold plate would be heavy enough to sink, and at Moho temperatures above
+#   800 °C Toussaint et al. (2004) see the mantle lithosphere drip off.
+# * **Melt.** The lower crust of the hottest plate is above its solidus from the start.
+#   T19 lets it melt.
 #
 # ## Extend this
 #
-# * Add 600 and 650 to `MOHO_C`. Is the change from one style to the next a step or a slope, and in which of the measures does it show first?
-# * Run the coldest and the hottest plate at four times the rate (`"--rate-cm-yr", 1.0` in `common`; the same forty steps then cover 1.6 Myr). Which one changes its style?
-# * Seed with noise instead of a weak patch (`"--seed-mode", "random"`). The patch says *where*; does it also decide *how*?
-# * Section 4 says the mean cannot change. Find something else that cannot, state it before you look, and check it.
-# * For the hottest plate, put the solidus of T16 on panel (a) of section 1. How much of the crust is above it before any shortening?
+# * Pull the coldest plate instead of pushing it (`mode="extension"`). Work out its elastic
+#   thickness first; `predict` needs one word changed. Is it stiffer or softer than the
+#   pushed one, and does the fit to its surface agree?
+# * Give the coldest plate twice the room (`width_km=800`, `nx=256`, and walls twice as
+#   fast, `rate_cm_yr=0.5`, for 80 steps). Do the swells stay where they are? Does another
+#   trough appear beyond them, and are the waves as wide as $2\pi\,(D/\rho_m g)^{1/4}$ says?
+# * Make the crust 45 km thick and draw the curve of section 5 again. For which plates is
+#   the strength more than what folds them? Run one of those and measure its ratio as in
+#   section 5. Is the plate stiffer than its envelope said?
+#
+# **Next:** T19 starts from a plateau that is thick and hot already, and lets its crust
+# melt.
 #
 # ## References
 #
-# * Burov, E. & Yamato, P. (2008). Continental plate collision, P–T–t–z conditions and unstable vs. stable plate dynamics: insights from thermo-mechanical modelling. *Lithos* 103, 178–204. https://doi.org/10.1016/j.lithos.2007.09.014
-# * Toussaint, G., Burov, E. & Jolivet, L. (2004). Continental plate collision: unstable vs. stable slab dynamics. *Geology* 32, 33–36. https://doi.org/10.1130/G19883.1
+# Burov, E. B., & Diament, M. (1995). The effective elastic thickness (Te) of continental
+# lithosphere: What does it really mean? *Journal of Geophysical Research*, 100(B3),
+# 3905–3927. https://doi.org/10.1029/94JB02770
 #
-# **Next:** T19 starts from an orogen that is already thick and hot, and lets
-# its crust melt.
+# Flück, P., Hyndman, R. D., & Lowe, C. (2003). Effective elastic thickness Te of the
+# lithosphere in western Canada. *Journal of Geophysical Research*, 108(B9), 2430.
+# https://doi.org/10.1029/2002JB002201
+#
+# Hyndman, R. D. (2019). Mountain building orogeny in precollision hot backarcs: North
+# American Cordillera, India-Tibet, and Grenville Province. *Journal of Geophysical
+# Research: Solid Earth*, 124(2), 2057–2079. https://doi.org/10.1029/2018JB016697
+#
+# Jordan, T. A., & Watts, A. B. (2005). Gravity anomalies, flexure and the elastic
+# thickness structure of the India–Eurasia collisional system. *Earth and Planetary
+# Science Letters*, 236(3–4), 732–750. https://doi.org/10.1016/j.epsl.2005.05.036
+#
+# Toussaint, G., Burov, E., & Jolivet, L. (2004). Continental plate collision: Unstable
+# vs. stable slab dynamics. *Geology*, 32(1), 33–36. https://doi.org/10.1130/G19883.1
+#
+# Watts, A. B. (1992). The effective elastic thickness of the lithosphere and the evolution
+# of foreland basins. *Basin Research*, 4(3–4), 169–178.
+# https://doi.org/10.1111/j.1365-2117.1992.tb00043.x
