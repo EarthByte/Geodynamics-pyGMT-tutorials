@@ -1,9 +1,10 @@
 """The launcher the container notebooks use, tried on a script of three lines."""
 
+import os
 
 import pytest
 
-from geodynkit.launch import command_line, launch, launch_all
+from geodynkit.launch import THREADS, command_line, launch, launch_all, workers
 
 SCRIPT = '''
 import argparse, json, numpy as np
@@ -53,7 +54,6 @@ def test_a_model_that_fails_says_why(script, tmp_path):
 
 
 def test_a_model_is_read_back_only_if_nothing_has_changed(script, tmp_path):
-    import os
     folder = str(tmp_path / "runs")
     first = launch(script, "m", folder=folder, power=2)
     stamp = os.path.getmtime(tmp_path / "runs" / "m.log")
@@ -70,7 +70,6 @@ def test_a_model_is_read_back_only_if_nothing_has_changed(script, tmp_path):
 
 
 def test_a_model_runs_again_if_the_state_it_started_from_has_changed(tmp_path):
-    import os
     script = tmp_path / "model.py"
     script.write_text(SCRIPT.replace('ap.add_argument("--out")', 'ap.add_argument("--out"); ap.add_argument("--start")'),
                       encoding="utf-8")
@@ -93,3 +92,13 @@ def test_a_model_runs_again_if_the_state_it_started_from_has_changed(tmp_path):
     assert not again()
     (tmp_path / "runs" / "m.npz").unlink()
     assert again()
+
+
+def test_workers_use_one_thread_each_and_leave_no_trace(monkeypatch):
+    """Processes whose linear algebra all runs on all cores can keep each other waiting for hours."""
+    monkeypatch.setenv(THREADS[0], "7")
+    before = dict(os.environ)
+    with workers(2) as pool:
+        assert list(pool.map(os.getenv, THREADS)) == ["1"] * len(THREADS)
+        assert pool.submit(os.getpid).result() != os.getpid()
+    assert dict(os.environ) == before

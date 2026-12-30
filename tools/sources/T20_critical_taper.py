@@ -45,7 +45,6 @@ RAINY, RAIN = 15, 0.1           # the one that section 6 puts in the rain, and w
 
 # %%
 import sys
-from concurrent.futures import ProcessPoolExecutor
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -54,7 +53,7 @@ import xarray as xr
 from scipy.optimize import brentq
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, sandbox
+from geodynkit import launch, plotting, sandbox
 
 tan = lambda degrees: np.tan(np.radians(degrees))  # noqa: E731
 SLOPE = {base: sandbox.critical_slope(FRICTION, base) for base in BASES}
@@ -160,7 +159,7 @@ for friction in (20, 30, 40):
 
 # %%
 near = np.array([0.85, 0.93, 0.98, 1.02, 1.07, 1.15])      # slopes to try, as a fraction of the critical one
-with ProcessPoolExecutor() as pool:
+with launch.workers() as pool:                             # several at a time, one on each core
     tries = {base: pool.map(sandbox.rides, near * SLOPE[base], [FRICTION] * 6, [base] * 6) for base in BASES}
     arrives = {base: np.array(list(found)) for base, found in tries.items()}
 
@@ -200,7 +199,7 @@ def options(base, slope):
 
 
 stages = UNTIL * np.array([1 / 8, 1 / 4, 1 / 2, 1])
-with ProcessPoolExecutor() as pool:
+with launch.workers() as pool:
     dry = {base: pool.submit(sandbox.experiment, UNTIL, stages=stages, **options(base, SLOPE[base])) for base in BASES}
     wet = pool.submit(sandbox.experiment, 2 * UNTIL, stages=[2 * UNTIL], rain=RAIN, **options(RAINY, SLOPE[RAINY]))
     dry, wet = {base: run.result() for base, run in dry.items()}, wet.result()

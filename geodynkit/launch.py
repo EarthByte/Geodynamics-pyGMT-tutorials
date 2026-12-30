@@ -13,18 +13,26 @@ between the cores (T08 measures it).
     run.fields["strain_rate"]      the final state, arrays on a regular grid
     run.steps[-1]["time"]          the record, one dictionary per timestep
     run.states[10]["strain_rate"]  the state after step 10, if it was kept
+
+Models written in NumPy are functions of this library, and `workers` is what runs
+several of those side by side.
 """
 
 import json
+import multiprocessing
 import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import numpy as np
 
-__all__ = ["command_line", "launch", "launch_all"]
+__all__ = ["command_line", "launch", "launch_all", "workers"]
+
+#: What the libraries under NumPy ask for the number of threads they may use.
+THREADS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
 
 
 def command_line(options):
@@ -129,3 +137,33 @@ def launch_all(script, cases, jobs=None, reuse=None, **shared):
                                      **{**shared, **options})
                    for name, options in cases.items()}
         return {name: run.result() for name, run in waiting.items()}
+
+
+@contextmanager
+def workers(jobs=None):
+    """A pool of processes for calculations in NumPy that take seconds or more.
+
+        with workers() as pool:
+            runs = [pool.submit(sandbox.experiment, 20.0, base=b) for b in (5, 10, 15)]
+            runs = [run.result() for run in runs]
+
+    There is one process per core, and eight at most, unless ``jobs`` says
+    otherwise. The linear algebra under NumPy would like to use every core itself,
+    and when several processes do that at once their threads keep each other
+    waiting until seconds have become hours. So each worker is told to use one
+    thread. A worker reads that while it starts, and for this reason it is a new
+    interpreter and not a copy of this one. The functions that it is given have
+    to come from a module: it does not know what the notebook has defined.
+    """
+    before = {name: os.environ.get(name) for name in THREADS}
+    os.environ.update(dict.fromkeys(THREADS, "1"))
+    try:
+        with ProcessPoolExecutor(jobs or min(8, os.cpu_count() or 1),
+                                 mp_context=multiprocessing.get_context("spawn")) as pool:
+            yield pool
+    finally:
+        for name, value in before.items():
+            if value is None:
+                del os.environ[name]
+            else:
+                os.environ[name] = value
