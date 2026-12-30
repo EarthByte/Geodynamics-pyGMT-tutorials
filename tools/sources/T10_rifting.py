@@ -69,7 +69,8 @@ YEAR = 86400 * 365.25
 # The base of the column is held at the temperature of the mantle adiabat,
 # 1340 °C, and the surface heat flow follows from that. Before running anything,
 # look at the **strength envelope**: how much differential stress each depth can
-# carry when the column is stretched at the rate of the model.
+# carry when the column is stretched at the rate of the model. (Squeezed, the same
+# column is stronger where it breaks. T13 comes to that.)
 
 # %%
 column = LI.scaled_column(CRUST_KM)
@@ -101,7 +102,7 @@ ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400))
 ax[1].plot(env["brittle_MPa"], z, "C3--", lw=1, label="breaking")
 ax[1].plot(env["ductile_MPa"], z, "C0--", lw=1, label="creep")
 ax[1].plot(env["strength_MPa"], z, "k-", lw=2, label="the weaker of the two")
-ax[1].set(xlabel="differential stress (MPa)", xlim=(0, 1500))
+ax[1].set(xlabel="differential stress (MPa)", xlim=(0, 1200))
 ax[1].legend(fontsize=8, frameon=False, loc="lower right")
 for a in ax:
     a.set_ylim(100, 0)
@@ -116,9 +117,9 @@ plotting.finish(fig)
 # rising where creep becomes the easier way to deform, and from there it falls
 # steeply with temperature. That crossing is a **brittle–ductile transition**, and
 # this column has three of them, one in each layer. Between the strong parts lie
-# two weak ones, at the base of the upper crust and at the base of the lower
-# crust. Crust and mantle are therefore coupled only loosely, and the thicker or
-# hotter the crust, the looser it gets. T12 makes an experiment of that.
+# two weaker ones, at the base of the upper crust and at the base of the lower
+# crust, and the hotter the crust, the weaker they are. T12 makes an experiment of
+# that.
 #
 # ## 2. One timestep
 #
@@ -264,8 +265,8 @@ fig.show()
 #
 # $$w \approx \frac{\eta_d\,\Delta V}{\Delta\sigma}$$
 #
-# With $\Delta V$ = 2.5 mm/yr and $\Delta\sigma$ = 25 MPa that gives a length to
-# compare with the cells:
+# With $\Delta V$ = 2.5 mm/yr and $\Delta\sigma$ = 25 MPa, about what rock loses
+# three kilometres down, that gives a length to compare with the cells:
 
 # %%
 dV, dsigma = RATE_CM_YR * 1e-2 / YEAR, 25e6
