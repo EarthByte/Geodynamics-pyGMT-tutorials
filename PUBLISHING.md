@@ -1,6 +1,6 @@
 # Releasing the container image
 
-The notebooks from T07 on run in `ghcr.io/earthbyte/geodyn-pygmt`, an image that holds
+The notebooks that use G-ADOPT run in `ghcr.io/earthbyte/geodyn-pygmt`, an image that holds
 Firedrake, G-ADOPT, pyGMT, pyGPlates and a plate reconstruction. This page says how a new
 version of it is made, checked and published. Changing a notebook does not need one.
 

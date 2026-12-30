@@ -53,7 +53,8 @@ One process at a time, with solvers written in NumPy and short enough to read:
 ### Part 2: research tools
 
 The same convection problem with [G-ADOPT](https://gadopt.org), a finite-element code for
-geodynamics built on Firedrake. From here on the notebooks need [the container](#the-container).
+geodynamics built on Firedrake. Notebooks that use it need [the container](#the-container), and those are
+all that follow except T16, T20 and T22.
 
 | | Notebook | Runtime |
 |---|---|---|
