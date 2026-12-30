@@ -297,7 +297,7 @@ for (d, n), r in study.items():
     print(f"{d:>8} {n:6d} {width[d, n]:23.1f} km {stretching(state(r))[1].max():26.1f}")
 
 assert abs(width["3e21", 96] / width["3e21", 64] - 1.0) < 0.03
-assert width["1e21", 96] < 0.97 * width["1e21", 64] < 0.97 * 0.95 * width["1e21", 32]
+assert width["1e21", 96] < 0.97 * width["1e21", 64] < 0.97 * width["1e21", 32]
 assert width["3e21", 96] > 1.4 * width["1e21", 96]
 
 # %%
@@ -322,8 +322,8 @@ plotting.finish(fig)
 # So the damper is part of the model, and it goes together with the mesh. The
 # cookbook this set-up comes from uses $10^{21}$ Pa s, which needs cells of a
 # kilometre or less. For cells of 3 km the driver's default is
-# $3\times10^{21}$ Pa s. The price is a rift two thirds wider than the smaller
-# damper gives on the finest mesh here. That price can be stated and measured,
+# $3\times10^{21}$ Pa s. The price is a rift that is wider by 60 % than the smaller
+# damper makes it on the finest mesh here. That price can be stated and measured,
 # which cannot be said of a result that belongs to the mesh.
 #
 # ## 5. How the flow is found
@@ -344,7 +344,8 @@ plotting.finish(fig)
 # one, so the mean of several incompressible flows is incompressible too.
 #
 # Each iteration costs one linear solve. The iteration ends when one more of them
-# changes the velocity by less than one part in ten thousand.
+# changes the velocity by less than one part in ten thousand and the pressure by less
+# than one part in a thousand.
 
 # %%
 plain = runs["plain iteration"]
@@ -356,7 +357,7 @@ for a, step in zip(ax, (0, SHOW - 1)):
     a.axhline(1e-4, color="k", ls=":", lw=1)
     a.set_xlabel("iteration")
     a.grid(alpha=0.3)
-ax[0].set_ylabel("relative change in velocity")
+ax[0].set_ylabel("change from one solve to the next")
 ax[0].legend(fontsize=8, frameon=False)
 plotting.letter(ax, ["first step", f"step {SHOW}"])
 plotting.finish(fig)
@@ -370,22 +371,31 @@ last = plain.steps[SHOW - 1]["residuals"]
 shrink = (last[-1] / last[-11]) ** 0.1
 print(f"\nplain iteration, step {SHOW}: each change is {shrink:.2f} of the one before, so the "
       f"changes still to come\nadd up to {shrink / (1 - shrink):.0f} times the last one")
-assert sum(count["accelerated"]) < 0.7 * sum(count["plain"])
+assert sum(count["accelerated"]) < 0.5 * sum(count["plain"])
 assert all(s["converged"] for s in rift.steps)
-assert 4 < shrink / (1 - shrink) < 20
+assert 4 < shrink / (1 - shrink) < 60
 
 # %% [markdown]
 # The plain iteration closes in on the answer at a steady rate, a straight line on
-# these axes. The accelerated one starts badly: far from the solution the problem
-# is not linear at all, and weights that assume it is throw some of the early
-# iterates off. Then it overtakes. Over ten steps it needs about half the number
-# of solves, which is where most of the computing time goes. Later steps start
-# from the flow of the step before, so they begin closer and take fewer.
+# these axes. The accelerated one does no better at first: far from the solution the
+# problem is not linear at all, and weights that assume it is are of little use. After
+# five iterations it pulls ahead. Over ten steps it needs less than half the number of
+# solves, which is where most of the computing time goes. Later steps start from the
+# flow of the step before, so they begin closer and take fewer.
 #
 # A change below the tolerance does not mean an error below the tolerance. The
 # printed line adds up what the plain iteration still had ahead of it when it
 # stopped. That is another reason to prefer the method that gets there faster:
 # its last change says more about what is left.
+#
+# None of this helps if the iteration has nothing to settle on. The pressure of a
+# solution has ripples one cell long wherever the viscosity jumps. Friction turns
+# them into ripples of the yield stress, which are ripples of the viscosity, and the
+# next pressure is rippled again. In a warm plate like this one they die out. In a
+# cold, strong one they never do, and the flow goes on changing by one part in a
+# thousand for as long as one cares to iterate. The driver therefore gives friction
+# the pressure averaged over 3 km. What presses the two sides of a shear zone together
+# is the pressure of the zone, and that is not a matter of one cell.
 #
 # ## 6. How long the model may run
 #
@@ -460,6 +470,9 @@ assert 1.0 < t[k] < 2.2 and w[-1] > 1.5 * w[k]
 #   (`rng=1`) put it somewhere else?
 # * Give rock a memory that saturates later or weakens less: `weakest=0.5`. Is
 #   half of the weakening enough for a rift?
+# * Take a cold plate (`moho_c=450`) and push it (`mode="shortening"`), for one step,
+#   with `pressure_scale_km=0` and with the default of 3. Plot the residuals of both,
+#   and the pressure along a line through the plate.
 #
 # **Next:** T11 takes the level top away and lets the surface move. The rift gets
 # a basin, the rock gets a weight, and the lithosphere has something to float on.

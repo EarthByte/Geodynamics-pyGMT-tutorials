@@ -136,7 +136,7 @@ def mean(profile, x):
 rest = runs["at rest"].fields
 z = rest["depth_km"]
 weight = LI.lithostatic_pressure(z, column)
-total = rest["total_pressure"].mean(axis=1)            # what the yield stress is given
+total = rest["total_pressure"].mean(axis=1)            # what the yield stress is worked out from
 solver = total - RHO_MANTLE * G * z * 1e3              # what the Stokes solve returned
 
 right, wrong = solver + RHO_MANTLE * G * z * 1e3, solver + weight
