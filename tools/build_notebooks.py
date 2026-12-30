@@ -71,6 +71,25 @@ def build(path):
     return nb
 
 
+def join_prints(nb):
+    """Put what a cell has printed back into one piece.
+
+    A kernel sends printed text whenever it finds the time, and a viewer sets every
+    piece apart, so a table comes out with gaps in it, at other rows each time.
+    """
+    for cell in nb.cells:
+        if cell.cell_type != "code":
+            continue
+        joined = []
+        for out in cell.outputs:
+            last = joined[-1] if joined else None
+            if last and out.output_type == last.output_type == "stream" and out.name == last.name:
+                last.text += out.text
+            else:
+                joined.append(out)
+        cell.outputs = joined
+
+
 def keep_outputs(nb, dest):
     """Copy outputs from the executed notebook at ``dest`` into ``nb``.
 
@@ -129,6 +148,7 @@ def main():
                 failures.append((src.stem, problem + "; re-execute instead"))
                 print(f"{src.stem}: {problem}")
                 continue
+            join_prints(nb)
             nbformat.write(nb, dest)
             print(f"  refreshed the text of {dest.relative_to(ROOT)}, outputs kept")
             continue
@@ -158,6 +178,7 @@ def main():
                 continue
             print(f"  ok in {time.time() - t0:.1f}s")
 
+        join_prints(nb)
         nbformat.write(nb, dest)
         print(f"  wrote {dest.relative_to(ROOT)}")
 

@@ -7,6 +7,7 @@ rules for figures, and that text and reference list belong together.
 """
 
 import ast
+import json
 import re
 import sys
 from fnmatch import fnmatch
@@ -47,6 +48,15 @@ def test_the_parts_that_every_notebook_has(path):
     code = cells(path, "code")
     assert "# === USER CONFIGURATION ===" in code[0] or "# === USER CONFIGURATION ===" in code[1]
     assert any("assert " in body for body in code), "a notebook checks its own results"
+
+
+@every
+def test_printed_text_is_in_one_piece(path):
+    """A table that was printed in several goes must not come out with gaps in it."""
+    notebook = json.loads((ROOT / "Notebooks" / f"{path.stem}.ipynb").read_text(encoding="utf-8"))
+    for cell in notebook["cells"]:
+        kinds = [(out["output_type"], out.get("name")) for out in cell.get("outputs", ())]
+        assert all(a != b or a[0] != "stream" for a, b in zip(kinds, kinds[1:])), "".join(cell["source"])[:80]
 
 
 @every

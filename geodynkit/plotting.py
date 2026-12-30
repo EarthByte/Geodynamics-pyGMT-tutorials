@@ -15,6 +15,8 @@ through :func:`finish`, which refuses a title, lettering under 7 pt and text
 set on top of other text.
 """
 
+import sys
+
 import numpy as np
 import xarray as xr
 
@@ -28,6 +30,7 @@ __all__ = [
     "quiver",
     "streamlines",
     "annulus_panels",
+    "name_the_format",
     "set_headless",
     "check_text",
     "letter",
@@ -49,6 +52,44 @@ SCM = {
     "composition": ("SCM/batlow", False),
     "velocity": ("SCM/batlow", False),
 }
+
+
+def name_the_format():
+    """Hand GMT no empty string when a figure is taken up, which on Windows can end the session.
+
+    Whatever pyGMT draws begins with the GMT module ``figure``, called with the
+    name of the figure and "-" for "no format, the figure stays with pyGMT". To
+    GMT that dash is an option without a value. It replaces the spaces in the
+    value all the same, and its function for this (``gmt_strrepc``, GMT 6.5 to
+    6.7) steps over the end of an empty string and carries on in the memory
+    behind it, up to the next zero. On Linux and macOS there is one close by. On
+    Windows it now and then changes the bookkeeping of the heap, and the kernel
+    dies, once in a few hundred figures.
+
+    An option that has a value does not get there. "-zpdf" means the same as "-"
+    in every other respect: pictures come out identical and no file is left
+    behind. On Windows this is done when the package is imported.
+    """
+    from pygmt.clib import Session
+
+    call = Session.call_module
+    if getattr(call, "names_the_format", False):
+        return
+
+    def call_module(self, module, args):
+        if module == "figure" and isinstance(args, list) and args[1:] == ["-"]:
+            args = [args[0], "-zpdf"]
+        return call(self, module, args)
+
+    call_module.names_the_format = True
+    Session.call_module = call_module
+
+
+if sys.platform == "win32":
+    try:
+        name_the_format()
+    except ImportError:               # the solvers work without pyGMT
+        pass
 
 
 def set_headless():
