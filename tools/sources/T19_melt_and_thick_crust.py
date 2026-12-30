@@ -563,10 +563,11 @@ assert margin(*surfaces["Longmen Shan"]) < 100 < 400 < southeast
 # right way, but its margin is five times too short, and it grows more and more slowly. With
 # the channel of the plateau everywhere, the first law of section 6, a few million years
 # would be enough. So a channel can account for the southeast *if* the crust there was hot and
-# weak before the plateau arrived. Clark & Royden (2000) assumed that it was. Beaumont et al.
-# (2004) think it unlikely for crust that has not been thickened and heated first. And Penney &
-# Copley (2021) get steep and gentle margins from differences in strength alone, without a
-# channel of low viscosity.
+# weak before the plateau arrived. Clark & Royden (2000) assumed that it was. Rey et al. (2010)
+# come to the same condition and doubt that it was met: from the height of Tibet and the pace
+# of its rise they put the Moho at 500 to 600 °C before the crust was thickened. Penney &
+# Copley (2021) do without a channel of low viscosity and get steep and gentle margins from
+# differences in strength alone.
 #
 # Time does not settle it either. The gorges of the southeast have been cut since 9 to 13
 # million years ago, which has been read as the time when it rose (Clark et al., 2005). Stable
