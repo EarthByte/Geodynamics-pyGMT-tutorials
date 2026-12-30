@@ -1,517 +1,471 @@
 # %% [markdown]
-# # T17 — Mountains have roots: isostasy as a boundary condition
+# # T17 — What holds a mountain belt up: roots, and a plate that bends
 #
 # **Cluster F — Part 5, orogens.** Requires the container.
 #
-# T13 drove the walls of the rift model together and built a mountain that stood
-# 17 km above the troughs beside it, where a real one manages five. The rheology
-# was not at fault, and neither was the missing erosion. The floor was. The base
-# of that box cannot move, so thickened crust has nowhere to go but up, and every
-# kilometre of thickening appears at the surface.
+# The mountain belt of T13 left a riddle behind. It had a crest four kilometres
+# high and a root to go with it, as a floating crust should. But on both sides of the
+# crest lay a trough, four kilometres deep in one place, *where the crust had become
+# thicker*. A crust that floats does not do that. Something was holding those
+# columns down, and something else was holding the crest up.
 #
-# Real crust floats. Thicken it and most of the new thickness goes *down*, into a
-# root that displaces mantle; only the fraction $1 - \rho_c/\rho_m$, less than a
-# fifth, is left standing. That is Airy's isostasy (1855), and this notebook puts
-# it into the model as a boundary condition — one that turns out to be nothing
-# more than a choice of reference state and the *removal* of a constraint.
-#
-# Two boundaries now carry the physics, the surface and the base, so each is
-# tested alone against an answer known in advance before a mountain is built on
-# them. One of those tests fails at the default time step, for a reason that can
-# be written down in a line.
+# This notebook finds out what. It has to be able to trust the two boundaries that
+# decide the matter, the surface and the base, so it starts with a benchmark for
+# each. The second fails with the standard time step, for a reason that can be written
+# down in a line. Then it weighs the belt column by column, and explains nearly all
+# of its topography with one equation and two numbers.
 #
 # ## Learning objectives
 #
-# 1. Say what a stress-free boundary means once buoyancy is written against a reference column, and why that is Airy isostasy.
+# 1. Say how much of a thickened crust stands above the old surface, and why.
 # 2. Measure the density a free surface loads the flow with, from a relaxation time.
-# 3. Derive the stability limit of a time step that treats the surface implicitly and the interfaces beneath it explicitly, and watch it hold.
-# 4. Separate the part of a mountain's height that floats from the part the strength of the plate carries.
+# 3. Derive the stability limit of a time step that treats the surface implicitly
+#    and the interfaces under it explicitly, and watch it hold.
+# 4. Separate the weight that floats from the weight that the plate carries.
+# 5. Bend a plate with a load and with a push, and read its elastic thickness off
+#    the topography.
 #
 # ## Prerequisites and runtime
 #
-# * T11 (the free surface), T13 (shortening). **Requires the container.**
-# * **Measured runtime: about 14 minutes on two cores.** Two benchmarks and two model
-#   runs.
+# * T11 (the floating base), T13 (the belt). **Requires the container.**
+# * **Measured runtime: about 4 minutes** on two cores. Three benchmark runs and two
+#   model runs.
 
 # %%
 # === USER CONFIGURATION ===
-NX, NY = 96, 24
-WIDTH_KM = 400.0       # the box is 100 km deep; section 7 says why it is this wide
-STEPS = 40             # 32 km of convergence at the timestep cap below, as in T13
-DT_MAX = 4e-3
-CRUST_KM = 35.0
-THETAS = (1.0, 0.8)    # free-surface time weighting tried in section 4
-JOBS = 2               # model runs side by side in section 5; each uses one core
+CRUST_KM = 35.0           # T10's column: half upper, half lower crust
+NX, NY = 128, 32          # cells across and down a box of 400 km by 100 km
+DT = 5e-3                 # longest timestep, in units of H/U0 = 40 Myr
+STEPS = 40                # 8 Myr, in which the walls move by 40 km
+THETAS = (1.0, 0.8)       # time weighting of the free surface, tried in section 3
 
 # %%
-import json
 import os
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, lithosphere as LI
+from geodynkit import flexure as FL, launch, lithosphere as LI, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_orogen_case.py")
+MODEL = dict(base="open", width_km=400, nx=NX, ny=NY, crust_km=CRUST_KM,
+             seed_mode="centre", seed_km=10, dt_max=DT, steps=STEPS)
 COLUMN = LI.scaled_column(CRUST_KM)
 RHO_C, RHO_M = COLUMN[0].density, COLUMN[-1].density
+G, YEAR = 9.81, 86400 * 365.25
 
-
-def driver(*args, check=True):
-    """Run the orogen driver. Returns its RESULT dict, or its last error line."""
-    cmd = [sys.executable, DRIVER, *map(str, args)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    if check:
-        raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-    return p.stderr.strip().splitlines()[-1]
-
-
-def finish(fig):
-    """Lay the figure out, check that no lettering collides, and show it."""
-    fig.tight_layout()
-    plotting.check_text(fig)
-    plt.show()
-
+runs = launch.launch_all(DRIVER, {
+    "mountain belt": dict(mode="shortening", **MODEL),
+    "rift": dict(mode="extension", **MODEL),
+    "relaxation": dict(benchmark="relaxation", fs_theta=0.5),
+    **{f"slab, theta {theta}": dict(benchmark="slab-drop", fs_theta=theta) for theta in THETAS},
+})
+belt, rift = runs["mountain belt"], runs["rift"]
+assert belt.result["failure"] is None and rift.result["failure"] is None
 
 # %% [markdown]
 # ## 1. What a floating crust keeps
 #
 # Add a thickness $\Delta h$ of crust to a column that floats on the mantle. The
-# column sinks until the mantle it has displaced weighs what was added, and what
-# remains above the old surface is
+# column sinks until the mantle it has pushed out of the way weighs what was added,
+# and what is left above the old surface is
 #
-# $$\eta = \left(1 - \frac{\rho_c}{\rho_m}\right)\Delta h$$
+# $$\eta = \left(1 - \frac{\rho_c}{\rho_m}\right)\Delta h .$$
 #
-# with the rest, $(\rho_c/\rho_m)\,\Delta h$, below the old Moho as a root. For a
-# crust of several layers the same holds layer by layer, and the contributions
-# add.
+# The rest hangs below the old Moho as a root. That is Airy's isostasy (1855). In a
+# crust of several layers it holds layer by layer, and the parts add up.
 
 # %%
 print(f"{'layer':>20} {'density':>8} {'left standing':>14}")
-for layer in COLUMN[:-1]:
-    print(f"{layer.name:>20} {layer.density:>8.0f} {1 - layer.density / RHO_M:>14.4f}")
-print(f"{COLUMN[-1].name:>20} {RHO_M:>8.0f} {0.0:>14.4f}")
+for layer in COLUMN:
+    print(f"{layer.name:>20} {layer.density:8.0f} {100 * (1 - layer.density / RHO_M):12.0f} %")
 
-thickening = 0.16
-standing = sum(thickening * layer.thickness_km * (1 - layer.density / RHO_M)
-               for layer in COLUMN[:-1])
-print(f"\nT13 shortened a 100 km column by 16% and found all 16 km at the top.")
-print(f"Its {CRUST_KM:.0f} km of crust, thickened by 16% and floating, would "
-      f"stand {standing:.2f} km higher.")
-
-# %% [markdown]
-# ## 2. Isostasy as a reference state
-#
-# The Stokes equations do not see density, only density *differences*: the body
-# force is written $(\rho - \rho_{\text{ref}})\,g$, and the pressure the solver
-# returns is the pressure in excess of the weight of the reference column. With a
-# rigid floor the choice of $\rho_{\text{ref}}$ is cosmetic, because the floor
-# supplies whatever reaction is needed. T11 to T13 used a single number, the
-# mantle's 3300 kg m$^{-3}$.
-#
-# Take the floor away and the choice becomes the physics. A boundary with no
-# condition on it is stress-free, and stress-free in the *excess* pressure means
-# that the pressure at the bottom of the box is always the weight of the
-# reference column. Choose the reference to be the layered column the model
-# starts from, and that sentence is Airy's: every column of the deformed model
-# weighs what the undeformed one did, and mantle crossing the base makes up the
-# difference.
-#
-# In the driver that is three changes, and one of them is a deletion:
-#
-# ```python
-# rho_ref = material_field(ls_ref, densities)   # from level sets that are never advected
-# approximation = BoussinesqApproximation(0, mu=mu, g=1.0, RaB=B, delta_rho=rho - rho_ref)
-# del bcs[boundary.bottom]                      # was {"uy": 0}
-# ```
-#
-# The reference profile is built from copies of the initial level sets that stay
-# where they are, so it starts out equal to the density field and the model
-# begins at rest. The yield criterion still needs the total pressure, and takes
-# the weight of the same reference column for the part the solver leaves out.
-#
-# The surface load follows the same bookkeeping. G-ADOPT assembles it from the
-# free surface's own density contrast plus the interior buoyancy at the
-# boundary, so the driver passes $\rho_{\text{ref}}$ for the first and the two
-# sum to the density of the rock that is actually at the surface (T11,
-# section 1). The next section measures that sum.
+shortening = belt.result["shortening_percent"] / 100
+by_hand = sum(shortening * layer.thickness_km * (1 - layer.density / RHO_M) for layer in COLUMN)
+f = belt.fields
+middle = np.argmax(f["moho_km"])
+extra = f["moho_km"][middle] + f["topography_km"][middle] - CRUST_KM
+print(f"\nThe walls push {100 * shortening:.0f}% more rock into the box. Afloat, the surface is "
+      f"{by_hand:.2f} km higher on average.\nIn the middle of the belt the crust has gained {extra:.0f} km. "
+      f"Afloat, it stands {f['isostatic_km'][middle]:.1f} km high.")
 
 # %% [markdown]
-# ## 3. Benchmark one: what does the surface weigh?
+# Less than a fifth is left standing. A mountain four kilometres high needs some
+# twenty-five kilometres of extra crust if it is to float, and the middle of T13's belt
+# has nearly that. So far there is no riddle.
 #
-# Put a cosine of topography on a box of uniform viscosity $\mu$ and let it go.
-# With free-slip walls and base, wavenumber $k$ and depth $D$, it decays as
+# ## 2. First boundary: what does the surface weigh?
+#
+# Take a box of uniform viscosity $\mu$, put a cosine of topography on it and let
+# go. With free-slip walls and base, wavenumber $k$ and depth $D$ it decays as
 # $e^{-t/\tau}$ with
 #
 # $$\tau = \frac{2 k \mu}{\rho g}\;
 #   \frac{Dk + \sinh Dk\,\cosh Dk}{\sinh^2 Dk}$$
 #
-# (Kramer et al. 2012). Everything in that expression is set by the experiment
-# except $\rho$, the density of the load. So the measured decay time is a
-# measurement of the density the free surface is really pressing on the flow
-# with — whatever was intended. The interior is 2700 kg m$^{-3}$ and buoyancy is
-# written against 3300, as in the drivers.
+# (Kramer et al., 2012). The experiment fixes everything in this expression but
+# $\rho$, the density of the load. So the measured decay time tells with which density
+# the surface really presses on the flow, whatever was intended. T11 explained why
+# that is worth asking: the driver writes buoyancy against a reference density, and
+# the surface has to be told about it.
 
 # %%
-relax = driver("--benchmark", "relaxation", "--fs-theta", 0.5)
-print(f"decay time: {relax['tau_over_analytic']:.4f} of the analytic "
-      f"{relax['tau_analytic_kyr']:.0f} kyr")
-print(f"load density: {relax['load_density']:.1f} kg/m3, "
-      f"for rock of {relax['rho']:.0f}")
-
-# %%
+relax = runs["relaxation"].result
 t = np.array(relax["time_kyr"])
-fig, ax = plt.subplots(figsize=(6.5, 3.6))
-ax.semilogy(t, np.exp(-t / relax["tau_analytic_kyr"]) * relax["amplitude_m"][0],
-            "k-", lw=1.2, label="analytic, load density 2700 kg m$^{-3}$")
-ax.semilogy(t, np.exp(-t / relax["tau_analytic_kyr"] * 2100.0 / 2700.0)
-            * relax["amplitude_m"][0], color="0.6", lw=1.2, ls="--",
-            label="analytic, 2100 kg m$^{-3}$")
-ax.semilogy(t, relax["amplitude_m"], "o", color="C3", ms=4, label="model")
-ax.set(xlabel="time (kyr)", ylabel="amplitude of the cosine (m)")
-ax.legend(fontsize=9, frameon=False)
-ax.grid(alpha=0.3)
-finish(fig)
+fig, a = plt.subplots(figsize=(6.5, 3.6))
+start, tau = relax["amplitude_m"][0], relax["tau_analytic_kyr"]
+a.semilogy(t, start * np.exp(-t / tau), "k-", lw=1.2, label="exact, for a load of 2700 kg/m³")
+a.semilogy(t, start * np.exp(-t / tau * 2100.0 / 2700.0), color="0.6", lw=1.2, ls="--",
+           label="exact, for 2100 kg/m³")
+a.semilogy(t[::2], relax["amplitude_m"][::2], "o", color="C3", ms=4, label="model")
+a.set(xlabel="time (kyr)", ylabel="amplitude of the cosine (m)", xlim=(0, t[-1]))
+a.set_yticks([20, 50, 100], labels=["20", "50", "100"])
+a.minorticks_off()
+a.legend(fontsize=8, frameon=False)
+a.grid(alpha=0.3)
+plotting.finish(fig)
+
+print(f"decay time {relax['tau_over_analytic']:.4f} of the exact {tau:.0f} kyr: the surface weighs "
+      f"{relax['load_density']:.0f} kg/m3, the rock {relax['rho']:.0f}")
+assert abs(relax["load_density"] / relax["rho"] - 1.0) < 0.01
 
 # %% [markdown]
-# The model sits on the line for 2700. The dashed line is what the same model
-# gives if the free surface is handed the rock density itself rather than the
-# reference density — 2700 + (2700 − 3300) = 2100 kg m$^{-3}$, a restoring force
-# 22% too small and a decay time 29% too long. Nothing about such a run looks
-# wrong; it just relaxes at the wrong rate. A decay time is cheap, and it is the
-# only one of these checks that tests the load through the flow it drives rather
-# than through the code that assembles it.
-
-# %% [markdown]
-# ## 4. Benchmark two: a slab on a floating column
+# The model sits on the line for the rock it is made of. The dashed line is where it
+# would be if the surface were handed the density of the rock, on top of a buoyancy
+# that already contains the difference between that and the reference of 3300:
+# $2700 + (2700 - 3300) = 2100$. The restoring force would be a fifth too small.
+# Nothing in a picture of such a run looks wrong. It just relaxes at the wrong rate.
 #
-# Now the base. Leave the walls where they are, seed nothing, and start with the
-# surface 2 km above its reference level everywhere — a slab of upper crust laid
-# on a column that was in balance. Nothing has to deform: the column can sink as
-# a whole, mantle leaving through the open base, and it should stop when
-# $1 - \rho_c/\rho_m$ of the slab is still above the old surface. No viscosity
-# enters, so the answer is a ratio of two densities.
+# ## 3. Second boundary: can a column sink?
 #
-# It is also a test of the time stepping, and a sharper one than it looks. The
-# surface height is advanced implicitly, inside the Stokes solve, weighted
-# $\theta$ towards the new time level; the interfaces below are advected
-# explicitly, after it. For a column moving as a whole, the solve balances the
-# weighted surface load against the root *as it was*:
+# Now the base. Leave the walls where they are and start with the surface two
+# kilometres above its level everywhere, as if a slab of upper crust had been laid on
+# a column that was in balance. Nothing has to deform. The column sinks as a whole,
+# mantle leaves through the open base, and it should stop when
+# $1 - \rho_c/\rho_m = 0.18$ of the slab is still standing.
 #
-# $$\rho_c\,[\theta\,\eta^{n+1} + (1-\theta)\,\eta^{n}]
+# This also tests the time stepping, and more sharply than one might think. The height
+# of the surface is part of the solution and is advanced *implicitly*, weighted
+# $\theta$ towards the end of the step. The interfaces below are moved *afterwards*,
+# with the velocity just found. So while the surface is being balanced, the root is
+# still the old one:
+#
+# $$\rho_c\,\big[\theta\,\eta^{n+1} + (1-\theta)\,\eta^{n}\big]
 #   = (\rho_m - \rho_c)\,(\eta^0 - \eta^{n})$$
 #
-# With $a = (\rho_m - \rho_c)/\rho_c$ that is a recurrence,
+# With $a = (\rho_m - \rho_c)/\rho_c$ that gives each height from the one before,
 #
-# $$\eta^{n+1} = \frac{a\,\eta^0 - (a + 1 - \theta)\,\eta^{n}}{\theta}$$
+# $$\eta^{n+1} = \frac{a\,\eta^0 - (a + 1 - \theta)\,\eta^{n}}{\theta} .$$
 #
-# whose fixed point is the Airy value and whose error is multiplied each step by
-# $-(a + 1 - \theta)/\theta$. It converges only if
+# It has Airy's value as its resting point, and the distance from it is multiplied by
+# $-(a + 1 - \theta)/\theta$ in every step. That shrinks only if
 #
-# $$\theta > \frac{1 + a}{2} = \frac{\rho_m}{2\rho_c}$$
+# $$\theta > \frac{1 + a}{2} = \frac{\rho_m}{2\rho_c} .$$
 
 # %%
-a = (RHO_M - RHO_C) / RHO_C
-print(f"a = {a:.4f};  stable for theta > {0.5 * (1 + a):.3f}")
+excess = (RHO_M - RHO_C) / RHO_C
+print(f"stable for theta > {0.5 * (1 + excess):.2f}")
 for theta in (0.5, *sorted(THETAS)):
-    print(f"  theta = {theta:.1f}: error multiplied by {-(a + 1 - theta) / theta:+.3f} per step")
+    print(f"  theta = {theta:.1f}: the error is multiplied by {-(excess + 1 - theta) / theta:+.2f} per step")
+print("\nthe driver, asked for theta = 0.5:")
+try:
+    launch.launch(DRIVER, "refused", benchmark="slab-drop", fs_theta=0.5)
+    raise AssertionError("an unstable time step was accepted")
+except RuntimeError as refusal:
+    print("  " + str(refusal).strip().splitlines()[-1])
 
 # %% [markdown]
-# G-ADOPT's default is $\theta = 0.5$, the Crank–Nicolson weighting, which is the
-# more accurate choice for a surface over a rigid floor and is on the wrong side
-# of that limit here: the column overshoots by 44% more each step and the run is
-# gone in four. The driver refuses it rather than let it start.
+# G-ADOPT's default is $\theta = 0.5$, which is the more accurate choice for a surface
+# above a rigid floor. On a floating column it is on the wrong side of the limit. The
+# column would overshoot by 44% more in every step, and the driver does not let such a
+# run begin. With larger values the model can be laid beside the formula, step by step:
 
 # %%
-print(driver("--benchmark", "slab-drop", "--fs-theta", 0.5, check=False))
-
-# %%
-drops = {theta: driver("--benchmark", "slab-drop", "--fs-theta", theta)
-         for theta in THETAS}
-for theta, r in drops.items():
-    print(f"theta = {theta}: {r['measured_ratio']:.4f} of the slab left standing "
-          f"after {r['steps']} steps; Airy says {r['expected_ratio']:.4f}")
-
-
-# %%
-def recurrence(theta, n):
+def heights(theta, n):
+    """The recurrence: height of the surface after 0 ... n steps, for a slab of 1."""
     eta = [1.0]
     for _ in range(n):
-        eta.append((a - (a + 1 - theta) * eta[-1]) / theta)
+        eta.append((excess - (excess + 1 - theta) * eta[-1]) / theta)
     return np.array(eta)
 
 
-fig, ax = plt.subplots(figsize=(6.5, 3.6))
+fig, a = plt.subplots(figsize=(6.5, 3.6))
 for theta, colour in zip(THETAS, ("C3", "C0")):
-    r = drops[theta]
-    n = np.arange(len(r["ratio_by_step"]))
-    ax.plot(n, recurrence(theta, n.size - 1), "-", color=colour, lw=1.0)
-    ax.plot(n, r["ratio_by_step"], "o", color=colour, ms=4,
-            label=rf"model, $\theta$ = {theta}")
-ax.axhline(1 - RHO_C / RHO_M, color="k", lw=0.8, ls=":")
-ax.set(xlabel="step", ylabel="surface height / slab thickness")
-ax.legend(fontsize=9, frameon=False)
-ax.grid(alpha=0.3)
-finish(fig)
+    model = np.array(runs[f"slab, theta {theta}"].result["ratio_by_step"])
+    formula = heights(theta, model.size - 1)
+    a.plot(formula, "-", color=colour, lw=1.0)
+    a.plot(model, "o", color=colour, ms=4, label=rf"$\theta$ = {theta}")
+    print(f"theta = {theta}: {model[-1]:.4f} of the slab left standing, Airy says {1 - RHO_C / RHO_M:.4f}; "
+          f"furthest from the formula {np.abs(model - formula).max():.4f}")
+    assert abs(model[-1] - (1 - RHO_C / RHO_M)) < 0.005
+    assert np.abs(model - formula).max() < 0.01
+a.axhline(1 - RHO_C / RHO_M, color="k", lw=0.8, ls=":")
+a.set(xlabel="step", ylabel="height of the surface / thickness of the slab")
+a.legend(fontsize=8, frameon=False)
+a.grid(alpha=0.3)
+plotting.finish(fig)
 
 # %% [markdown]
-# The lines are the recurrence and the points are the model; the dotted line is
-# Airy. With $\theta = 1$ the first step sinks the *whole* slab, because the
-# solve sees a root of zero and nothing to hold the load up; the second gives
-# back the fraction $a$ of it; and the alternation dies at a rate of $a$ per
-# step. The smaller $\theta$ follows its own, slower recurrence to the same
-# place.
+# Lines are the formula, dots the model, and the dotted line is Airy. With
+# $\theta = 1$ the first step sinks the *whole* slab, because no root is there yet to
+# hold it up, and the second step gives some of it back. Whether a scheme can reach an
+# equilibrium is a property of the scheme, and here it depends on a ratio of two
+# densities. In a model that is being pushed the same lag remains as a small error: the
+# surface answers each step's thickening before the root has followed.
 #
-# Two things are worth carrying away. The physics was never in doubt — a
-# floating column has an equilibrium and the model finds it — but **whether a
-# scheme can reach an equilibrium is a property of the scheme**, and here it
-# depends on a density ratio. And the first-step overshoot is the price of the
-# explicit interfaces: in a driven model the surface responds to each step's
-# *new* thickening as if it had no root yet. Over forty steps of steady
-# shortening that lag is a few percent of the topography, and section 7 measures
-# it.
-
-# %% [markdown]
-# ## 5. The same shortening on both floors
+# Both boundaries do what they should. Now the mountain.
 #
-# T13's shortening experiment in a box twice as wide, once on a rigid floor and
-# once on the open one. The walls move at the same speed for the same 6.4 Myr, so
-# the same 32 km of convergence goes into each. Everything else is identical. The
-# two runs know nothing of each other, so they are started together, one process
-# each.
+# ## 4. Weighing the belt
+#
+# For each column of the model, add up the density and ask at which height it *would*
+# float:
+#
+# $$\eta_{\text{float}}(x) = -\frac{1}{\rho_c}\int (\rho - \rho_{\text{ref}})\,dz .$$
+#
+# The walls slide freely and the base is open, so nothing from outside holds the box
+# up. The heights on the left and on the right of that equation need not agree column
+# by column, but their averages must.
 
 # %%
-common = ("--nx", NX, "--ny", NY, "--width-km", WIDTH_KM, "--steps", STEPS,
-          "--dt-max", DT_MAX, "--crust-km", CRUST_KM)
-floors = {"rigid": ("--base", "rigid", "--fs-theta", 0.5),
-          "open": ("--base", "open")}
-with ThreadPoolExecutor(JOBS) as pool:        # each run is a process of its own
-    started = {k: pool.submit(driver, *common, *args, "--out", f"t17_{k}.npz")
-               for k, args in floors.items()}
-runs = {k: job.result() for k, job in started.items()}
-data = {k: np.load(f"t17_{k}.npz") for k in runs}
+x, surface, floats = f["x_km"], f["topography_km"], f["isostatic_km"]
+mean = lambda profile: np.trapezoid(profile, x) / np.ptp(x)
+print(f"mean height of the surface   {mean(surface):.3f} km")
+print(f"mean height of floating      {mean(floats):.3f} km")
+print(f"by hand, from section 1      {by_hand:.3f} km")
+assert abs(mean(surface) / mean(floats) - 1.0) < 0.05
+assert abs(mean(surface) / by_hand - 1.0) < 0.08
 
-print(f"{'floor':>6} {'steps':>7} {'topography (km)':>20} {'mean':>7} "
-      f"{'Moho (km)':>15} {'W50':>7} {'peak':>6}")
-for k, r in runs.items():
-    lo, hi = r["topography_km"]
-    print(f"{k:>6} {r['steps_completed']:>4}/{r['steps_requested']} "
-          f"{lo:>+9.1f} to {hi:>+6.1f} {r['topography_mean_km']:>+7.2f} "
-          f"{r['moho_km'][0]:>7.1f} to {r['moho_km'][1]:>4.1f} "
-          f"{r['w50']:>7} {r['strain_max_final']:>6.2f}")
+fig, a = plt.subplots(figsize=(8.5, 4.0))
+a.plot(x, surface, "k-", lw=2, label="the surface")
+a.plot(x, floats, "C0--", lw=1.6, label="where each column would float")
+a.fill_between(x, floats, surface, where=surface > floats, color="C1", alpha=0.35, lw=0,
+               label="held up by the plate")
+a.fill_between(x, floats, surface, where=surface < floats, color="C2", alpha=0.35, lw=0,
+               label="held down by the plate")
+a.set(xlabel="distance (km)", ylabel="height (km)", xlim=(0, 400))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, loc="lower left")
+plotting.finish(fig)
+
+carried = surface - floats
+print(f"\nheld up by at most {carried.max():.1f} km and down by at most {-carried.min():.1f} km of rock, "
+      f"{RHO_C * G * max(carried.max(), -carried.min()) * 1e3 / 1e6:.0f} MPa")
+assert carried.max() > 1.5 and carried.min() < -3.0
+
+# %% [markdown]
+# On average the box floats to within two percent. No single column does. The
+# troughs are far below the height they would float at, and the swells and the crest
+# are above it. What one part of the plate cannot carry another part does, and the
+# stresses that pass the load along are of the order of a hundred megapascals.
+#
+# ## 5. A plate that bends
+#
+# Forget the layers, the shear zones and the flow laws, and replace the whole
+# lithosphere with a thin elastic plate of rigidity $D$ lying on the mantle. A load
+# $q$ bends it down by $w$, until its stiffness and the displaced mantle hold the
+# load:
+#
+# $$D\,\frac{d^4 w}{dx^4} + N\,\frac{d^2 w}{dx^2} + \rho_m g\,w = q .$$
+#
+# The middle term is less well known. $N$ is the horizontal force on the plate, the
+# number that T13 was about. In a flat plate it does nothing to the shape. In a plate
+# that is bent already it pushes the bend further, as pressing on the ends of a bent
+# ruler does. If $N$ is negative, a pull, it straightens the plate.
+#
+# Take the load apart into cosines. A cosine of wavenumber $k$ answers with a cosine,
+#
+# $$w = \frac{q}{\rho_m g}\;\frac{1}{1 + (D k^4 - N k^2)/\rho_m g} ,$$
+#
+# and the second factor compares the plate with one that has no stiffness and just
+# floats. `geodynkit.flexure` adds the cosines up.
 
 # %%
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 5.6), sharex=True)
-for k, colour in (("rigid", "0.55"), ("open", "C3")):
-    d = data[k]
-    ax[0].plot(d["x_km"], d["topography_km"], color=colour, lw=1.8,
-               label=f"{k} floor")
-    ax[1].plot(d["x_km"], d["moho_km"], color=colour, lw=1.8)
-ax[0].axhline(0.0, color="k", lw=0.6)
-ax[1].axhline(CRUST_KM, color="k", lw=0.6, ls=":")
-ax[0].set(ylabel="surface (km)")
-ax[1].set(xlabel="distance (km)", ylabel="Moho depth (km)")
-ax[1].invert_yaxis()
-ax[0].legend(fontsize=9, frameon=False, loc="upper right")
-for axis, letter in zip(ax, "ab"):
-    axis.text(0.012, 0.9, letter, transform=axis.transAxes, fontweight="bold")
-    axis.grid(alpha=0.3)
-finish(fig)
+wavelength = np.geomspace(30.0, 2000.0, 400)
+k = 2 * np.pi / (wavelength * 1e3)
+D = FL.rigidity(19.0)
+push, pull = (r.steps[-1]["force_tn_m"] * 1e12 for r in (belt, rift))
+fig, a = plt.subplots(figsize=(7.5, 3.9))
+for N, colour, name in ((push, "C3", "pushed as hard as the belt"), (0.0, "k", "left alone"),
+                        (pull, "C0", "pulled as hard as the rift")):
+    a.semilogx(wavelength, 1 / (1 + (D * k**4 - N * k**2) / (RHO_M * G)), color=colour, lw=1.7,
+               label=f"{name}, {N / 1e12:.0f} TN/m")
+a.axhline(1.0, color="0.6", lw=0.8)
+a.set(xlabel="wavelength of the load (km)", ylabel="deflection / deflection\nwithout stiffness",
+      xlim=(30, 2000), ylim=(0, None))
+a.set_xticks([30, 100, 300, 1000], labels=["30", "100", "300", "1000"])
+a.grid(alpha=0.3, which="both")
+a.legend(fontsize=8, frameon=False, loc="upper left")
+plotting.finish(fig)
+
+folds = 2 * np.pi * (D / (RHO_M * G)) ** 0.25 / 1e3
+print(f"a plate 19 km thick folds by itself under {FL.critical_push(D) / 1e12:.0f} TN/m, "
+      f"in waves of {folds:.0f} km")
+print(f"under the push of the belt, loads wider than {2 * np.pi * np.sqrt(D / push) / 1e3:.0f} km "
+      "sink deeper than they would on a plate without stiffness")
+assert push < FL.critical_push(D)
 
 # %% [markdown]
-# **(a)** the surface and **(b)** the Moho after 32 km of convergence; the dotted
-# line is the Moho the model started with.
+# A plate is a filter. It holds up narrow loads and lets wide ones float: a mountain has
+# no root of its own, a mountain range has one. Pushing changes that. The plate of
+# the belt gives way to loads some 250 km across more than twice as much as a plate
+# without any stiffness would, and at a somewhat greater push it would fold without a
+# load.
 #
-# On the rigid floor the whole surface has gone up, the mountain with it, and
-# the Moho has come up too: the mesh is fixed, so the floor acts as a conveyor
-# and crust leaves through the top of the box. On the open floor the surface
-# stays near where it began, a belt 6 km high stands over a root three times as
-# deep, and on either side of the belt the surface has gone *down*.
+# ## 6. The belt and the rift as bent plates
+#
+# The load comes from the model. Crust has been thickened, layer by layer, and that
+# thickening is known at every $x$. What is not known is how much of it would stand on
+# top of the plate if nothing could sink; call that part $s$. That leaves two numbers
+# to find, $D$ and $s$. The force is not one of them. The model has recorded it.
 
 # %%
-for k in ("rigid", "open"):
-    d = data[k]
-    fig = plotting.field_panel(
-        d["strain"], d["x_km"], d["depth_km"], kind="strain_rate",
-        label=f"plastic strain, {k} floor", vx=d["vx"], vz=d["vz"], every=40,
-        width_cm=17.0,
-    )
-    fig.grdcontour(grid=plotting.to_grid(d["density"], d["x_km"], d["depth_km"]),
-                   levels=[2800, 3100], pen="0.9p,white")
-    fig.show()
+def thickening(fields):
+    """Added thickness of the two crustal layers (km), with their densities."""
+    upper = fields["upper_km"] + fields["topography_km"]
+    lower = fields["moho_km"] - fields["upper_km"]
+    return [(upper - COLUMN[0].thickness_km, COLUMN[0].density),
+            (lower - COLUMN[1].thickness_km, COLUMN[1].density)]
+
+
+fig, ax = plt.subplots(2, 1, figsize=(8.5, 6.6), sharex=True)
+plates = {}
+print(f"{'':>14} {'force':>12} {'elastic thickness':>18} {'part on top':>12} "
+      f"{'misfit':>9} {'explained':>10}")
+for a, (name, r) in zip(ax, (("mountain belt", belt), ("rift", rift))):
+    h = r.fields["topography_km"]
+    a.plot(x, h, "k-", lw=2, label="the model")
+    for label, N, style in (("bent plate, with the force", r.steps[-1]["force_tn_m"] * 1e12, "C3-"),
+                            ("bent plate, without it", 0.0, "C0--")):
+        plate = FL.fit_plate(x, h, thickening(r.fields), push=N)
+        plates[name, label] = plate
+        a.plot(x, plate.surface_km, style, lw=1.6, label=label)
+        print(f"{name:>14} {N / 1e12:7.0f} TN/m {plate.elastic_km:15.0f} km {plate.share:12.2f} "
+              f"{plate.misfit_km:6.2f} km {100 * plate.explained:8.0f} %")
+    a.set(ylabel="height (km)", xlim=(0, 400))
+    a.grid(alpha=0.3)
+ax[1].set_xlabel("distance (km)")
+ax[1].legend(fontsize=8, frameon=False, loc="lower left")
+plotting.letter(ax, ["mountain belt", "rift"])
+plotting.finish(fig)
+
+pushed, unpushed = (plates["mountain belt", key] for key in
+                    ("bent plate, with the force", "bent plate, without it"))
+assert pushed.explained > 0.6 and unpushed.explained < 0.3
+assert plates["rift", "bent plate, with the force"].explained > 0.95
 
 # %% [markdown]
-# Accumulated plastic strain with the flow field, on the rigid floor (upper
-# panel) and the open one (lower). The white lines are the two interfaces: the
-# base of the upper crust and the Moho.
-
-# %% [markdown]
-# ## 6. Where the rock goes
+# The rift is a bent plate and hardly anything else. Two numbers give its basin, its
+# steep sides and its shoulders to within a third of a kilometre.
 #
-# The walls push the same area of rock into both boxes. The mesh is fixed, so
-# what comes in through the sides has to leave through the top or the bottom,
-# and the two floors differ in nothing but which.
+# The belt is the more interesting case. A plate that only carries the weight of the
+# mountains cannot explain it: it makes the crest too high, the troughs too shallow,
+# and the swells beyond them hardly show. **Give it the force of T13 as well and the
+# troughs and swells appear**, in the right places and nearly the right size. The
+# troughs are deep because the plate is being pushed while it is bent. (The rest of
+# the misfit is at the crest and at the walls. The plate of the model is broken in the
+# middle, and that of the theory is not.)
+#
+# So the riddle is solved. The troughs lie low because the belt weighs on the plate and
+# because the plate is squeezed, and the crest stands a little higher than it would
+# float because the plate takes part of its weight.
+#
+# Such troughs exist. They run along the front of nearly every mountain range, filled
+# with what the range has shed: the Ganges plain, the Swiss Molasse, the plains east of
+# the Rocky Mountains. Karner & Watts (1983) fitted bent plates to three of them. And
+# there is a place where the push alone does the work. South of the Bay of Bengal the
+# floor of the Indian Ocean lies in folds some 190 km from crest to crest (McAdoo &
+# Sandwell, 1985). It is the plate that carries India against Asia, and it buckles.
+#
+# ## 7. An elastic plate made of rock that flows and breaks
+#
+# There is nothing elastic in the model. What does it mean that it bends like an elastic
+# plate 19 or 24 km thick? The lithosphere of the model is strong down to 45 km or so.
+#
+# Burov & Diament (1995) have an answer. The strength envelope shows strong layers
+# with weaker rock in between (T10). When a stack of sheets is bent, and the sheets can
+# slide on each other, each bends by itself, and the rigidities add up. Rigidity goes
+# with the cube of the thickness, so
+#
+# $$T_e = \big(h_1^3 + h_2^3 + h_3^3\big)^{1/3},$$
+#
+# far less than the thickness of the whole stack. Take for $h_i$ the part of each layer
+# that breaks instead of flowing:
 
 # %%
-pushed_in = runs["open"]["shortening_percent"] / 100 * WIDTH_KM * 100.0
-print(f"pushed in through the walls: {pushed_in:.0f} km2 per km along strike\n")
-print(f"{'floor':>6} {'through the top':>18} {'through the base':>18}")
-for k, r in runs.items():
-    up = r["topography_mean_km"] * WIDTH_KM
-    print(f"{k:>6} {up:>12.0f} km2 {pushed_in - up:>14.0f} km2   "
-          f"({100 * up / pushed_in:.0f}% up)")
+z = np.linspace(0.0, 100.0, 2001)
+heat_flow = LI.heat_flow_for_base_temperature(1613.0, COLUMN)
+print(f"{'':>14} {'strong layers (km)':>22} {'their stack':>12} {'cube rule':>10} {'the model':>10}")
+estimate = {}
+for name, mode in (("mountain belt", "shortening"), ("rift", "extension")):
+    env = LI.strength_envelope(z, strain_rate=0.5e-2 / YEAR / 400e3, column=COLUMN,
+                               mode=mode, surface_heat_flow=heat_flow)
+    breaks = env["brittle_MPa"] < env["ductile_MPa"]
+    tops = np.cumsum([0.0] + [layer.thickness_km for layer in COLUMN])
+    h = [np.trapezoid(np.where(breaks & (z >= top) & (z < base), 1.0, 0.0), z)
+         for top, base in zip(tops, tops[1:])]
+    estimate[name] = sum(v**3 for v in h) ** (1 / 3)
+    fitted = plates[name, "bent plate, with the force"].elastic_km
+    print(f"{name:>14} {'  '.join(f'{v:4.0f}' for v in h):>22} {z[breaks].max():9.0f} km "
+          f"{estimate[name]:7.0f} km {fitted:7.0f} km")
+    assert abs(estimate[name] / fitted - 1.0) < 0.35
 
 # %% [markdown]
-# The rigid floor sends all of it up. The open floor sends one part in twenty up
-# and the rest down — less than Airy's fifth, because that fraction belongs to
-# the crust and the box is a 100 km column of which the crust is a third. The
-# mantle lithosphere below it has the reference density, so its thickening
-# displaces its own weight and goes down entire. Section 1's sum over the layers,
-# for the mean thickening here, gives
-
-# %%
-strain = runs["open"]["shortening_percent"] / 100
-by_hand = sum(strain * layer.thickness_km * (1 - layer.density / RHO_M)
-              for layer in COLUMN[:-1])
-print(f"mean surface height by hand:  {by_hand:+.3f} km")
-print(f"in the model:                 {runs['open']['topography_mean_km']:+.3f} km")
-
-# %% [markdown]
-# The model stands 4% under the estimate. The next section finds where that goes.
-
-# %% [markdown]
-# ## 7. Verification: weighing the columns
+# The rule comes within a quarter of the plate that the topography asked for, in both
+# cases from below. That is as good as can be expected: rock a little below the depth
+# where it stops breaking is still strong, and the layers do not slide on each other
+# quite freely. It is also right about the order. The plate bends more easily when it
+# is pushed, because pushing makes rock stronger where it breaks and so moves the depth
+# upwards at which flowing becomes the easier way.
 #
-# The slab of section 4 moved as one piece. A mountain belt does not, and no
-# single column of it has to be in Airy balance: the plate has strength, and
-# strength can hold a column above or below the level at which it would float.
+# **The elastic thickness of a continent is not a depth at which something is.** It
+# is a summary of several strong layers, and it changes with their temperature and with
+# the load. T18 measures it for four mountain belts from cold to hot.
 #
-# What must still hold is the balance of the whole. With free-slip walls and an
-# open base nothing outside the box carries any vertical force, so the weight of
-# all the topography equals the weight of all the mantle displaced. For each
-# column, define the height at which it *would* float,
+# ## What this leaves out
 #
-# $$\eta_{\text{iso}}(x) = -\frac{1}{\rho_s}\int (\rho - \rho_{\text{ref}})\,dz$$
+# * **Sediment.** The troughs of the model stay empty. Real ones are filled, and the
+#   fill weighs on the plate and makes them deeper and wider.
+# * **Erosion.** It takes load off the crest, and the root rises.
+# * **Heat and density.** Density depends on the rock alone. A cold, thickened mantle
+#   would pull the belt down as well.
 #
-# from the density field alone. Its mean must equal the mean of the actual
-# topography; the difference between the two, column by column, is what the
-# strength of the plate is carrying.
-
-# %%
-d = data["open"]
-x, topo, iso = d["x_km"], d["topography_km"], d["isostatic_km"]
-mean = lambda f: np.trapezoid(f, x) / np.ptp(x)
-print(f"mean topography          {mean(topo):+.3f} km")
-print(f"mean floating height     {mean(iso):+.3f} km")
-print(f"difference               {100 * (mean(topo) / mean(iso) - 1):+.1f}%")
-print(f"\ncolumn by column, topography minus floating height: "
-      f"{(topo - iso).min():+.1f} to {(topo - iso).max():+.1f} km")
-
-# %%
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 5.6), sharex=True)
-ax[0].plot(x, topo, "C3", lw=1.8, label="topography")
-ax[0].plot(x, iso, "k--", lw=1.2, label="height at which each column floats")
-ax[0].axhline(0.0, color="k", lw=0.6)
-ax[0].set(ylabel="km")
-ax[0].legend(fontsize=9, frameon=False, loc="upper right")
-ax[1].fill_between(x, topo - iso, 0.0, color="0.75")
-ax[1].plot(x, topo - iso, "k", lw=1.0)
-ax[1].set(xlabel="distance (km)", ylabel="carried by the plate (km)")
-for axis, letter in zip(ax, "ab"):
-    axis.text(0.012, 0.9, letter, transform=axis.transAxes, fontweight="bold")
-    axis.grid(alpha=0.3)
-finish(fig)
-
-# %% [markdown]
-# **(a)** the surface of the open-floor model and the height at which each of
-# its columns would float; **(b)** their difference.
-#
-# The two means agree to about two percent, and the sign of the difference is
-# the lag of section 4: the surface answers each step's thickening before the
-# root has been advected into place, so it stands one step's growth below where
-# the density field says it should. One step in forty is 2.5%.
-#
-# That is half of the 4% by which the model stood under section 6's estimate.
-# The other half is in the layers themselves, and the cell below weighs them:
-
-# %%
-convergence = strain * WIDTH_KM                    # km of wall motion, both walls
-held = {COLUMN[0].name: np.trapezoid(d["upper_km"] + topo, x),
-        COLUMN[1].name: np.trapezoid(d["moho_km"] - d["upper_km"], x)}
-print(f"{'layer':>12} {'at the start':>13} {'pushed in':>10} {'now':>9} {'missing':>9}   (km2)")
-for layer in COLUMN[:-1]:
-    start, came = layer.thickness_km * WIDTH_KM, layer.thickness_km * convergence
-    print(f"{layer.name:>12} {start:>13.0f} {came:>10.0f} {held[layer.name]:>9.0f} "
-          f"{start + came - held[layer.name]:>+9.0f}")
-
-# %% [markdown]
-# The estimate assumed the box holds exactly the crust the walls pushed in. It
-# holds a little less upper crust than that and a little more lower crust. Two
-# things contribute: the interface between the layers drifts slightly as the
-# level set is re-sharpened every step, and the walls deliver the column that
-# stands beside them, not the reference one, once the plate there has bent.
-# Lower crust is the heavier of the two, so the columns float that much lower.
-#
-# Column by column the picture is very different, and it is the result of the
-# notebook. The belt stands up to 3 km *above* the height at which it would
-# float. The surface beside it lies *below*, in two troughs, by nearly 6 km on
-# one side and 4 km on the other. And beyond the troughs, 100 to 125 km from the
-# axis, the surface rises again by nearly 2 km before settling towards the
-# walls.
-#
-# That is **flexure**. A plate with strength does not let each column find its
-# own level: the belt and its root load the plate, the plate bends, and the bend
-# carries the load sideways — down into a **foreland basin** on each side, up
-# into a **forebulge** beyond it. Nothing was added to the model to produce
-# this. The rheology is T13's; the only change is that the floor no longer
-# forbids it.
-#
-# It is also why the box is 400 km wide. In a 200 km box the walls stand 100 km
-# from the axis, where the forebulge is, and a free-slip wall is a mirror: the
-# bulge and its reflection add, and the surface at the walls rises to 4.7 km
-# against a belt of 6.3.
-#
-# The amplitudes are those of a model with no erosion and no sediment. A real
-# foreland basin fills as it forms, and a real range is cut down as it rises;
-# here a hole more than 4 km deep stays a hole.
-
-# %% [markdown]
-# ## 8. What this model leaves out
-#
-# * **Erosion and sedimentation.** The surface only moves with the rock.
-# * **Thermal buoyancy.** Density depends on material, not temperature, so a
-#   cold, thickened mantle lithosphere is no heavier than the mantle around it
-#   and never pulls the belt down or drips away.
-# * **Everything below 100 km.** The open base treats what lies beneath as a
-#   fluid with no viscosity and the reference density. It holds the column up
-#   and offers no other resistance.
-# * **Subduction.** Convergence is symmetric and pure shear at the walls; there
-#   is no slab and no polarity.
-#
-# What it gains is the one thing T13 could not have: a surface whose height
-# means something. T18 uses it to ask what the temperature of the plate does to
-# the mountain belt built from it.
-
-# %% [markdown]
 # ## Extend this
 #
-# * Set `WIDTH_KM = 200` and `NX = 48` and look at the walls. How high do they stand, and what does section 7's lower panel look like now?
-# * Add 0.7 to `THETAS`. Before running, use the recurrence to predict the first three surface heights; one of them is negative. What would that mean for a real slab?
-# * Section 4 lays a slab *on* the column. Run the benchmark with `--eta0-km -2` instead, a slab taken away. Does the column rise to the same fraction?
-# * Halve the convergence rate by adding `"--rate-cm-yr", 0.125` to `common`: the same forty steps then take twice as long to bring the same 32 km together. Which part of section 7's difference changes, the belt or the basins, and why would a plate that creeps care about the rate?
-# * At the axis, compare the height of the belt with the depth of its root. How far is the ratio from the layer-by-layer Airy value, and in which direction?
+# * Fill the troughs with sediment of 2300 kg/m³ up to the old surface. It is one more
+#   load: bend the plate under its weight with `flexure.deflection`, fill what has sunk,
+#   and repeat until nothing changes. Do it without the force first. How much deeper is
+#   the basement? Then do it with the force of the belt. What happens, and what would
+#   stop it in nature?
+# * Lay a slab of −2 km on the column of section 3 (`eta0_km=-2`), that is, take one
+#   away. Does the surface come back up by the same fraction?
+# * Add 0.7 to `THETAS`. Use the recurrence to predict the first three heights before
+#   you run it. One of them is negative. What would that mean for a real slab?
+# * Fit the belt at its fifth, tenth and twentieth step (`keep=[5, 10, 20]`). Does the
+#   elastic thickness fall as the belt grows? Burov & Diament (1995) expect it to.
+#
+# **Next:** T18 keeps this box and changes the temperature at the Moho, from a craton's
+# to that of the hot side of a subduction zone.
 #
 # ## References
 #
-# * Airy, G.B. (1855). On the computation of the effect of the attraction of mountain-masses, as disturbing the apparent astronomical latitude of stations in geodetic surveys. *Phil. Trans. R. Soc. Lond.* 145, 101–104. https://doi.org/10.1098/rstl.1855.0003
-# * Kramer, S.C., Wilson, C.R. & Davies, D.R. (2012). An implicit free surface algorithm for geodynamical simulations. *Phys. Earth Planet. Inter.* 194–195, 25–37. https://doi.org/10.1016/j.pepi.2012.01.001
+# Airy, G. B. (1855). On the computation of the effect of the attraction of
+# mountain-masses, as disturbing the apparent astronomical latitude of stations in
+# geodetic surveys. *Philosophical Transactions of the Royal Society of London*, 145,
+# 101–104. https://doi.org/10.1098/rstl.1855.0003
 #
-# **Next:** T18 keeps this box and changes the temperature at the Moho, from a
-# craton's to a young plate's.
+# Burov, E. B., & Diament, M. (1995). The effective elastic thickness (Te) of
+# continental lithosphere: What does it really mean? *Journal of Geophysical Research*,
+# 100(B3), 3905–3927. https://doi.org/10.1029/94JB02770
+#
+# Karner, G. D., & Watts, A. B. (1983). Gravity anomalies and flexure of the lithosphere
+# at mountain ranges. *Journal of Geophysical Research*, 88(B12), 10449–10477.
+# https://doi.org/10.1029/JB088iB12p10449
+#
+# Kramer, S. C., Wilson, C. R., & Davies, D. R. (2012). An implicit free surface
+# algorithm for geodynamical simulations. *Physics of the Earth and Planetary
+# Interiors*, 194–195, 25–37. https://doi.org/10.1016/j.pepi.2012.01.001
+#
+# McAdoo, D. C., & Sandwell, D. T. (1985). Folding of oceanic lithosphere. *Journal of
+# Geophysical Research*, 90(B10), 8563–8569. https://doi.org/10.1029/JB090iB10p08563
