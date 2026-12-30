@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T18 — Cold and hot mountains: what the temperature of a plate makes of them
 #
-# **Cluster F — Part 5, orogens.** Requires the container.
+# **Part 5, mountain belts.**
 #
 # T13 pushed a plate until it was a mountain belt, and T17 took the belt apart. This
 # notebook builds four belts and changes one number between them, the temperature at
@@ -27,8 +27,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T13 (the force) and T17 (the bent plate). **Requires the container.**
-# * **Measured runtime: about 10 minutes** on two cores. Four model runs.
+# * T13 (the force) and T17 (the bent plate).
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 8 minutes** on two cores, for four model runs.
 
 # %%
 # === USER CONFIGURATION ===

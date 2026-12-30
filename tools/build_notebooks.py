@@ -55,7 +55,7 @@ def parse_percent(text):
 
 def build(path):
     cells = []
-    for kind, body in parse_percent(path.read_text()):
+    for kind, body in parse_percent(path.read_text(encoding="utf-8")):
         if not body.strip():
             continue
         cells.append(new_markdown_cell(body) if kind == "markdown"

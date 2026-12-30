@@ -2,10 +2,11 @@
 """
 What a timestep costs: the measurements behind T08.
 
-The model is the convecting box of T06 and T07, on Q2 velocity, Q1 pressure and Q2
-temperature, or with ``--dim 3`` a cube of the same kind. For each grid (``--nx``) and each way of solving the Stokes equations
-(``--stokes``) this script takes a few steps and times each one, so that a notebook can
-compare them:
+The model is the convecting box of T06 and T07, with quadratic velocity and
+temperature and linear pressure, or with ``--dim 3`` a cube of the same kind. For
+each grid (``--nx``) and each way of solving the Stokes equations (``--stokes``)
+this script takes a few steps and times each one, so that a notebook can compare
+them:
 
 direct      factorise the matrix, at every step. G-ADOPT's choice in two dimensions.
 iterative   conjugate gradients with algebraic multigrid for the velocity, inside an

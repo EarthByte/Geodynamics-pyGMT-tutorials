@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T05 — Markers, a falling block, and why averaging matters
 #
-# **Cluster B — The numerical ladder.**
+# **Part 1, the numerical ladder.**
 #
 # Rock does not diffuse. A basalt dyke intruding granite stays a dyke; a subducting
 # slab keeps its identity for hundreds of millions of years. But the schemes of
@@ -36,7 +36,9 @@
 # ## Prerequisites and runtime
 #
 # * T04 (Stokes). Familiarity with interpolation.
-# * **Runtime: about 30 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 15 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

@@ -51,7 +51,7 @@ def _still_good(script, command, log):
     """Whether ``log`` is of this very command, and younger than the code."""
     if not os.path.exists(log):
         return False
-    with open(log) as fh:
+    with open(log, encoding="utf-8") as fh:
         if json.loads(fh.readline())["command"] != command:
             return False
     here, there = os.path.dirname(__file__), os.path.dirname(os.path.abspath(script))
@@ -79,7 +79,7 @@ def launch(script, name, folder="runs", reuse=None, **options):
     if reuse is None:
         reuse = os.environ.get("GEODYN_REUSE") == "1"
     if reuse and _still_good(script, command, log):
-        with open(log) as fh:
+        with open(log, encoding="utf-8") as fh:
             printed = fh.read()
     else:
         done = subprocess.run([sys.executable, *command], capture_output=True, text=True)
@@ -87,7 +87,7 @@ def launch(script, name, folder="runs", reuse=None, **options):
         if "\nRESULT " not in printed:
             raise RuntimeError(f"{name}: no result from {' '.join(command)}\n"
                                f"{done.stderr[-1500:]}")
-        with open(log, "w") as fh:
+        with open(log, "w", encoding="utf-8") as fh:
             fh.write(printed)
     line = next(l for l in printed.splitlines() if l.startswith("RESULT "))
     fields, states = {}, {}
@@ -100,7 +100,7 @@ def launch(script, name, folder="runs", reuse=None, **options):
                 fields[key] = array
     steps, extra = [], {}
     if os.path.exists(history):
-        with open(history) as fh:
+        with open(history, encoding="utf-8") as fh:
             record = json.load(fh)
         steps = record if isinstance(record, list) else record.pop("steps")
         extra = {} if isinstance(record, list) else record

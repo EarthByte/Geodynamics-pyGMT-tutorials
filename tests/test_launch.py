@@ -21,7 +21,7 @@ print("something else first"); print("RESULT " + json.dumps(dict(power=a.power, 
 @pytest.fixture
 def script(tmp_path):
     path = tmp_path / "model.py"
-    path.write_text(SCRIPT)
+    path.write_text(SCRIPT, encoding="utf-8")
     return str(path)
 
 

@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T16 — Thickened crust and the thermal clock: when a mountain belt gets hot enough to melt
 #
-# **Cluster F — Part 5, orogens.** No container needed.
+# **Part 5, mountain belts.**
 #
 # The first question about a mountain belt can be answered without a flow solver. How
 # hot does thick crust get, and how long does that take? Young belts are cold. Old
@@ -30,8 +30,9 @@
 # ## Prerequisites and runtime
 #
 # * T01 for implicit conduction, T13 for the strength of a plate that is pushed.
-#   NumPy and SciPy, and pyGMT for one figure.
-# * **Measured runtime: about 45 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 1 minute.**
 
 # %%
 # === USER CONFIGURATION ===

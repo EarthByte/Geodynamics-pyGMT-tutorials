@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T04 — 2-D Stokes flow, and how to know it is right
 #
-# **Cluster B — The numerical ladder.**
+# **Part 1, the numerical ladder.**
 #
 # This is the notebook the whole suite turns on. Everything after it (falling
 # blocks, thermal convection, rifting) is this solver plus a transport equation.
@@ -27,7 +27,9 @@
 # ## Prerequisites and runtime
 #
 # * T00–T03. Some linear algebra.
-# * **Runtime: about 5 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 10 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

@@ -269,7 +269,7 @@ def main():
         return
     np.savez_compressed(a.out, **out)
     if a.history:
-        with open(a.history, "w") as f:
+        with open(a.history, "w", encoding="utf-8") as f:
             json.dump(dict(steps=rows, kept=kept), f)
     last = {k: v for k, v in rows[-1].items() if k not in ("step", "dt", "T_min", "T_max")} if rows else {}
     print("RESULT " + json.dumps(dict(

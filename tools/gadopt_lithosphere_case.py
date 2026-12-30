@@ -26,16 +26,26 @@ u = 0 the strain-rate invariant is zero and the plastic viscosity divides by it;
 then Picard iterations, which converge slowly from anywhere; then Newton, which
 converges fast from nearby.
 
-Usage:
-    python3 gadopt_lithosphere_case.py --mode extension --nx 128 --ny 64
+    python3 tools/gadopt_lithosphere_case.py --mode extension --nx 128
 """
 
 import argparse
 import json
+import os
+import sys
 import time
 
 import numpy as np
-from gadopt import *
+
+# PETSc reads `sys.argv` when it is imported and complains about flags it does
+# not know, so ours are hidden from it meanwhile. G-ADOPT announces every solve
+# at its default log level.
+_ARGV = sys.argv[:]
+sys.argv = sys.argv[:1]
+os.environ.setdefault("GADOPT_LOGLEVEL", "WARNING")
+from gadopt import *  # noqa: E402,F403
+from pyop2 import op2  # noqa: E402
+sys.argv = _ARGV
 
 
 def build(mode, nx, ny, visc_floor=1e21, notch_km=5.0, dynamic_pressure=1.0,
@@ -127,7 +137,8 @@ def solve(m, picard_iters=50, tol=1e-5):
     """Isoviscous solve, up to ``picard_iters`` Picard steps, then Newton.
 
     The Picard loop stops early once the velocity changes by less than ``tol``
-    in the L2 norm. T09 measures how many of its steps are worth taking.
+    in the L2 norm. T09 measures how many of its steps are worth taking. Returns
+    a summary, and the change of the velocity in each Picard step.
     """
     z, zp, switch = m["z"], m["z_picard"], m["switch"]
     u = m["u"]
@@ -158,7 +169,7 @@ def solve(m, picard_iters=50, tol=1e-5):
     return dict(picard_iterations=len(hist), picard_seconds=round(picard_time, 2),
                 newton_converged=converged, newton_seconds=round(newton_time, 2),
                 newton_iterations=int(m["newton"].solver.snes.getIterationNumber()),
-                final_du=float(hist[-1]) if hist else None)
+                ), [dict(step=i, change=float(du)) for i, du in enumerate(hist)]
 
 
 def sample(m, n=None):
@@ -173,8 +184,12 @@ def sample(m, n=None):
     interpolant through a ridge overshoots on one side and undershoots on the
     other: it can return a negative strain-rate invariant, which is a square
     root, and a viscosity below its own floor. A linear interpolant cannot
-    leave the range of the values at its nodes. What little is left is reported
-    and clipped.
+    leave the range of the values at its nodes.
+
+    **At a corner, the mean over the cells that meet there.** Strain rate and
+    viscosity jump from one cell to the next, so a corner has as many values as
+    it has cells, and interpolation alone would keep the one written last. Both
+    vary by orders of magnitude, so it is their logarithms that are averaged.
 
     **One PointEvaluator for all three fields**, so the points are located in
     the mesh once.
@@ -188,22 +203,20 @@ def sample(m, n=None):
     pts = np.column_stack([X.ravel(), Y.ravel()])
 
     Q = FunctionSpace(m["mesh"], "CG", 1)
-    eii = Function(Q).interpolate(m["epsii"])
-    visc = Function(Q).interpolate(m["eta"](m["epsii"], m["p"]))
+    cells = assemble(interpolate(Constant(1.0), Q, access=op2.INC))
+
+    def at_corners(expr):
+        total = assemble(interpolate(ln(max_value(expr, 1e-12)), Q, access=op2.INC))
+        return Function(Q).interpolate(exp(total / cells))
+
+    eii = at_corners(m["epsii"])
+    visc = at_corners(m["eta"](m["epsii"], m["p"]))
     uvec = m["z"].subfunctions[0]
 
     ev = PointEvaluator(m["mesh"], pts, tolerance=1e-8)
     E = np.asarray(ev.evaluate(eii)).reshape(ny, nx)
     M = np.asarray(ev.evaluate(visc)).reshape(ny, nx)
     U = np.asarray(ev.evaluate(uvec)).reshape(ny, nx, 2)
-
-    # Report, then clip.
-    neg = int((E < 0).sum()) + int((M <= 0).sum())
-    if neg:
-        print(f"NOTE {neg} non-physical values from interpolation, clipped "
-              f"(eps_min={E.min():.3g}, eta_min={M.min():.3g})", flush=True)
-    E = np.maximum(E, 0.0)
-    M = np.maximum(M, 1e-6)
 
     return dict(x_km=xs * m["H"] / 1e3, depth_km=(1.0 - ys[::-1]) * m["H"] / 1e3,
                 strain_rate=E[::-1], viscosity=M[::-1],
@@ -272,10 +285,11 @@ def band_profile(flds, depth_km=10.0):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=["shortening", "extension"], required=True)
-    ap.add_argument("--nx", type=int, default=128)
-    ap.add_argument("--ny", type=int, default=64)
+    ap.add_argument("--nx", type=int, default=128, help="cells across the box")
+    ap.add_argument("--ny", type=int, help="cells from top to bottom; by default half as many")
     ap.add_argument("--notch-km", type=float, default=5.0,
                     help="width of the seeding notch in km (benchmark value 5)")
     ap.add_argument("--visc-floor", type=float, default=1e21,
@@ -289,19 +303,24 @@ if __name__ == "__main__":
     ap.add_argument("--dynamic-pressure", type=float, default=1.0,
                     help="weight of the dynamic pressure in the yield stress "
                          "(1: Drucker-Prager; 0: yield stress set by depth alone)")
-    ap.add_argument("--out", default=None)
+    ap.add_argument("--out", default="lithosphere.npz",
+                    help="where the fields go, sampled on a regular grid")
+    ap.add_argument("--history", help="write the record of the Picard steps to this JSON file")
     args = ap.parse_args()
+    args.ny = args.ny or args.nx // 2
 
     m = build(args.mode, args.nx, args.ny, visc_floor=args.visc_floor,
               notch_km=args.notch_km, dynamic_pressure=args.dynamic_pressure,
               strong_viscosity=args.strong_viscosity)
-    res = solve(m, picard_iters=args.picard_iters)
+    res, steps = solve(m, picard_iters=args.picard_iters)
     res["mode"], res["nx"], res["ny"] = args.mode, args.nx, args.ny
 
     flds = sample(m)
-    out = args.out or f"lithosphere_{args.mode}.npz"
-    np.savez(out, **flds)
-    res["output"] = out
+    np.savez(args.out, **flds)
+    res["output"] = args.out
+    if args.history:
+        with open(args.history, "w", encoding="utf-8") as f:
+            json.dump(steps, f, indent=1)
 
     E = flds["strain_rate"]
     i, j = np.unravel_index(E.argmax(), E.shape)

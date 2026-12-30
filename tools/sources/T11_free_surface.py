@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T11 — A surface that moves, and something to float on
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
 # T10 stretched a lithosphere whose top was a level that rock could cross. That
 # spared us the weight of the rock, and it cost us the topography: every basin was
@@ -26,8 +26,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T10. **Requires the container.**
-# * **Measured runtime: about 3 minutes** on two cores. Six model runs.
+# * T10.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 3 minutes** on two cores, for six model runs.
 
 # %%
 # === USER CONFIGURATION ===
@@ -328,8 +330,8 @@ pair = [(runs["level top"].fields, "a  level top, 4 Myr"), (afloat, "b  floating
 def interfaces(fig, i):
     """Draw the base of the upper crust and the Moho on panel i."""
     s = pair[i][0]
-    grid = plotting.to_grid(s["density"], s["x_km"], s["depth_km"])
-    fig.grdcontour(grid=grid, levels=[2800, 3100], pen="0.8p,white", annotation="n")
+    for key in ("upper_km", "moho_km"):
+        fig.plot(x=s["x_km"], y=s[key], pen="0.8p,white")
 
 
 fig = plotting.field_stack(

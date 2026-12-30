@@ -97,7 +97,7 @@ def main():
                     help="print the tables from the saved numbers and stop")
     args = ap.parse_args()
     if args.report:
-        with open(RECORD) as fh:
+        with open(RECORD, encoding="utf-8") as fh:
             report(json.load(fh))
         return
 
@@ -106,7 +106,7 @@ def main():
                              folder=args.workdir, **MODEL)
     rows = [measure(run, cases[name]) for name, run in runs.items()]
     rows.sort(key=lambda r: (r["nx"], r["rng"], r["crust_km"], r["moho_c"]))
-    with open(RECORD, "w") as fh:
+    with open(RECORD, "w", encoding="utf-8") as fh:
         json.dump(rows, fh, indent=1)
     report(rows)
 

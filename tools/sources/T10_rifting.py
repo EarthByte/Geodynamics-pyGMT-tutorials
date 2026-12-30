@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T10 — A rift that makes itself: strain weakening and what it needs
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
 # The shear bands of T09 were snapshots. One solution for the flow, and nothing
 # that happened in a band could make a difference to the band. In rock it does.
@@ -29,9 +29,11 @@
 #
 # ## Prerequisites and runtime
 #
-# * T09. **Requires the container.**
-# * **Measured runtime: about 3 minutes** on two cores. Eight model runs, side
-#   by side where the machine has the cores.
+# * T09.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 4 minutes** on two cores, for eight model runs, side by side where
+#   the machine has the cores.
 
 # %%
 # === USER CONFIGURATION ===
@@ -204,8 +206,8 @@ states = [(control.states[SHOW], "a  no weakening, 1.6 Myr"),
 def interfaces(fig, i):
     """Draw the base of the upper crust and the Moho on panel i."""
     s = states[i][0]
-    grid = plotting.to_grid(s["density"], s["x_km"], s["depth_km"])
-    fig.grdcontour(grid=grid, levels=[2800, 3100], pen="0.8p,white", annotation="n")
+    for key in ("upper_km", "moho_km"):
+        fig.plot(x=s["x_km"], y=s[key], pen="0.8p,white")
 
 
 fig = plotting.field_stack(
@@ -217,10 +219,8 @@ fig.show()
 
 
 def lower_crust(s, x_km):
-    """Thickness of the lower crust at x, from the densities of the layers."""
-    rho = s["density"][:, np.argmin(np.abs(s["x_km"] - x_km))]
-    depth = lambda value: np.interp(value, rho, s["depth_km"])
-    return depth(3100.0) - depth(2800.0)
+    """Thickness of the lower crust at x, in km."""
+    return np.interp(x_km, s["x_km"], s["moho_km"] - s["upper_km"])
 
 
 for (s, stamp) in states:

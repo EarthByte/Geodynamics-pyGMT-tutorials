@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T06 — Thermal convection and the Blankenbach benchmark
 #
-# **Cluster B — The numerical ladder.** Final rung of Part 1.
+# **Part 1, the numerical ladder.** Its last rung.
 #
 # Everything so far has been one physical process at a time. Now we couple two:
 # buoyancy drives flow, flow carries heat, heat changes buoyancy. That feedback
@@ -34,7 +34,9 @@
 # ## Prerequisites and runtime
 #
 # * T01–T05.
-# * **Runtime: about 1 minute** (three resolutions run to steady state).
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 1 minute**, for three resolutions run to a steady state.
 
 # %%
 # === USER CONFIGURATION ===

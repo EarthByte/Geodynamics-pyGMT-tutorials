@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T03 — Advection, and the diffusion you did not ask for
 #
-# **Cluster B — The numerical ladder.**
+# **Part 1, the numerical ladder.**
 #
 # Diffusion is forgiving. Advection is not. This notebook takes one initial
 # condition, moves it once around a periodic domain with four different schemes,
@@ -25,7 +25,9 @@
 # ## Prerequisites and runtime
 #
 # * T01. NumPy.
-# * **Estimated runtime: under 20 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 10 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

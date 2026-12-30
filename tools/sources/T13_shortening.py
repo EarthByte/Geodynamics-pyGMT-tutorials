@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T13 — Push instead of pull: why mountains are harder to make than rifts
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
 # Turn the walls of T11's model round and it builds a mountain belt. One minus sign
 # in the boundary conditions is all it takes. The rock is the same, the weak patch
@@ -24,8 +24,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T11 and T12. **Requires the container.**
-# * **Measured runtime: about 5 minutes** on two cores. Four model runs.
+# * T11 and T12.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 6 minutes** on two cores, for four model runs.
 
 # %%
 # === USER CONFIGURATION ===

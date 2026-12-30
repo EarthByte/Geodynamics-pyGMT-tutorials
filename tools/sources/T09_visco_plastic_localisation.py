@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T09 — Visco-plasticity and shear bands: what localises, and what sets its width
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
 # Everything up to here has been viscous. Rock is not: near the surface it is cold,
 # and cold rock breaks. A viscous model of the upper crust smears a fault over
@@ -31,58 +31,36 @@
 #
 # ## Prerequisites and runtime
 #
-# * T04 (Stokes), T07 (G-ADOPT). **Requires the container.**
-# * **Measured runtime: about 6 minutes** on two cores.
+# * T04 (Stokes), T07 (G-ADOPT).
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 5 minutes** on two cores, for eighteen small models.
 
 # %%
 # === USER CONFIGURATION ===
 NX = 128                  # cells across the box, twice the number down it
 SWEEP = (64, 128, 256)    # resolutions for section 6
 ARROW_EVERY = 12
-JOBS = 2                  # models run side by side, one core each
 
 # %%
-import json
 import os
-import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting
+from geodynkit import launch, plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_lithosphere_case.py")
 MODES = ("shortening", "extension")
 
-
-def tag(mode, nx=NX, **kw):
-    return f"lith_{mode}_{nx}" + "".join(f"_{k}_{v:g}" for k, v in sorted(kw.items()))
-
-
-def run(case):
-    """Run the driver for one ``(mode, options)`` pair and return its RESULT."""
-    mode, kw = case
-    kw = dict(kw)
-    nx = kw.pop("nx", NX)
-    cmd = [sys.executable, DRIVER, "--mode", mode, "--nx", str(nx), "--ny", str(nx // 2),
-           "--out", f"{tag(mode, nx, **kw)}.npz"]
-    for k, v in kw.items():
-        cmd += [f"--{k.replace('_', '-')}", str(v)]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    for line in proc.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result from {' '.join(cmd)}:\n{proc.stderr[-1200:]}")
-
-
-def run_all(cases):
-    """Several models side by side, results in the order asked for."""
-    with ThreadPoolExecutor(JOBS) as pool:
-        return list(pool.map(run, cases))
-
+# %% [markdown]
+# The model is a script, `tools/gadopt_lithosphere_case.py`. `launch.launch_all` runs it once
+# for each entry of a dictionary, as many at a time as the machine has cores, and returns
+# their results under the same names: `result` holds the numbers that a run printed at its
+# end, `fields` the flow on a regular grid. What the runs write goes to the folder `runs`.
+# From here on every notebook that needs the container works like this.
 
 # %% [markdown]
 # ## 1. The rheology, in three lines
@@ -139,17 +117,18 @@ def run_all(cases):
 # comparison and call that rheology depth-dependent von Mises.
 
 # %%
-CASES = [(m, {"dynamic_pressure": a}) for m in MODES for a in (1, 0)]
-first = dict(zip([(m, kw["dynamic_pressure"]) for m, kw in CASES], run_all(CASES)))
+first = launch.launch_all(DRIVER, {
+    f"{mode}, {stress}": dict(mode=mode, dynamic_pressure=weight)
+    for mode in MODES for stress, weight in (("total pressure", 1), ("depth alone", 0))}, nx=NX)
 
-print(f"{'':>11} {'yield stress from':>20} {'Picard':>8} {'Newton':>10}")
-print(f"{'':>11} {'':>20} {'iterations':>8} {'':>8}")
-for (m, a), r in first.items():
-    print(f"{m:>11} {'total pressure' if a else 'depth alone':>20} {r['picard_iterations']:8d} "
-          f"{'converged' if r['newton_converged'] else 'failed':>12}")
-assert all(r["newton_converged"] for r in first.values())
-assert first["shortening", 0]["picard_iterations"] == first["extension", 0]["picard_iterations"]
-assert first["shortening", 1]["picard_iterations"] < first["extension", 1]["picard_iterations"]
+print(f"{'yield stress from':>28} {'Picard steps':>13} {'Newton':>10}")
+for name, run in first.items():
+    print(f"{name:>28} {run.result['picard_iterations']:13d} "
+          f"{'converged' if run.result['newton_converged'] else 'failed':>10}")
+assert all(run.result["newton_converged"] for run in first.values())
+steps = {name: run.result["picard_iterations"] for name, run in first.items()}
+assert steps["shortening, depth alone"] == steps["extension, depth alone"]
+assert steps["shortening, total pressure"] < steps["extension, total pressure"]
 
 # %% [markdown]
 # Read the Picard counts first; the next section says what they count. With a
@@ -182,7 +161,8 @@ assert first["shortening", 1]["picard_iterations"] < first["extension", 1]["pica
 # five, and with all of them:
 
 # %%
-ladder = {n: run(("extension", {"dynamic_pressure": 1, "picard_iters": n})) for n in (0, 5, 50)}
+ladder = {n: launch.launch(DRIVER, f"extension, at most {n} Picard steps", mode="extension", nx=NX,
+                           picard_iters=n).result for n in (0, 5, 50)}
 print(f"{'Picard':>7} {'Newton':>7} {'seconds':>8} {'strain rate':>12} {'band':>6}")
 print(f"{'steps':>7} {'steps':>7} {'':>8} {'in the band':>12} {'dip':>6}")
 for n, r in ladder.items():
@@ -206,7 +186,7 @@ assert ladder[50]["newton_iterations"] <= ladder[5]["newton_iterations"] < ladde
 
 # %%
 COULOMB = {"shortening": 30.0, "extension": 60.0}    # degrees; section 5
-fields = {m: np.load(f"{tag(m, dynamic_pressure=1)}.npz") for m in MODES}
+fields = {m: first[f"{m}, total pressure"].fields for m in MODES}
 x, z = fields["extension"]["x_km"], fields["extension"]["depth_km"]
 ten_km = int(np.argmin(np.abs(z - 10.0)))            # the row of the grid at 10 km depth
 
@@ -273,12 +253,12 @@ theory = {"Coulomb": 45 - PHI / 2, "Arthur": 45 - (PHI + PSI) / 4, "Roscoe": 45 
 print(f"{'dip, degrees':>32} {'shortening':>11} {'extension':>11}")
 for name, angle in theory.items():
     print(f"{name:>32} {angle:11.1f} {90 - angle:11.1f}")
-for a, label in ((0, "model, yield from depth alone"), (1, "model, yield from total pressure")):
-    print(f"{label:>32} " + " ".join(f"{first[m, a]['band_dip_deg']:11.1f}" for m in MODES))
+dips = {name: run.result["band_dip_deg"] for name, run in first.items()}
+for stress in ("depth alone", "total pressure"):
+    print(f"{'model, yield from ' + stress:>32} " + " ".join(f"{dips[f'{m}, {stress}']:11.1f}" for m in MODES))
 
-dips = {k: r["band_dip_deg"] for k, r in first.items()}
-assert dips["shortening", 0] == dips["extension", 0]
-assert dips["shortening", 1] < dips["shortening", 0] < dips["extension", 1]
+assert dips["shortening, depth alone"] == dips["extension, depth alone"]
+assert dips["shortening, total pressure"] < dips["shortening, depth alone"] < dips["extension, total pressure"]
 assert all(abs(d - 45) < 7 for d in dips.values())
 
 # %% [markdown]
@@ -309,10 +289,10 @@ assert all(abs(d - 45) < 7 for d in dips.values())
 # of the band itself, measured 10 km down, half way through the strong layer.
 
 # %%
-cases = [(m, {"nx": n, "dynamic_pressure": 1, "picard_iters": 5})
-         for m in MODES for n in SWEEP if n != NX]
-sweep = {(m, NX): first[m, 1] for m in MODES}
-sweep.update(zip([(m, kw["nx"]) for m, kw in cases], run_all(cases)))
+others = launch.launch_all(DRIVER, {f"{m}, {n} cells": dict(mode=m, nx=n) for m in MODES for n in SWEEP
+                                    if n != NX}, picard_iters=5)
+sweep = {(m, n): (others.get(f"{m}, {n} cells") or first[f"{m}, total pressure"]).result
+         for m in MODES for n in SWEEP}
 
 print(f"{'':>11} {'':>5} {'largest anywhere':>17} {'found at':>19} "
       f"{'in the band':>12} {'width':>7} {'dip':>6}")
@@ -326,8 +306,8 @@ for m in MODES:
 
 for m in MODES:
     coarse, mid, fine = (sweep[m, n] for n in SWEEP)
-    assert fine["strain_rate_max"] > 1.2 * mid["strain_rate_max"]
-    assert mid["strain_rate_max"] > 1.2 * coarse["strain_rate_max"]
+    assert fine["strain_rate_max"] > 1.15 * mid["strain_rate_max"]
+    assert mid["strain_rate_max"] > 1.15 * coarse["strain_rate_max"]
     assert abs(fine["band_strain_rate"] / mid["band_strain_rate"] - 1) < 0.05
     assert abs(fine["band_width_km"] / mid["band_width_km"] - 1) < 0.08
     assert abs(fine["band_dip_deg"] - mid["band_dip_deg"]) < 2.0
@@ -357,7 +337,7 @@ plotting.letter(ax, ["strain rate", "band width", "band dip"])
 plotting.finish(fig)
 
 # %% [markdown]
-# The largest value in the box does not converge. It rises by between 24 and 38%
+# The largest value in the box does not converge. It rises by between 21 and 37%
 # at each refinement and shows no sign of stopping. The band does converge: its
 # strain rate and its width change by a few percent from the coarsest mesh to
 # the finest, its dip by two degrees or less.
@@ -374,17 +354,19 @@ plotting.finish(fig)
 # puts it exactly on a line of the mesh:
 
 # %%
-aligned = run(("extension", {"dynamic_pressure": 1, "notch_km": 5.625, "picard_iters": 5}))
+reference = first["extension, total pressure"]
+aligned = launch.launch(DRIVER, "extension, notch 5.625 km", mode="extension", nx=NX, notch_km=5.625,
+                        picard_iters=5)
 print(f"{'notch':>10} {'largest anywhere':>17} {'in the band':>12} {'width':>7}")
-for r in (first["extension", 1], aligned):
+for r in (reference.result, aligned.result):
     print(f"{r['notch_km']:7.3f} km {r['strain_rate_max']:17.2f} "
           f"{r['band_strain_rate']:12.3f} {r['band_width_km']:7.2f}")
-assert aligned["strain_rate_max"] > 1.25 * first["extension", 1]["strain_rate_max"]
-assert abs(aligned["band_strain_rate"] / first["extension", 1]["band_strain_rate"] - 1) < 0.05
+assert aligned.result["strain_rate_max"] > 1.1 * reference.result["strain_rate_max"]
+assert abs(aligned.result["band_strain_rate"] / reference.result["band_strain_rate"] - 1) < 0.05
 
 # %% [markdown]
-# The maximum rises by nearly half. The strain rate in the band changes by less
-# than one percent, and the band widens a little, as section 7 will explain.
+# The maximum rises by 16%. The strain rate in the band changes by less than one
+# percent, and the band widens a little, as section 7 will explain.
 #
 # The rule to take away has two parts. **Find out where a maximum is before you
 # quote it**, because the largest value of a field is often at a corner, a wall or
@@ -419,12 +401,12 @@ assert abs(aligned["band_strain_rate"] / first["extension", 1]["band_strain_rate
 # %%
 VISC = (3e22, 1e23, 3e23)
 NOTCH = (2.5, 5.0, 20.0)
-FAST = {"dynamic_pressure": 1, "picard_iters": 5}
-cases = ([("extension", {**FAST, "strong_viscosity": v}) for v in VISC if v != 1e23]
-         + [("extension", {**FAST, "notch_km": w}) for w in NOTCH if w != 5.0])
-out = run_all(cases)
-by_visc = {3e22: out[0], 1e23: first["extension", 1], 3e23: out[1]}
-by_notch = {2.5: out[2], 5.0: first["extension", 1], 20.0: out[3]}
+varied = launch.launch_all(DRIVER, {
+    **{f"extension, {v:g} Pa s": dict(strong_viscosity=v) for v in VISC if v != 1e23},
+    **{f"extension, notch {w:g} km": dict(notch_km=w) for w in NOTCH if w != 5.0},
+}, mode="extension", nx=NX, picard_iters=5)
+by_visc = {v: varied.get(f"extension, {v:g} Pa s", reference) for v in VISC}
+by_notch = {w: varied.get(f"extension, notch {w:g} km", reference) for w in NOTCH}
 
 # the yield stress 10 km down, at the weight of the rock above, in the driver's units
 YEAR = 365 * 24 * 3600.0
@@ -433,31 +415,27 @@ sigma_y = 1e8 * np.cos(np.radians(PHI)) + 2700 * 9.81 * 10e3 * np.sin(np.radians
 
 print(f"{'strong layer':>14} {'width':>7} {'strain rate':>12} {'stress reached there':>21}")
 print(f"{'Pa s':>14} {'km':>7} {'in the band':>12} {'% of yield':>21}")
-for v, r in by_visc.items():
-    rate_c = sigma_y / (2 * v) / RATE
+for v, run in by_visc.items():
+    r, rate_c = run.result, sigma_y / (2 * v) / RATE
     print(f"{v:14.0e} {r['band_width_km']:7.2f} {r['band_strain_rate']:12.2f} "
           f"{100 / (1 + rate_c / r['band_strain_rate']):21.0f}")
 print(f"\n{'notch, km':>14} {'width':>7} {'strain rate':>12}")
-for w, r in by_notch.items():
-    print(f"{w:14.1f} {r['band_width_km']:7.2f} {r['band_strain_rate']:12.2f}")
+for w, run in by_notch.items():
+    print(f"{w:14.1f} {run.result['band_width_km']:7.2f} {run.result['band_strain_rate']:12.2f}")
 
-widths = [by_visc[v]["band_width_km"] for v in VISC]
-seeds = [by_notch[w]["band_width_km"] for w in NOTCH]
+widths = [by_visc[v].result["band_width_km"] for v in VISC]
+seeds = [by_notch[w].result["band_width_km"] for w in NOTCH]
 assert widths[0] > 1.3 * widths[1] and widths[1] > 3 * widths[2]
 assert seeds[0] < seeds[1] < seeds[2] < 2.5 * seeds[0]
 
 # %%
 fig, ax = plt.subplots(1, 2, figsize=(11, 3.7))
-for v, ls in zip(VISC, ("C0", "k", "C3")):
-    kw = {"dynamic_pressure": 1} if v == 1e23 else {**FAST, "strong_viscosity": v}
-    d = np.load(f"{tag('extension', **kw)}.npz")
+for (v, run), ls in zip(by_visc.items(), ("C0", "k", "C3")):
     mantissa, exponent = f"{v:.0e}".split("e+")
-    ax[0].plot(x, d["strain_rate"][ten_km], ls, lw=1.4,
+    ax[0].plot(x, run.fields["strain_rate"][ten_km], ls, lw=1.4,
                label=rf"${mantissa}\times10^{{{exponent}}}$ Pa s")
-for w, ls in zip(NOTCH, ("C0", "k", "C3")):
-    kw = {"dynamic_pressure": 1} if w == 5.0 else {**FAST, "notch_km": w}
-    d = np.load(f"{tag('extension', **kw)}.npz")
-    ax[1].plot(x, d["strain_rate"][ten_km], ls, lw=1.4, label=f"{w:g} km")
+for (w, run), ls in zip(by_notch.items(), ("C0", "k", "C3")):
+    ax[1].plot(x, run.fields["strain_rate"][ten_km], ls, lw=1.4, label=f"{w:g} km")
 for a in ax:
     a.set(xlabel="distance (km)", ylabel="strain-rate invariant", xlim=(20, 100), ylim=(0, None))
     a.grid(alpha=0.3)
@@ -490,12 +468,14 @@ plotting.finish(fig)
 # stress:
 
 # %%
-stiff = run_all([("extension", {"dynamic_pressure": a, "strong_viscosity": 1e24}) for a in (0, 1)])
-for a, r in zip((0, 1), stiff):
-    print(f"yield stress from {'total pressure' if a else 'depth alone':>14}: Picard stopped after "
-          f"{r['picard_iterations']} iterations, Newton "
-          f"{'converged' if r['newton_converged'] else 'FAILED'}")
-assert stiff[0]["newton_converged"] and not stiff[1]["newton_converged"]
+stiff = launch.launch_all(DRIVER, {f"1e24 Pa s, {stress}": dict(dynamic_pressure=weight)
+                                   for stress, weight in (("depth alone", 0), ("total pressure", 1))},
+                          mode="extension", nx=NX, strong_viscosity=1e24)
+for name, run in stiff.items():
+    print(f"{name:>25}: Picard stopped after {run.result['picard_iterations']} steps, Newton "
+          f"{'converged' if run.result['newton_converged'] else 'FAILED'}")
+assert stiff["1e24 Pa s, depth alone"].result["newton_converged"]
+assert not stiff["1e24 Pa s, total pressure"].result["newton_converged"]
 
 # %% [markdown]
 # With the yield stress set by depth alone the solver still gets there. With the

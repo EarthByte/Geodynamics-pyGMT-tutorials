@@ -515,3 +515,49 @@ def test_three_ways_of_solving_give_the_same_flow(dim, nx):
     assert size > 1.0
     for way in ("iterative", "once"):
         assert np.abs(flows[way] - flows["direct"]).max() < 1e-3 * size
+
+
+def test_a_value_at_a_corner_is_the_mean_of_its_cells():
+    """Whatever the numbering of the cells, a jump is met half way."""
+    import gadopt_rift_case as RC
+
+    mesh = fd.UnitSquareMesh(4, 2, quadrilateral=True)
+    x = fd.SpatialCoordinate(mesh)[0]
+    P1 = fd.FunctionSpace(mesh, "CG", 1)
+    at = fd.Function(P1).interpolate(x).dat.data_ro
+    jump = fd.Function(fd.FunctionSpace(mesh, "DG", 0)).interpolate(fd.conditional(x < 0.5, 1e4, 1.0))
+    left, on = at < 0.4, np.abs(at - 0.5) < 1e-9
+    for log, middle in ((False, 0.5 * (1e4 + 1.0)), (True, 1e2)):
+        f = RC.at_corners(jump, P1, log=log).dat.data_ro
+        assert f[left] == pytest.approx(1e4) and f[on] == pytest.approx(middle)
+        assert f[~left & ~on] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("script, options", [
+    ("gadopt_rift_case.py", ["--nx", 32, "--ny", 16, "--thermal"]),
+    ("gadopt_orogen_case.py", ["--nx", 32, "--ny", 16, "--melt", "ramp"]),
+])
+def test_two_processes_give_the_same_model_as_one(script, options, tmp_path):
+    """Dividing a model changes who computes what, and nothing in what comes out."""
+    import json
+    import os
+    import subprocess
+
+    # This process has joined MPI, on its own, and says so in its environment. A new
+    # mpiexec that finds those entries takes itself for a part of that and gives up.
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("OMPI_", "PMIX_", "PMI_", "PRTE_"))}
+    runs = []
+    for launcher in ([], ["mpiexec", "-n", "2"]):
+        out, record = (tmp_path / f"{len(launcher)}{ext}" for ext in (".npz", ".json"))
+        done = subprocess.run([*launcher, sys.executable, TOOLS / script, *map(str, options), "--steps", "3",
+                               "--dt-max", "4e-3", "--out", out, "--history", record],
+                              capture_output=True, text=True, env=clean)
+        assert done.stdout.count("RESULT ") == 1, done.stderr[-2000:]
+        steps = json.loads(record.read_text(encoding="utf-8"))
+        runs.append((np.load(out), steps if isinstance(steps, list) else steps["steps"]))
+    (one, record), (two, other) = runs
+    assert len(record) == len(other) == 3
+    assert sorted(one.files) == sorted(two.files)
+    for name in one.files:
+        room = 1e-5 * np.abs(one[name]).max() + 1e-12
+        assert np.abs(one[name] - two[name]).max() <= room, name

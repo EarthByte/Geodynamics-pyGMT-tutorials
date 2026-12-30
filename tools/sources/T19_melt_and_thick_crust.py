@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T19 — A plateau that flows: what melt does, and what the lowland allows
 #
-# **Cluster F — Part 5, orogens.** Requires the container.
+# **Part 5, mountain belts.**
 #
 # T16 ended with an estimate. Crust that has been thick for tens of millions of years is
 # weak enough to be squeezed out from under a plateau by the plateau's own weight, and
@@ -31,9 +31,9 @@
 # ## Prerequisites and runtime
 #
 # * T16 (the melting model, the clock and the channel), T17 (the floating box).
-#   **Requires the container.**
-# * **Measured runtime: about 12 minutes** on two cores. Two benchmark runs and five
-#   model runs.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 14 minutes** on two cores, for two benchmarks and five model runs.
 
 # %%
 # === USER CONFIGURATION ===

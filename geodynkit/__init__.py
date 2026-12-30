@@ -7,11 +7,23 @@ Design rules, in priority order:
 1. **Readable beats fast.** Every solver should be followable line by line
    against the governing equation. Where a vectorised form obscures the
    physics, the loop stays.
-2. **Pure NumPy/SciPy.** No compiled extensions, no MPI, no conda-only
-   dependencies. The notebooks that use this module must run on Google Colab
-   and in JupyterLite with nothing installed.
+2. **NumPy and SciPy only.** No compiled extensions and no MPI. What needs
+   more, pyGMT for the figures and pyGPlates for the plates, is imported by the
+   functions that use it, so the solvers work without either.
 3. **Plain arrays out.** Every solver returns numpy arrays on a regular grid,
    because that is exactly what pyGMT wants.
+
+What is in it:
+
+    diffusion, advection   one process at a time, in one and two dimensions
+    stokes, markers        slow viscous flow, and particles that it carries
+    convection             flow and heat together
+    lithosphere            the strength of rock: friction, creep, geotherms
+    column, melting        heat, melt and channel flow in one column of rock
+    flexure                an elastic plate that bends under a load
+    annulus, plates        exact answers for an annulus; plates along a slice
+    plotting               the figures, in pyGMT and matplotlib
+    launch                 running the models of ``tools/`` side by side
 
 Conventions used throughout:
     * fields are shaped ``(nz, nx)``
@@ -32,6 +44,8 @@ from . import lithosphere  # noqa: F401
 from . import melting  # noqa: F401
 from . import column  # noqa: F401
 from . import flexure  # noqa: F401
+from . import annulus  # noqa: F401
+from . import plates  # noqa: F401
 from . import launch  # noqa: F401
 
 __all__ = [
@@ -45,5 +59,7 @@ __all__ = [
     "melting",
     "column",
     "flexure",
+    "annulus",
+    "plates",
     "launch",
 ]

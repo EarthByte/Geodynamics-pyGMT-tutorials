@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T07 — G-ADOPT: finite elements, and the same plots
 #
-# **Cluster C — Part 2, research-grade tools.** First notebook that needs the
+# **Part 2, research tools.** First notebook that needs the
 # container.
 #
 # Part 1 built everything from scratch on a regular finite-difference grid. That
@@ -29,10 +29,10 @@
 # ## Prerequisites and runtime
 #
 # * All of Part 1, T06 especially.
-# * **Requires the container**: Firedrake and G-ADOPT are not in `environment.yml`.
-# * **Measured runtime: 3 minutes.** The G-ADOPT solve takes just under two
-#   (40×40, Ra = 1e4, 1233 steps to steady state, serial), the three runs of
-#   the T06 model it is compared with most of the rest.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container): Firedrake and G-ADOPT are not in `environment.yml`.
+# * **Runtime: about 4 minutes.** G-ADOPT's base case takes most of it: 40×40 cells and
+#   1233 steps to a steady state, on one core.
 
 # %%
 # === USER CONFIGURATION ===
@@ -288,8 +288,9 @@ fig.show()
 #   3-D (T14), driven at its surface by a plate reconstruction (T15);
 # * **crust that thickens, floats and melts** (T16–T19).
 #
-# The measured two minutes for the solve matter too: they keep all of that
-# inside the suite's runtime budget.
+# And it can be made fast. The base case takes close to three minutes here, for
+# 1233 steps; T08 finds a way to solve the same equations more than ten times
+# faster.
 #
 # ## Extend this
 #

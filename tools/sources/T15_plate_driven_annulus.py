@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T15 — Plates that drive a mantle: 250 million years in one slice
 #
-# **Cluster E — Part 4, mantle scale.** Requires the container.
+# **Part 4, the mantle.**
 #
 # The mantle of T14 kept the pattern that it was given, for longer than the Earth is
 # old. The pattern of the real one is given by its plates. They cool at the surface, sink
@@ -26,9 +26,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T14 (the annulus). **Requires the container**, which carries pyGPlates and the
-#   reconstruction.
-# * **Measured runtime: about 7 minutes** on two cores.
+# * T14 (the annulus).
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container), which carries pyGPlates and the reconstruction.
+# * **Runtime: about 5 minutes** on two cores.
 
 # %%
 # === USER CONFIGURATION ===

@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T14 — The annulus: a mantle without side walls
 #
-# **Cluster E — Part 4, mantle scale.** Requires the container.
+# **Part 4, the mantle.**
 #
 # Every model so far has lived in a box, and a box has side walls. What happens at them
 # is an invention, because the mantle has no edge. A slice through a planet does without
@@ -23,8 +23,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T06 (convection in a box), T07 (G-ADOPT). **Requires the container.**
-# * **Measured runtime: about 6 minutes** on two cores.
+# * T06 (convection in a box), T07 (G-ADOPT).
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 8 minutes** on two cores.
 
 # %%
 # === USER CONFIGURATION ===

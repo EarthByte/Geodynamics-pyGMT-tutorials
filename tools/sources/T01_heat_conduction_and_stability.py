@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T01 — Heat conduction, and why stability is not accuracy
 #
-# **Cluster B — The numerical ladder.**
+# **Part 1, the numerical ladder.**
 #
 # The first solver in the suite. One equation,
 #
@@ -22,7 +22,9 @@
 # ## Prerequisites and runtime
 #
 # * T00 for the plotting idioms. NumPy.
-# * **Estimated runtime: under 20 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 10 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

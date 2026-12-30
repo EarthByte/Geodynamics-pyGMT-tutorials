@@ -167,11 +167,6 @@ def record_topography(n, m, rec):
     if n + 1 in m.get("_keep", ()):
         m["_kept"].update({f"step{n + 1}_{name}": field for name, field
                            in state(m, *m["_cells"]).items()})
-    if n == 0 and m.get("_first_out"):
-        path, nx, ny = m["_first_out"]
-        fields = R.sample(m, nx, ny, extra={"pressure": m["p"] * R.STRESS})
-        if comm.rank == 0:
-            np.savez(path, time_myr=rec["time_myr"], **fields)
     every = m.get("_snapshot_every")
     if every and (n + 1) % every == 0:
         x_km = np.concatenate(comm.allgather(m["_top_x_km"]))
@@ -368,37 +363,21 @@ def still_column(geotherm, crust_km=70.0, heat_production=None, time_myr=10.0,
     )
 
 
-def columns(m, out):
-    """What each column of the model weighs, and where its Moho is.
-
-    Returns arrays along x, in km:
-
-    ``moho_km``       depth of the crust-mantle interface below the reference
-                      level, from the integral of its level set;
-    ``upper_km``      the same for the base of the upper crust;
-    ``isostatic_km``  the topography the column's mass deficit would carry if
-                      it floated freely: -(1/rho_surface) * integral of
-                      (rho - rho_ref) over depth. Where this equals the actual
-                      topography the column is in Airy balance; where it does
-                      not, stresses in the plate are carrying the difference.
-    """
-    depth = out["depth_km"]
-    moho = np.trapezoid(out["psi_moho"], depth, axis=0)
-    upper = np.trapezoid(out["psi_upper"], depth, axis=0)
-    rho_surface = out["density"][0]
-    deficit = np.trapezoid(out["density"] - out["rho_ref"], depth, axis=0)
-    return moho, upper, -deficit / rho_surface
-
-
 def state(m, nx, ny):
-    """The fields of the model on a regular grid, with what `columns` makes of them."""
+    """The fields of the model on a regular grid, and how high each column would float.
+
+    ``isostatic_km`` is the topography that the mass deficit of a column would
+    carry if the column floated freely: the integral of rho_ref - rho over depth,
+    divided by the density at the surface. Where the topography of the model
+    equals it, the column is in Airy balance; where it does not, stresses in the
+    plate carry the difference.
+    """
     rho_ref = m["rho_ref"]
     if isinstance(rho_ref, float):            # rigid base: a single number
         rho_ref = Constant(rho_ref)
-    out = R.sample(m, nx, ny,
-                   extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1],
-                          "rho_ref": rho_ref, "pressure": m["p"] * R.STRESS})
-    out["moho_km"], out["upper_km"], out["isostatic_km"] = columns(m, out)
+    out = R.sample(m, nx, ny, extra={"rho_ref": rho_ref, "pressure": m["p"] * R.STRESS})
+    deficit = np.trapezoid(out["rho_ref"] - out["density"], out["depth_km"], axis=0)
+    out["isostatic_km"] = deficit / out["density"][0]
     return out
 
 
@@ -409,14 +388,16 @@ def main():
                     help="run one of the benchmarks and stop: the two "
                          "boundaries, or a column in which nothing moves, "
                          "for the energy equation with melting")
-    ap.add_argument("--nx", type=int, default=48)
-    ap.add_argument("--ny", type=int, default=24)
-    ap.add_argument("--steps", type=int, default=40)
-    ap.add_argument("--out", default="/tmp/orogen.npz")
+    ap.add_argument("--nx", type=int, default=48, help="cells across the box")
+    ap.add_argument("--ny", type=int, default=24, help="cells from top to bottom")
+    ap.add_argument("--steps", type=int, default=40, help="number of timesteps")
+    ap.add_argument("--out", default="orogen.npz",
+                    help="where the fields go, sampled on a regular grid")
     ap.add_argument("--history", default=None,
                     help="write the per-step record to this JSON file")
     ap.add_argument("--mode", choices=["shortening", "extension", "static"],
-                    default="shortening")
+                    default="shortening",
+                    help="drive the walls together, apart, or not at all")
     ap.add_argument("--base", choices=["open", "rigid"], default="open",
                     help="open: the lithosphere floats (isostasy). rigid: the "
                          "floor of T13, on which nothing can sink")
@@ -427,19 +408,27 @@ def main():
     ap.add_argument("--width-km", type=float, default=200.0,
                     help="width of the box; its depth is 100 km. Keep nx/ny "
                          "equal to width/depth for square cells")
-    ap.add_argument("--crust-km", type=float, default=35.0)
+    ap.add_argument("--crust-km", type=float, default=35.0,
+                    help="thickness of the crust, half of it upper crust")
     ap.add_argument("--moho-c", type=float, default=None,
                     help="temperature at the Moho, degC. Sets the geotherm, "
                          "the surface heat flow and the thickness of the "
                          "lithosphere together. Default: the base of the box "
                          "held at --t-base instead")
-    ap.add_argument("--t-base", type=float, default=1613.0)
+    ap.add_argument("--t-base", type=float, default=1613.0,
+                    help="temperature at the base of the box, K")
     ap.add_argument("--rate-cm-yr", type=float, default=0.25,
                     help="half-rate on each wall, cm/yr")
-    ap.add_argument("--dt-max", type=float, default=4e-3)
-    ap.add_argument("--seed-mode", choices=["centre", "random"], default="centre")
-    ap.add_argument("--seed-km", type=float, default=10.0)
-    ap.add_argument("--seed-amp", type=float, default=1.0)
+    ap.add_argument("--dt-max", type=float, default=4e-3,
+                    help="longest timestep, in units of depth over wall velocity: "
+                         "at the default rate 0.004 is 0.16 Myr")
+    ap.add_argument("--seed-mode", choices=["centre", "random"], default="centre",
+                    help="centre: one weak patch in the middle. random: weakness "
+                         "spread at random through the whole crust")
+    ap.add_argument("--seed-km", type=float, default=10.0,
+                    help="half-width of the patch, km")
+    ap.add_argument("--seed-amp", type=float, default=1.0,
+                    help="upper bound of the random initial plastic strain")
     ap.add_argument("--seed-scale-km", type=float, default=5.0,
                     help="distance over which the random seed varies, km")
     ap.add_argument("--rng", type=int, default=0,
@@ -462,8 +451,11 @@ def main():
                     help="the iteration for the flow stops when one more solve "
                          "changes the velocity by less than this fraction, and the "
                          "pressure by less than ten times this fraction")
-    ap.add_argument("--ls-tol", type=float, default=0.05)
-    ap.add_argument("--no-strict", action="store_true")
+    ap.add_argument("--ls-tol", type=float, default=0.05,
+                    help="how far a level set may stray outside [0, 1] before the "
+                         "run is abandoned")
+    ap.add_argument("--no-strict", action="store_true",
+                    help="report a level set outside its range but keep going")
     ap.add_argument("--eta0-km", type=float, default=2.0,
                     help="slab-drop: thickness of the slab")
     ap.add_argument("--time-myr", type=float, default=None,
@@ -480,9 +472,6 @@ def main():
     ap.add_argument("--keep", type=int, nargs="*", default=[],
                     help="keep the fields after these steps as well; they are "
                          "saved with the last ones, as step12_strain and so on")
-    ap.add_argument("--first-out", default=None,
-                    help="also save the fields after the first step here: the "
-                         "flow as it starts, before anything has moved far")
     ap.add_argument("--snapshots", type=int, default=0,
                     help="keep the surface profile every this many steps, in "
                          "the --history file")
@@ -492,7 +481,8 @@ def main():
                          "layers, W/m3")
     ap.add_argument("--mu-min", type=float, default=1e20,
                     help="lower limit on viscosity, Pa s")
-    ap.add_argument("--mu-max", type=float, default=1e26)
+    ap.add_argument("--mu-max", type=float, default=1e26,
+                    help="upper limit on viscosity, Pa s")
     ap.add_argument("--melt", choices=["ramp", "log-ramp"], default=None,
                     help="let the crust melt (geodynkit.melting.CRUST). ramp: "
                          "viscosity falls linearly with melt fraction between "
@@ -566,20 +556,13 @@ def main():
                                args.plateau_ramp_km, args.plateau_factor,
                                (table[:, 0], table[:, 1]))
         m["strain_initial"].assign(m["strain"])
-        first = R.sample(m, args.nx, args.ny,
-                         extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1]})
+        first = R.sample(m, args.nx, args.ny)
         start = {f"start_{k}": first[k] for k in
-                 ("temperature", "density", "topography_km")
-                 + (("melt",) if "melt" in first else ())}
-        start["start_moho_km"] = np.trapezoid(first["psi_moho"],
-                                              first["depth_km"], axis=0)
-        start["start_upper_km"] = np.trapezoid(first["psi_upper"],
-                                               first["depth_km"], axis=0)
+                 ("temperature", "density", "melt", "topography_km", "moho_km", "upper_km")
+                 if k in first}
     if args.dt_first is not None:
         m["dt"].assign(min(args.dt_first, args.dt_max))
     m.update(_keep=args.keep, _kept={}, _cells=(args.nx, args.ny))
-    if args.first_out:
-        m["_first_out"] = (args.first_out, args.nx, args.ny)
     if args.snapshots:
         m["_snapshot_every"] = args.snapshots
         m["_top_x_km"] = surface_x_km(m)[surface_nodes(m)]
@@ -606,7 +589,7 @@ def main():
     if first:
         np.savez(args.out, **out)
     if args.history and first:
-        with open(args.history, "w") as fh:
+        with open(args.history, "w", encoding="utf-8") as fh:
             json.dump(dict(steps=hist, snapshots=m.get("_snapshots", [])),
                       fh, indent=1)
 

@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T12 — One rift or many: what the heat in a continent decides
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
 # Pull a continent apart and it may open in one place. The Rhine graben is a
 # single valley a few tens of kilometres wide, with little happening on either
@@ -29,9 +29,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T10 and T11. **Requires the container.**
-# * **Measured runtime: about 13 minutes** on two cores. Four model runs, side by
-#   side where the machine has the cores.
+# * T10 and T11.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 14 minutes** on two cores, for four model runs.
 
 # %%
 # === USER CONFIGURATION ===

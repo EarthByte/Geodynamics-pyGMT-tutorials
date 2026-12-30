@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T02 — Diffusion in two dimensions: a cooling sill and a plume head
 #
-# **Cluster B — The numerical ladder.**
+# **Part 1, the numerical ladder.**
 #
 # T01 established the scheme; this notebook puts it to work on two problems a
 # geologist would recognise, and introduces the first pyGMT depth sections of real
@@ -23,7 +23,9 @@
 # ## Prerequisites and runtime
 #
 # * T00, T01.
-# * **Estimated runtime: about 30 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 10 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

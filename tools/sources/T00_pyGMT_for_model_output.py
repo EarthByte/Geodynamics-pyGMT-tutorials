@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T00 — pyGMT for geodynamic model output
 #
-# **Cluster A — Foundations.** First notebook of the suite.
+# **Part 1, the numerical ladder.** First notebook of the suite.
 #
 # Numerical geodynamics and pyGMT have, as far as we can tell, never been put
 # together before. The community plots model output with ParaView, matplotlib or
@@ -24,7 +24,9 @@
 # ## Prerequisites and runtime
 #
 # * NumPy and basic Python. No geodynamics is needed yet: the fields here are analytic.
-# * **Estimated runtime: under 30 seconds.**
+# * Runs in
+#   [the conda environment](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-conda-environment): NumPy, SciPy and pyGMT.
+# * **Runtime: about 10 seconds.**
 
 # %%
 # === USER CONFIGURATION ===

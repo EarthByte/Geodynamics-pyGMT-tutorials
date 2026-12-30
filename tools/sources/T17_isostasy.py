@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T17 — What holds a mountain belt up: roots, and a plate that bends
 #
-# **Cluster F — Part 5, orogens.** Requires the container.
+# **Part 5, mountain belts.**
 #
 # The mountain belt of T13 left a riddle behind. It had a crest five kilometres
 # high and a root to go with it, as a floating crust should. But on both sides of the
@@ -27,9 +27,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T11 (the floating base), T13 (the belt). **Requires the container.**
-# * **Measured runtime: about 4 minutes** on two cores. Three benchmark runs and two
-#   model runs.
+# * T11 (the floating base), T13 (the belt).
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 5 minutes** on two cores, for three benchmarks and two model runs.
 
 # %%
 # === USER CONFIGURATION ===

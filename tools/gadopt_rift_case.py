@@ -74,6 +74,7 @@ os.environ.setdefault("GADOPT_LOGLEVEL", "WARNING")
 from gadopt import *  # noqa: E402
 from firedrake.petsc import PETSc  # noqa: E402
 from mpi4py import MPI  # noqa: E402
+from pyop2 import op2  # noqa: E402
 sys.argv = _ARGV
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -1191,6 +1192,22 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True, each_step=None,
     return hist, time.perf_counter() - t0
 
 
+def at_corners(expr, P1, log=False):
+    """An expression at the corners of the cells: the mean over the cells that meet there.
+
+    Density, strain rate and viscosity jump from one cell to the next, so at a
+    corner they have as many values as there are cells. Interpolation keeps the
+    one that is written last, which depends on how the cells are numbered; the
+    mean does not. With ``log`` it is the mean of the logarithms, for what varies
+    by orders of magnitude. Then twice the viscosity times the strain rate is
+    still a stress, as it is within each cell.
+    """
+    total = assemble(interpolate(ln(expr) if log else expr, P1, access=op2.INC))
+    cells = assemble(interpolate(Constant(1.0), P1, access=op2.INC))
+    mean = total / cells
+    return Function(P1).interpolate(exp(mean) if log else mean)
+
+
 def sampler(m, nx, ny):
     """Sample expressions of a model on a regular grid.
 
@@ -1214,8 +1231,8 @@ def sampler(m, nx, ny):
     P1 = FunctionSpace(m["mesh"], "CG", 1)
     ev = PointEvaluator(m["mesh"], pts, tolerance=1e-8)   # `Function.at` is deprecated
 
-    def grid(expr, positive=False, raw=False):
-        f = expr if raw else Function(P1).interpolate(expr)
+    def grid(expr, positive=False, raw=False, log=False):
+        f = expr if raw else at_corners(expr, P1, log)
         g = np.asarray(ev.evaluate(f)).reshape(nys, nxs)[::-1]
         return np.maximum(g, 0.0) if positive else g
 
@@ -1230,8 +1247,8 @@ def sample(m, nx, ny, extra=None):
     """The fields of a model on a regular grid, as a dict of arrays.
 
     Four sample points per cell in each direction, depth increasing downwards.
-    Also leaves the initial plastic strain on the same grid in
-    ``m["strain_initial_grid"]``. ``extra`` maps further names to expressions
+    ``upper_km`` and ``moho_km`` are the depths of the base of the upper crust
+    and of the crust, along the box. ``extra`` maps further names to expressions
     to be sampled the same way.
     """
     x_km, depth_km, grid, velocity = sampler(m, nx, ny)
@@ -1240,8 +1257,8 @@ def sample(m, nx, ny, extra=None):
         x_km=x_km,
         depth_km=depth_km,
         strain=grid(m["strain"], positive=True),
-        viscosity=grid(m["mu"], positive=True) * MU0,
-        strain_rate=grid(m["epsii"], positive=True) * SR,
+        viscosity=grid(m["mu"], log=True) * MU0,
+        strain_rate=grid(m["epsii"], log=True) * SR,
         density=grid(m.get("rho_buoyant", m["rho"]), positive=True),
         weakening=grid(m["w"], positive=True),
         temperature=grid(m["Tfield"]),
@@ -1251,8 +1268,13 @@ def sample(m, nx, ny, extra=None):
         out["melt"] = grid(m["melt_fraction"], positive=True)
     # The seed too, so that a reader of the file can tell the strain a run added
     # from the strain it was given.
-    m["strain_initial_grid"] = grid(m["strain_initial"])
-    out["strain_initial"] = m["strain_initial_grid"]
+    out["strain_initial"] = grid(m["strain_initial"])
+
+    # A level set is 1 above its interface and 0 below, so its integral over depth
+    # is the depth of the interface.
+    for name, psi in (("moho", m["ls"][0]), ("upper", m["ls"][1])):
+        out[f"psi_{name}"] = grid(psi)
+        out[f"{name}_km"] = np.trapezoid(out[f"psi_{name}"], depth_km, axis=0)
 
     for name, expr in (extra or {}).items():
         out[name] = grid(expr)
@@ -1272,10 +1294,11 @@ def sample(m, nx, ny, extra=None):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--nx", type=int, default=96)
-    ap.add_argument("--ny", type=int, default=48)
-    ap.add_argument("--steps", type=int, default=10)
-    ap.add_argument("--out", default="/tmp/rift.npz")
+    ap.add_argument("--nx", type=int, default=96, help="cells across the box")
+    ap.add_argument("--ny", type=int, default=48, help="cells from top to bottom")
+    ap.add_argument("--steps", type=int, default=10, help="number of timesteps")
+    ap.add_argument("--out", default="rift.npz",
+                    help="where the fields go, sampled on a regular grid")
     ap.add_argument("--mode", choices=["extension", "shortening", "static"],
                     default="extension",
                     help="drive the walls apart (a rift), together (an orogenic "
@@ -1438,7 +1461,7 @@ if __name__ == "__main__":
                     max(hi - 1.0 for _, hi in ls_range), 0.0)
 
     if args.history and first:
-        with open(args.history, "w") as fh:
+        with open(args.history, "w", encoding="utf-8") as fh:
             json.dump(hist, fh, indent=1)
 
     say("RESULT " + json.dumps(dict(

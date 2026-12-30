@@ -1,7 +1,7 @@
 # %% [markdown]
 # # T08 — Faster models: the solver first, the cores second
 #
-# **Cluster C — Part 2, research-grade tools.** Requires the container.
+# **Part 2, research tools.**
 #
 # A laptop has several cores, and most of the models in this suite use one. Is that a
 # waste? This notebook measures it. It takes the convecting box of T07, times the solution of
@@ -23,8 +23,10 @@
 #
 # ## Prerequisites and runtime
 #
-# * T07. **Requires the container.** Close other programs: they are measured too.
-# * **Measured runtime: about 5 minutes** on two cores.
+# * T07.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container). Close other programs: they are measured too.
+# * **Runtime: about 6 minutes** on two cores.
 
 # %%
 # === USER CONFIGURATION ===
