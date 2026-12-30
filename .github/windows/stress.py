@@ -35,6 +35,16 @@ def create(self, name):
 pygmt.clib.Session.call_module, pygmt.clib.Session.create = call_module, create
 
 
+def activate(self):
+    """As pyGMT does it, but with a format that GMT does not take for an empty string."""
+    with pygmt.clib.Session() as lib:
+        lib.call_module(module="figure", args=[self._name, "-zpdf"])
+
+
+if os.environ.get("SPARE") == "1":
+    pygmt.Figure._activate_figure = activate
+
+
 def draw(n, show=False):
     nx, nz = (96, 48) if n % 2 else (200, 100)
     x, z = (np.arange(nx) + 0.5) / nz, (np.arange(nz) + 0.5) / nz

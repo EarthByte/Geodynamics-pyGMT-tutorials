@@ -13,8 +13,38 @@ env:
   PYGMT_USE_EXTERNAL_DISPLAY: "false"
 
 jobs:
+  count:
+    name: GMT ${{ matrix.gmt }}, spared ${{ matrix.spare }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        gmt: ["6.7.0", "6.5.0"]
+        spare: ["0", "1"]
+        include:
+          - {gmt: "6.7.0", python: "3.14"}
+          - {gmt: "6.5.0", python: "3.12"}
+    env:
+      SPARE: ${{ matrix.spare }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin the versions
+        shell: bash
+        run: |
+          sed -e "s/- python>=.*/- python=${{ matrix.python }}/" -e "s/- pygmt>=.*/- pygmt>=0.19,<0.21\n  - gmt=${{ matrix.gmt }}/" -e "/upper bound so/d" -e "/the interpreter the/d" environment.yml > env.yml
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: env.yml
+          activate-environment: geodyn-pygmt
+          miniforge-version: latest
+      - name: Four copies for twelve minutes, twice
+        run: |
+          python .github/windows/many.py 12 4
+          rm -f stress_*.txt
+          python .github/windows/many.py 12 4
+
   where:
-    name: Where GMT ${{ matrix.gmt }} breaks
+    name: What else breaks, GMT ${{ matrix.gmt }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -22,14 +52,10 @@ jobs:
         include:
           - {gmt: "6.7.0", python: "3.14"}
           - {gmt: "6.5.0", python: "3.12"}
+    env:
+      SPARE: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Is there a debugger?
-        shell: pwsh
-        run: |
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers" -ErrorAction SilentlyContinue
-          Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
-          [System.Environment]::OSVersion.Version
       - name: Pin the versions
         shell: bash
         run: |
@@ -46,18 +72,13 @@ jobs:
           New-Item -Path $key -Force | Out-Null
           New-ItemProperty -Path $key -Name GlobalFlag -Value 0x02000000 -PropertyType DWord -Force | Out-Null
           New-ItemProperty -Path $key -Name PageHeapFlags -Value 0x3 -PropertyType DWord -Force | Out-Null
-          Get-ItemProperty -Path $key
       - name: Draw under the page heap
         run: |
           CDB="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
           PY=$(python -c "import sys; print(sys.executable)")
-          if [ -x "$CDB" ]; then
-            for i in 1 2 3 4; do
-              echo "############ run $i"
-              timeout 300 "$CDB" -G -c "g; .echo HERE; .lastevent; r; kn 50; ub @rip L14; u @rip L4; .echo THERE; q" "$PY" .github/windows/stress.py 3 2>&1 | sed -n '/^HERE/,/^THERE/p' | cut -c1-200 || true
-            done
-          else
-            echo "no cdb"
-            timeout 1200 python .github/windows/stress.py 12 2>&1 | tail -100 || true
-          fi
+          for i in 1 2; do
+            echo "############ run $i"
+            timeout 600 "$CDB" -G -c "g; .echo HERE; .lastevent; r; kn 24; ub @rip L14; u @rip L4; .echo THERE; q" "$PY" .github/windows/stress.py 5 2>&1 | tee run_$i.txt | sed -n '/^HERE/,/^THERE/p' | cut -c1-200 || true
+            tail -n 5 run_$i.txt | cut -c1-200
+          done
           tail -n 2 stress_*.txt || true

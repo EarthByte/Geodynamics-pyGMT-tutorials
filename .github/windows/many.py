@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 minutes, copies = sys.argv[1], int(sys.argv[2])
-here = os.path.dirname(os.path.abspath(__file__))
+here = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/")
 KERNEL = f'''
 import sys, nbformat, nbclient
 nb = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(
