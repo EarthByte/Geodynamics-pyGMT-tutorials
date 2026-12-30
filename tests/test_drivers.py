@@ -334,6 +334,24 @@ def test_run_stops_at_the_time_asked_for():
     assert abs(hist[-1]["time"] - 0.01) < 1e-9
 
 
+@pytest.mark.parametrize("speed", [0.2, 1.0, 30.0])
+def test_upwinding_adds_what_the_flow_needs(speed):
+    """The diffusivity added along a uniform flow, against the optimum of Donea & Huerta (2003)."""
+    import gadopt_rift_case as RC
+
+    mesh = fd.UnitSquareMesh(8, 8, quadrilateral=True)
+    mesh.cartesian = True
+    u = fd.Function(fd.VectorFunctionSpace(mesh, "CG", 2)).interpolate(fd.as_vector((speed, 0.0)))
+    kappa, h = 0.05, 1 / 8
+    for heat in (1.0, 2.5):                      # solid rock, and rock that melts as it warms
+        energy = RC.Energy(fd.Function(fd.FunctionSpace(mesh, "CG", 2)), u,
+                           RC.MeltingEnergy(0, kappa=kappa, heat_capacity_ratio=fd.Constant(heat)),
+                           fd.Constant(0.1), gadopt.ImplicitMidpoint, su_advection=True)
+        Pe = heat * speed * h / (2 * kappa)
+        best = heat * speed * h / 2 * (1 / np.tanh(Pe) - 1 / Pe)
+        assert fd.assemble(energy.eq_attrs["su_nubar"] * fd.dx(mesh)) == pytest.approx(best, rel=1e-3)
+
+
 def test_still_column_heats_as_the_column_solver_says():
     """Conduction, heat production and latent heat in the driver, against 1-D.
 

@@ -175,6 +175,31 @@ class MeltingEnergy(BoussinesqApproximation):
         return super().energy_source(u) + self._depth_term * u[1]
 
 
+class Energy(EnergySolver):
+    """G-ADOPT's energy solver, with upwinding that knows about conduction.
+
+    Upwinding adds a diffusivity along the flow. What is needed is
+
+        nu = |u| h / 2 (coth Pe - 1 / Pe),    Pe = |u| h / (2 kappa),
+
+    next to nothing where conduction smooths the temperature by itself. G-ADOPT
+    works nu out before it has asked for kappa, and with zero in its place gets
+    |u| h / 2 everywhere: twice the diffusivity of the rock at Pe = 1, where a
+    third on top is enough. Rock that melts as it warms carries rhocp times as
+    much heat along, which counts as that much more velocity.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, eq_attrs={}, **kwargs)    # the default is shared by all solvers
+
+    def set_su_nubar(self):
+        if self.su_advection:
+            carried = self.approximation.rhocp()
+            self.eq_attrs["diffusivity"] = self.approximation.kappa() / carried
+            super().set_su_nubar()
+            self.eq_attrs["su_nubar"] = carried * self.eq_attrs["su_nubar"]
+
+
 class LevelSet(LevelSetSolver):
     """G-ADOPT's level-set solver, with one matrix kept instead of rebuilt.
 
@@ -778,7 +803,7 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
         else:
             thermal_approx = BoussinesqApproximation(
                 0, rho=1.0, kappa=KAPPA_ND, H=heat_nd)
-        energy = EnergySolver(
+        energy = Energy(
             Tfield, u_fn, thermal_approx, dt, DIRK33,
             bcs={boundary.top: {"T": T_top},
                  boundary.bottom: {"T": T_base}},

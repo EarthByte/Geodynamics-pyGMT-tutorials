@@ -155,7 +155,9 @@ def build(a):
     stokes = StokesSolver(z, approximation, T, bcs={side.bottom: {"un": 0}, side.top: top},
                           nullspace=undetermined, transpose_nullspace=undetermined,
                           solver_parameters="direct", constant_jacobian=True)
-    energy = EnergySolver(T, u, approximation, dt, ImplicitMidpoint,
+    # The diffusivity decides how much diffusion upwinding has to add, and the solver works
+    # that out before it looks at `approximation`.
+    energy = EnergySolver(T, u, approximation, dt, ImplicitMidpoint, eq_attrs={"diffusivity": 1.0},
                           bcs={side.bottom: {"T": 1.0}, side.top: {"T": 0.0}}, su_advection=a.su)
     return dict(mesh=mesh, X=X, z=z, T=T, Q=Q, plates=plates, stokes=stokes, energy=energy, dt=dt,
                 adapt=TimestepAdaptor(dt, u, V, target_cfl=a.courant, maximum_timestep=a.dt_max),

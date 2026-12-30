@@ -43,12 +43,14 @@ import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
+import psutil
 
 sys.path.insert(0, "..")
 from geodynkit import plotting
 
 DRIVER = os.path.join("..", "tools", "gadopt_scaling_case.py")
-CORES = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+# Cores, not threads: two threads of one core share the part of it that calculates.
+CORES = min(psutil.cpu_count(logical=False) or 1, len(os.sched_getaffinity(0)))
 MANY = [n for n in (2, 4, 8) if n <= min(MOST, CORES)]
 WAYS = {"direct": "direct", "iterative": "iterative", "once": "direct, factorised once"}
 print(f"{CORES} cores")

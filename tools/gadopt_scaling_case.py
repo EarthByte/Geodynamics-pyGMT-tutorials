@@ -70,7 +70,7 @@ def build(nx, way, ra, dim):
     rigid = create_stokes_nullspace(Z, closed=False, rotational=True, translations=list(range(dim)))
     stokes = StokesSolver(z, approximation, T, bcs=walls | floors, nullspace=constant,
                           transpose_nullspace=constant, near_nullspace=rigid, **WAYS[way])
-    energy = EnergySolver(T, u, approximation, dt, ImplicitMidpoint,
+    energy = EnergySolver(T, u, approximation, dt, ImplicitMidpoint, eq_attrs={},    # its own, not the shared default
                           bcs={side.bottom: {"T": 1.0}, side.top: {"T": 0.0}})
     return dict(stokes=stokes, energy=energy, adapt=TimestepAdaptor(dt, u, V, maximum_timestep=0.1),
                 comm=mesh.comm, unknowns=Z.dim(), unknowns_energy=Q.dim())
