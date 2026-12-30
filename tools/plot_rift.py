@@ -11,7 +11,7 @@ Run this in the container (it needs pyGMT), or in any environment with the
 suite's conda environment active:
 
     docker run --rm -v $PWD:/work -w /work \\
-      ghcr.io/earthbyte/geodyn-pygmt:0.1.1 \\
+      ghcr.io/earthbyte/geodyn-pygmt:0.1.3 \\
       python3 tools/plot_rift.py rift_long.npz
 """
 

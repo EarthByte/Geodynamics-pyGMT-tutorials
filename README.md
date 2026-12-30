@@ -275,6 +275,11 @@ jupyter lab
 `pip install pygmt` is **not** sufficient — pyGMT is a wrapper around the GMT C
 library, which pip will not install for you. Use conda/mamba, or the container.
 
+`environment.yml` keeps out ipykernel 7.0 to 7.3. Those releases can leave a
+newly started kernel idle with its first cell unread: the cell shows `[*]` and
+never finishes, until the kernel is restarted. In an older environment,
+`conda env update -f environment.yml` replaces the kernel.
+
 ### Everything, including G-ADOPT
 ```bash
 docker build -f Dockerfile -t geodyn-pygmt .
@@ -284,28 +289,62 @@ The image is built on `firedrakeproject/firedrake-vanilla-default`, which is
 Ubuntu 24.04 — whose apt GMT is 6.5.0, exactly pyGMT's minimum. That means
 Firedrake, G-ADOPT and pyGMT coexist in one image with **no conda at all**.
 
+Every Python package the image adds to that base is pinned in
+`image-constraints.txt`, so a build made today holds the same versions the
+notebooks were run against. G-ADOPT is the pin that matters most: each G-ADOPT
+release needs the Firedrake release of the same number, and the base image
+fixes Firedrake. One package of the base image is replaced: its ipykernel 7.2.0
+is one of the releases that can lose a kernel's first cell, and the image runs
+6.31.0.
+
+`tools/image-checks/check_image.sh <image>` checks an image, built locally or
+pulled: the whole stack imports in one interpreter, the image is fit to start
+on a BinderHub, it carries no stray CA certificates, and its packages are the
+pinned ones. Followed by JupyterHub versions (`check_image.sh <image> 6.3.0
+5.6.0`), it also starts the image's notebook server behind a real Hub of each
+version, logs in through it, loads JupyterLab's scripts and runs a cell in each
+of 151 kernels, started one after another.
+
 ### Publishing the image
 
-Don't push an image built on a laptop. Tag a release and let CI do it:
+Don't push an image built on a laptop. Tag a release and let CI do it, from the
+command line or by publishing a release with that tag on GitHub:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 `.github/workflows/publish-image.yml` then builds `linux/amd64` and `linux/arm64`
 on **native** runners (so Apple Silicon gets a native image rather than an
-emulated one), publishes `ghcr.io/earthbyte/geodyn-pygmt`, and smoke-tests the
-result. It needs `packages: write`, which the workflow requests, and for the
-`EarthByte` org to allow Actions to publish packages.
+emulated one), runs `tools/image-checks/check_image.sh` on each architecture's
+image, and only then publishes `ghcr.io/earthbyte/geodyn-pygmt:X.Y.Z`. A tag
+that exists is therefore an image that passed; a failed check leaves the
+registry's tags where they were. The workflow needs `packages: write`, which it
+requests, and for the `EarthByte` org to allow Actions to publish packages.
 
-The workflow ends with a check that the image does not set `SSL_CERT_FILE`,
+The checks include a launch: the image's own `jupyterhub-singleuser` is started
+behind a real JupyterHub — the Hub version the image holds and the newest of
+the previous major series — logged in to through the Hub, and made to run a
+cell. That is what a BinderHub with a login does, without the BinderHub. Each
+launch then starts 150 more kernels and sends each a cell as it starts, 300
+starts for each image: a kernel that loses a request does so in about one start
+in a hundred, which a single try seldom shows and 300 show 19 times in 20.
+
+One check is that the image does not set `SSL_CERT_FILE`,
 `REQUESTS_CA_BUNDLE` or `PIP_CERT`. That is not paranoia: anyone building behind
 a TLS-intercepting proxy — a university network, a corporate VPN, a cloud
 sandbox — can silently bake their own CA into the image and make every student
 who pulls it trust that certificate authority. A clean CI runner avoids it; the
 check proves it.
 
-Once published, `.binder/Dockerfile` resolves and the BinderHub launcher works.
+The same build and checks run, without publishing a tag, on every pull request
+that changes the image, so an image is proven before its release is tagged.
+
+The image tag is named in `.binder/Dockerfile`, which is what a BinderHub runs,
+and in the commands of `tools/LONG-RUN.md` and `tools/plot_rift.py`. A release
+moves them all to the new tag in the pull request that precedes it;
+`tests/test_image.py` fails when they disagree. Once the image is published,
+`.binder/Dockerfile` resolves and the BinderHub launcher works.
 
 ## Verification
 
