@@ -43,7 +43,7 @@ def test_nothing_is_drawn_beside_the_block():
     corners = shown[[0, 0, -1, -1], [0, -1, 0, -1]]
     assert np.isnan(corners).all()
     # the block's outline on the page: a parallelogram for the top and one for each side
-    top, side_x, side_y = (abs(np.cross(*(block.axes[list(k)] * block.size[list(k), None])))
+    top, side_x, side_y = (abs(np.linalg.det(block.axes[list(k)] * block.size[list(k), None]))
                            for k in ((0, 1), (1, 2), (0, 2)))
     assert np.isfinite(shown).mean() == pytest.approx(
         (top + side_x + side_y) / (block.width * block.height), rel=0.01)
