@@ -1,45 +1,49 @@
 # %% [markdown]
-# # T16 — Thickened crust and the thermal clock: when an orogen gets hot enough to melt
+# # T16 — Thickened crust and the thermal clock: when a mountain belt gets hot enough to melt
 #
-# **Cluster F — Part 5, orogens.** No installation beyond `environment.yml`.
+# **Cluster F — Part 5, orogens.** No container needed.
 #
-# Part 5 builds mountains, and the first question about a mountain belt needs no
-# flow solver at all: **how hot does thickened crust get, and how long does that
-# take?** The answer sorts orogens into two kinds. Small, young ones are cold and
-# deform as wedges of brittle crust. Large, old ones are hot enough to melt in
-# their interior, and partly molten rock flows — the plateaux and crustal channels
-# of the Himalaya and Tibet. Which kind you are looking at is mostly a matter of
-# where the orogen is on a clock that starts when the crust thickens (England &
-# Thompson 1984; Beaumont et al. 2006).
+# The first question about a mountain belt can be answered without a flow solver. How
+# hot does thick crust get, and how long does that take? Young belts are cold. Old
+# ones, if they are thick enough, melt inside, and partly molten rock flows, as it is
+# thought to do under Tibet. Which of the two a belt is depends above all on the time
+# since its crust thickened (England & Thompson, 1984; Beaumont et al., 2006).
 #
-# This notebook is that clock: one-dimensional conduction with radiogenic heating
-# and melting, in NumPy. It also introduces the melting model that the flow
-# models of T19 use, and tests the one numerically delicate part of it — latent
-# heat — against an exact solution.
+# This notebook is that clock: conduction in one dimension with radioactive heating
+# and melting, in NumPy. It introduces the melting model that T19 puts into a flow
+# model, and tests the one delicate part of it, the latent heat, against an exact
+# solution. Then it returns to T13, where plates turned out to be too weak to push
+# cold lithosphere together. How long does a thick plate have to wait until it can be
+# pushed? And how long until it flows by itself?
 #
 # ## Learning objectives
 #
-# 1. Explain why thickened crust is at first colder and later hotter than it was, and estimate the timescale.
-# 2. Read a melt fraction off a solidus and a liquidus, and say what such a model gets right and wrong.
-# 3. Put latent heat into a conduction solver in two ways, and judge both against a similarity solution and an energy budget.
-# 4. Say what decides whether an orogen melts after 20 Myr, after 60 Myr, or never.
+# 1. Explain why thickened crust is at first colder and later hotter than it was, and
+#    estimate how long the change takes.
+# 2. Read a melt fraction off a solidus and a liquidus, and say how far to trust it.
+# 3. Put latent heat into a conduction solver in two ways, and judge both by an exact
+#    solution and by their energy budget.
+# 4. Say what decides whether thick crust melts after 10 million years, after 60, or
+#    never.
+# 5. Tell what heat does to the strength of a mountain belt from what melt does to it.
 #
 # ## Prerequisites and runtime
 #
-# * T01 for implicit conduction. NumPy and SciPy; pyGMT for one figure.
-# * **Measured runtime: about 35 seconds.**
+# * T01 for implicit conduction, T13 for the strength of a plate that is pushed.
+#   NumPy and SciPy, and pyGMT for one figure.
+# * **Measured runtime: about 45 seconds.**
 
 # %%
 # === USER CONFIGURATION ===
-CRUST_KM = 35.0            # crust before thickening, split equally into upper and lower
+CRUST_KM = 35.0            # crust before thickening, half upper and half lower
 T_BASE = 1613.0            # K at the base of the lithosphere: the mantle adiabat
-HEAT = {                   # radiogenic heat production (upper, lower crust), W/m3
-    "Naliboff & Buiter 2015": (1.00e-6, 0.25e-6),      # the column of Part 3
-    "Wolf et al. 2021": (1.15e-6, 0.50e-6),
-    "Beaumont et al. 2004": (2.00e-6, 0.75e-6),
+HEAT = {                   # heat production of upper and lower crust, W/m3
+    "Naliboff & Buiter (2015)": (1.00e-6, 0.25e-6),      # the column of Part 3
+    "Wolf et al. (2021)": (1.15e-6, 0.50e-6),
+    "Beaumont et al. (2004)": (2.00e-6, 0.75e-6),
 }
-CASE_HEAT = "Beaumont et al. 2004"     # the column followed in detail
-CASE_FACTOR = 2.0                      # thickening factor: 35 km of crust becomes 70
+CASE = "Beaumont et al. (2004)"        # the column that is followed in detail
+FACTOR = 2.0               # how many times thicker: 35 km of crust become 70
 FERTILE = "crust"          # layers that can melt; ("upper crust",) is the alternative
 T_END_MYR = 80.0
 N_CELLS, DT_MYR = 300, 0.25
@@ -59,6 +63,7 @@ from geodynkit import melting as ME
 from geodynkit import plotting
 
 MYR = CO.SECONDS_PER_MYR
+YEAR = 86400 * 365.25
 t_start = time.perf_counter()
 
 
@@ -66,148 +71,146 @@ def celsius(kelvin):
     return np.asarray(kelvin) - 273.15
 
 
-def reference(heat):
-    """The lithosphere before thickening, with the chosen heat production."""
+def plate(heat):
+    """The lithosphere before thickening. `heat` is a name in HEAT or a pair (W/m3)."""
     upper, lower, mantle = LI.scaled_column(CRUST_KM)
-    a_upper, a_lower = HEAT[heat]
+    a_upper, a_lower = HEAT[heat] if isinstance(heat, str) else heat
     return (replace(upper, heat_production=a_upper),
             replace(lower, heat_production=a_lower), mantle)
 
 
-def incubate(heat, factor, mantle, fertile=FERTILE, melt=ME.CRUST):
-    """Thicken the reference column by `factor` and follow it for T_END_MYR."""
-    return CO.incubate(reference(heat), factor, T_END_MYR, mantle=mantle,
+def thicken(heat, factor=FACTOR, mantle="root", fertile=FERTILE, melt=ME.CRUST):
+    """Make the plate `factor` times thicker and follow it for T_END_MYR."""
+    return CO.incubate(plate(heat), factor, T_END_MYR, mantle=mantle,
                        T_base=T_BASE, melt=melt, fertile=fertile,
                        n=N_CELLS, dt_myr=DT_MYR)
 
 
-def finish(fig):
-    """Lay the figure out, check that no lettering collides, and show it."""
-    fig.tight_layout()
-    plotting.check_text(fig)
-    plt.show()
+def at(history, myr):
+    """Index of the saved state closest to a time."""
+    return int(np.argmin(np.abs(history.time / MYR - myr)))
+
+
+def crust_of(layers):
+    return sum(layer.thickness_km for layer in layers[:-1])
 
 
 # %% [markdown]
-# ## 1. Thicken a column, and it is colder at every depth
+# ## 1. Thicken a plate and it gets colder
 #
-# Take a lithosphere in thermal steady state and thicken it — crust and mantle
-# together, by the same factor, quickly compared with the time heat needs to
-# move. Every rock is carried down with the temperature it had. A rock that sat at
-# 20 km is now at 40 km and is still as cool as it was at 20, so **the thickened
-# column is colder at every depth than the one it replaced.**
+# Take a lithosphere in thermal steady state and make it twice as thick, crust and
+# mantle together, in a time that is short compared with the time heat needs to move.
+# Every rock goes down and takes its temperature along. Rock from 20 km now lies at
+# 40 km and is as cool as it was. So the thick plate is colder at every depth than the
+# one it was made of.
 #
-# It does not stay that way. There is now twice the thickness of heat-producing
-# crust under the same surface, and the steady state it is heading for is far
-# hotter than where it started. The equation is the one from T01 with a source,
+# It does not stay that way. Twice as much heat-producing crust now lies under the
+# same surface, and the steady state it is heading for is much hotter than the one it
+# left. The equation is that of T01 with a source,
 #
 # $$\rho c_p \frac{\partial T}{\partial t} =
 #   \frac{\partial}{\partial z}\!\left(k \frac{\partial T}{\partial z}\right) + A,$$
 #
-# solved here by `geodynkit.column` on a finite-volume grid, implicitly in time.
-# The surface is held at 0 °C and the base of the lithosphere at the mantle
-# adiabat.
+# solved by `geodynkit.column` with finite volumes, implicitly in time. The surface is
+# held at 0 °C and the base of the lithosphere at the temperature of the mantle
+# adiabat, 1340 °C.
 
 # %%
-ref = reference(CASE_HEAT)
-q0 = LI.heat_flow_for_base_temperature(T_BASE, ref)
-radiogenic = sum(lay.heat_production * lay.thickness_km * 1e3 for lay in ref)
-print(f"reference column, heat production after {CASE_HEAT}:")
-print(f"  surface heat flow {1e3 * q0:.0f} mW/m2, of which {1e3 * radiogenic:.0f} "
-      f"from the crust and {1e3 * (q0 - radiogenic):.0f} from the mantle")
-print(f"  Moho at {celsius(LI.geotherm(CRUST_KM, ref, surface_heat_flow=q0)):.0f} °C\n")
+before = plate(CASE)
+q0 = LI.heat_flow_for_base_temperature(T_BASE, before)
+radiogenic = sum(layer.heat_production * layer.thickness_km * 1e3 for layer in before)
+print(f"the plate before, with the heat production of {CASE}:")
+print(f"  surface heat flow {1e3 * q0:.0f} mW/m2, {1e3 * radiogenic:.0f} of it made in the crust")
+print(f"  Moho at {celsius(LI.geotherm(CRUST_KM, before, surface_heat_flow=q0)):.0f} °C\n")
 
-kept, layers = incubate(CASE_HEAT, CASE_FACTOR, "root")
-z_km, t_myr = kept.z / 1e3, kept.time / MYR
-moho_km = sum(lay.thickness_km for lay in layers[:-1])
-T_before = CO.steady_geotherm(kept.z, ref, T_bottom=T_BASE)
+kept, layers = thicken(CASE)
+gone, layers_gone = thicken(CASE, mantle="no root")
+z_km, moho_km = kept.z / 1e3, crust_of(layers)
+T_before = CO.steady_geotherm(kept.z, before, T_bottom=T_BASE)
 T_steady = CO.steady_geotherm(kept.z, layers, T_bottom=T_BASE)
 
-print(f"thickened {CASE_FACTOR:g} times: Moho at {moho_km:.0f} km, lithosphere "
-      f"{z_km[-1] + z_km[0]:.0f} km")
+print(f"the plate made {FACTOR:g} times thicker: Moho at {moho_km:.0f} km, base at "
+      f"{sum(layer.thickness_km for layer in layers):.0f} km")
 print(f"{'depth':>8} {'before':>8} {'just after':>11} {'after 80 Myr':>13} {'steady state':>13}")
 for d in (20.0, 35.0, 50.0, moho_km):
     i = np.argmin(np.abs(z_km - d))
     print(f"{d:>5.0f} km {celsius(T_before[i]):>6.0f} °C {celsius(kept.T[0, i]):>8.0f} °C "
           f"{celsius(kept.T[-1, i]):>10.0f} °C {celsius(T_steady[i]):>10.0f} °C")
 
-# %%
-gone, layers_gone = incubate(CASE_HEAT, CASE_FACTOR, "no root")
 
+def moho_heat_flow(history, layers):
+    """Heat that comes up through the Moho at each time, mW/m2."""
+    first = np.searchsorted(history.z / 1e3, crust_of(layers))          # top mantle cell
+    slope = np.diff(history.T[:, first:first + 2], axis=1)[:, 0] / (history.z[1] - history.z[0])
+    return 1e3 * layers[-1].conductivity * slope
+
+
+rho_cp = before[0].density * 1000.0
+diffusivity = before[0].conductivity / rho_cp
+print(f"\nradioactivity warms rock by {1e-6 / rho_cp * MYR:.0f} K per million years and "
+      f"microwatt per cubic metre;\nconduction across the thick crust takes L²/(π²κ) = "
+      f"{(moho_km * 1e3) ** 2 / (np.pi ** 2 * diffusivity) / MYR:.0f} Myr\n")
+for name, h, lay in (("root kept", kept, layers), ("root gone", gone, layers_gone)):
+    q = moho_heat_flow(h, lay)
+    print(f"heat through the Moho, {name}: " + ", ".join(
+        f"{q[at(h, t)]:.0f} mW/m2 after {t:.0f} Myr" for t in (1, 10, 50)))
+assert (kept.T[0] < T_before + 1e-6).all() and (T_steady > T_before)[z_km < moho_km].all()
+assert 0 < moho_heat_flow(kept, layers)[at(kept, 50)] < 2
+
+# %%
 fig, ax = plt.subplots(1, 2, figsize=(11, 4.4))
-shown = z_km <= 120.0
-ax[0].plot(celsius(T_before[shown]), z_km[shown], color="0.55", lw=1.5,
-           label="before thickening")
-for when, colour in ((0.0, "C0"), (20.0, "C2"), (40.0, "C1"), (80.0, "C3")):
-    k = np.argmin(np.abs(t_myr - when))
-    ax[0].plot(celsius(kept.T[k, shown]), z_km[shown], colour, lw=1.8,
-               label="just after" if when == 0 else f"{when:.0f} Myr later")
+shown, t_myr = z_km <= 120.0, kept.time / MYR
+ax[0].plot(celsius(T_before[shown]), z_km[shown], color="0.55", lw=1.5, label="before")
+for when, colour in ((0, "C0"), (20, "C2"), (40, "C1"), (80, "C3")):
+    ax[0].plot(celsius(kept.T[at(kept, when), shown]), z_km[shown], colour, lw=1.8,
+               label="just after" if when == 0 else f"{when} Myr later")
 ax[0].plot(celsius(T_steady[shown]), z_km[shown], "k:", lw=1.2, label="new steady state")
 ax[0].axhline(moho_km, color="0.4", lw=0.8, ls="--")
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400), ylim=(120, 0))
-ax[0].legend(fontsize=9, loc="lower left")
-ax[0].text(0.97, 0.96, "(a)", transform=ax[0].transAxes, ha="right", va="top", fontsize=11)
-
-i_mid = np.argmin(np.abs(z_km - moho_km / 2))
-i_moho = np.argmin(np.abs(z_km - moho_km))
-zg = gone.z / 1e3
-j_mid, j_moho = np.argmin(np.abs(zg - moho_km / 2)), np.argmin(np.abs(zg - moho_km))
-ax[1].plot(t_myr, celsius(kept.T[:, i_moho]), "C3", lw=1.8, label="Moho, root kept")
-ax[1].plot(t_myr, celsius(gone.T[:, j_moho]), "C3--", lw=1.8, label="Moho, root removed")
-ax[1].plot(t_myr, celsius(kept.T[:, i_mid]), "C0", lw=1.8, label="mid-crust, root kept")
-ax[1].plot(t_myr, celsius(gone.T[:, j_mid]), "C0--", lw=1.8, label="mid-crust, root removed")
+ax[0].legend(fontsize=9, frameon=False, loc="lower left")
+for name, depth, colour in (("Moho", moho_km, "C3"), ("mid-crust", moho_km / 2, "C0")):
+    for h, ls, root in ((kept, "-", "root kept"), (gone, "--", "root gone")):
+        ax[1].plot(t_myr, celsius(h.T[:, np.argmin(np.abs(h.z / 1e3 - depth))]), colour,
+                   ls=ls, lw=1.8, label=f"{name}, {root}")
 ax[1].set(xlabel="time since thickening (Myr)", ylabel="temperature (°C)",
-          xlim=(0, T_END_MYR))
-ax[1].legend(fontsize=9, loc="upper left")
-ax[1].text(0.97, 0.05, "(b)", transform=ax[1].transAxes, ha="right", va="bottom", fontsize=11)
+          xlim=(0, T_END_MYR), ylim=(380, 1250))
+ax[1].legend(fontsize=9, frameon=False, loc="upper left", ncols=2)
 for a in ax:
     a.grid(alpha=0.3)
-finish(fig)
+plotting.letter(ax, ["geotherms, root kept", "warming"])
+plotting.finish(fig)
 
 # %% [markdown]
-# **(a)** Geotherms of a lithosphere thickened to twice its thickness, with its
-# mantle root in place. The dashed line is the new Moho. **(b)** Temperature at the
-# Moho and in the middle of the crust, with the root kept and with it removed.
+# The dashed line in (a) is the new Moho. The dotted steady state will never be
+# reached. What radioactivity adds to the temperature grows with the square of the
+# thickness, so the doubled crust is on its way to a Moho at 1150 °C, and long before
+# that it will have melted, flowed or been eroded.
 #
-# Three things to take from this.
+# It is a slow way. Both of the times printed above, that of heating and that of
+# conduction, are of the order of ten million years.
 #
-# **The steady state is irrelevant.** The radiogenic part of the temperature grows
-# with the square of the thickness of the heat-producing layer, so the doubled
-# crust is heading for a Moho at 1150 °C, two hundred degrees above its solidus.
-# It will never arrive. Long before it could, the crust has melted, flowed, or
-# been eroded.
+# At depth the mantle sets the pace. With its root in place the mantle is thick and
+# cold, and the heat it sends up through the Moho drops to next to nothing: the crust
+# has to warm on its own account. Without the root, hot asthenosphere stands 30 km
+# below the Moho and the crust is heated from below as well. How a thickened root comes to
+# fall off is a subject of its own (Houseman et al., 1981). Here it is a switch.
 #
-# **The approach is slow.** Heat production alone warms rock at no more than
-# $A/\rho c_p$ — about 12 K/Myr for 1 µW/m³ and 23 K/Myr for 2 — and conduction
-# across the thickened crust takes $L^2/\pi^2\kappa$, 18 Myr for 70 km. Tens of
-# millions of years is the natural unit.
+# ## 2. A model of melting
 #
-# **The mantle decides the pace at depth.** With the root in place the lower crust
-# sits on cold, thickened mantle that conducts heat *away* from it for the first
-# tens of Myr, and the Moho warms slowly. Take the root away, so that hot
-# asthenosphere stands 30 km below the Moho, and the base of the crust is heated
-# from both sides. Removal of a thickened root is a process in its own right
-# (Houseman et al. 1981); here it is a switch.
-
-# %% [markdown]
-# ## 2. The melting model
+# Crust that gets hot enough starts to melt. A model with one velocity cannot move the
+# melt through the rock, but it can do what the lithosphere models of this kind do,
+# which is four pieces of algebra: a melt fraction that depends on temperature and
+# pressure, a viscosity and a density that fall with it, and the latent heat that
+# melting takes up. All four are in `geodynkit.melting`.
 #
-# Crust that warms far enough starts to melt. A model with one velocity field
-# cannot move melt through rock, but it can do what every lithosphere-scale code
-# of this kind does, which is four pieces of algebra: a **melt fraction** that
-# depends on temperature and pressure, a **viscosity** that falls with it, a
-# **density** that falls with it, and the **latent heat** consumed in producing
-# it. `geodynkit.melting` holds all four. This section is about the first.
-#
-# The melt fraction is interpolated between a solidus and a liquidus. Write
-# $\theta = (T - T_s)/(T_l - T_s)$, zero at the solidus and one at the liquidus;
-# then the function of McKenzie & Bickle (1988) is
+# The melt fraction is interpolated between a solidus and a liquidus. With
+# $\theta = (T - T_s)/(T_l - T_s)$, zero at the solidus and one at the liquidus, the
+# function of McKenzie & Bickle (1988) is
 #
 # $$M = 2.0684\,\theta - 4.0564\,\theta^2 + 2.988\,\theta^3,$$
 #
-# capped here at 0.3. The solidus and liquidus are quadratics in pressure. These
-# are the values used for crust in Ellipsis and Underworld (Rey, Teyssier &
-# Whitney 2009).
+# cut off here at 0.3. The solidus and the liquidus are quadratic in pressure, with the
+# values that Rey et al. (2009) use for crust.
 
 # %%
 melt = ME.CRUST
@@ -218,31 +221,29 @@ fig, ax = plt.subplots(1, 2, figsize=(11, 4.2))
 ax[0].plot(celsius(melt.T_solidus(P_gpa * 1e9)), P_gpa, "C3", lw=2, label="solidus")
 ax[0].plot(celsius(melt.T_liquidus(P_gpa * 1e9)), P_gpa, "C1", lw=2, label="liquidus")
 P_kept = LI.lithostatic_pressure(z_km, layers) / 1e9
-crust_kept = z_km < moho_km
-for when, style in ((0.0, "C0-"), (40.0, "C0--"), (80.0, "C0:")):
-    k = np.argmin(np.abs(t_myr - when))
-    ax[0].plot(celsius(kept.T[k, crust_kept]), P_kept[crust_kept], style, lw=1.6,
-               label=f"crust, {when:.0f} Myr")
+in_crust = z_km < moho_km
+for when, style in ((0, "C0-"), (40, "C0--"), (80, "C0:")):
+    ax[0].plot(celsius(kept.T[at(kept, when), in_crust]), P_kept[in_crust], style, lw=1.6,
+               label=f"crust, {when} Myr")
 ax[0].set(xlabel="temperature (°C)", ylabel="pressure (GPa)", xlim=(0, 1500), ylim=(2.0, 0))
 # Between solidus and liquidus, above 0.9 GPa, no curve passes.
-ax[0].legend(fontsize=9, loc="upper center", bbox_to_anchor=(0.655, 1.0))
-ax[0].text(0.97, 0.96, "(a)", transform=ax[0].transAxes, ha="right", va="top", fontsize=11)
+ax[0].legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.655, 1.0))
 
 T_c = np.linspace(650.0, 1000.0, 351)
+ax[1].axhspan(melt.weak_start, melt.weak_end, color="0.85", zorder=0)
 for P, colour in ((0.5e9, "C2"), (1.0e9, "C4")):
     ax[1].plot(T_c, melt.fraction(T_c + 273.15, P), colour, lw=2,
                label=f"cubic, {P / 1e9:.1f} GPa")
     ax[1].plot(T_c, linear.fraction(T_c + 273.15, P), colour, lw=1.4, ls="--",
-               label=f"linear, {P / 1e9:.1f} GPa")
-ax[1].axhspan(melt.weak_start, melt.weak_end, color="0.85", zorder=0)
+               label=f"straight, {P / 1e9:.1f} GPa")
 ax[1].text(655.0, 0.5 * (melt.weak_start + melt.weak_end), "weakening",
            va="center", fontsize=9, color="0.3")
 ax[1].set(xlabel="temperature (°C)", ylabel="melt fraction", xlim=(650, 1000), ylim=(0, 0.35))
-ax[1].legend(fontsize=9, loc="lower right")
-ax[1].text(0.03, 0.96, "(b)", transform=ax[1].transAxes, ha="left", va="top", fontsize=11)
+ax[1].legend(fontsize=9, frameon=False, loc="lower right")
 for a in ax:
     a.grid(alpha=0.3)
-finish(fig)
+plotting.letter(ax)
+plotting.finish(fig)
 
 print(f"{'':>10} {'solidus':>9} {'liquidus':>9}   melt fraction at 700, 750, 800, 850, 900 °C")
 for P in (0.2e9, 0.5e9, 1.0e9, 1.5e9):
@@ -251,105 +252,92 @@ for P in (0.2e9, 0.5e9, 1.0e9, 1.5e9):
           + "  ".join(f"{m:.2f}" for m in M))
 
 # %% [markdown]
-# **(a)** Solidus and liquidus, with the geotherm of the thickened crust of
-# section 1 at three times. **(b)** Melt fraction against temperature for the cubic
-# law and for a straight line between the same end points. The grey band is the
-# range of melt fraction over which viscosity is reduced (section 5).
+# **a** Solidus and liquidus, with the crust of section 1 at three times. **b** Melt
+# fraction against temperature for the cubic and for a straight line between the same
+# end points. The grey band is the range over which melt weakens the rock in section 5.
 #
-# The solidus sits at 690–720 °C between 0.2 and 1 GPa. Above 1 GPa it climbs
-# steeply, and that matters in thick crust: the geotherm has to chase a solidus
-# that retreats with depth, which is why in panel (a) the crust first touches it
-# in its middle and not at its base.
+# Above 1 GPa the solidus climbs steeply. The crust has to chase a melting temperature
+# that runs away from it with depth, and in (a) it catches up in its middle and not at
+# its base.
 #
-# **How far to trust it.** Experiments on Himalayan metapelites put the start of
-# muscovite dehydration melting at 750–800 °C between 0.6 and 1 GPa (Patiño Douce
-# & Harris 1998), so this solidus starts a few tens of degrees early. Muscovite
-# and biotite together yield at most about a quarter of the rock as melt
-# (Thompson & Connolly 1995). The cubic reaches a quarter near 810 °C at 1 GPa, so
-# it describes fertile, mica-rich crust; granitic or mafic crust yields much less
-# at the same temperature. The cap at 0.3 stands for two things at once, the
-# fertility of the rock and the fact that melt beyond that much would segregate
-# and leave. Real melting is stepped — muscovite out, then biotite out — and no
-# two-curve model reproduces the steps. The onset is right to within tens of
-# degrees and the total is right once capped.
+# How far can this be trusted? In experiments on metapelites from the Himalaya, melting
+# without added water begins at 750–800 °C between 0.6 and 1 GPa (Patiño Douce & Harris,
+# 1998), so this solidus is a few tens of degrees early. Muscovite and biotite together
+# give at most 25 % of melt in such a rock (Thompson & Connolly, 1995). The cubic gets
+# there at 810 °C and 1 GPa. It describes crust that is rich in mica, and granite or
+# gabbro would give much less at the same temperature. The cut at 0.3 stands for the
+# fertility of the rock and for the melt that drains away once there is that much of
+# it. Real melting goes in steps, one mineral after the other, which no function with
+# two end points can show.
 #
-# **Which rock melts** is a separate decision, made with `FERTILE`. The default
-# lets the whole crust melt, as in the models this parameterisation comes from,
-# which have one crustal material. A lower crust of mafic granulite would not
-# melt at these temperatures, and section 4 shows what that changes.
-
-# %% [markdown]
-# ## 3. Latent heat, and a test with an exact answer
+# Which rocks melt is a separate decision, `FERTILE`. By default the whole crust does,
+# as in the models that this parameterisation comes from. A lower crust of mafic
+# granulite would not melt at these temperatures. Section 4 shows what that changes.
 #
-# Melting absorbs heat without raising temperature. With $L$ the latent heat and
-# $M(T)$ the melt fraction, the energy equation gains a sink $-\rho L\,\partial M/\partial t$,
-# and since $M$ is a function of temperature that is the same as a larger heat
-# capacity,
+# ## 3. Latent heat, tested against an exact answer
+#
+# Melting takes up heat without raising the temperature. With $L$ the latent heat and
+# $M(T)$ the melt fraction, the energy equation loses $\rho L\,\partial M/\partial t$, and since
+# $M$ depends on temperature this is the same as a larger heat capacity:
 #
 # $$\rho\left(c_p + L \frac{\partial M}{\partial T}\right)\frac{\partial T}{\partial t}
 #   = \frac{\partial}{\partial z}\!\left(k \frac{\partial T}{\partial z}\right) + A.$$
-#
-# With $L$ = 300 kJ/kg, crust that has just begun to melt behaves as if its heat
-# capacity were twice that of the solid. Heating slows down exactly when it
-# starts to matter.
 
 # %%
 P1 = 1.0e9
 Ts1 = float(melt.T_solidus(P1))
-print(f"effective heat capacity just above the solidus at 1 GPa: "
-      f"{melt.effective_heat_capacity(Ts1 + 0.5, P1) / 1000.0:.2f} x the solid value")
+ratio = melt.effective_heat_capacity(Ts1 + 0.5, P1) / 1000.0
+print(f"heat capacity just above the solidus at 1 GPa: {ratio:.1f} times that of solid rock")
 
 dry = ME.heating_time(973.15, 1073.15, P1, 2e-6, model=ME.NO_MELT) / MYR
 wet = ME.heating_time(973.15, 1073.15, P1, 2e-6) / MYR
-print(f"\nheating from 700 to 800 °C at 1 GPa with 2 µW/m3 and no conduction:")
-print(f"  without melting  {dry:.2f} Myr")
-print(f"  with melting     {wet:.2f} Myr   (melt fraction reaches "
-      f"{float(melt.fraction(1073.15, P1)):.2f})")
+print(f"\nfrom 700 to 800 °C at 1 GPa with 2 µW/m3 and no conduction:")
+print(f"  without melting  {dry:.1f} Myr")
+print(f"  with melting     {wet:.1f} Myr, and a melt fraction of {float(melt.fraction(1073.15, P1)):.2f}")
 
-# An insulated column with no temperature gradient is the same problem.
+# A column that is insulated and has the same temperature everywhere is the same problem.
 n0 = 20
 h0 = CO.evolve_column(np.full(n0, 973.15), CO.cell_centres(10.0, n0), wet * MYR / 400, 400,
                       conductivity=1e-12, heat_production=2e-6, density=2700.0,
                       T_top=973.15, q_bottom=0.0, melt=melt, pressure=np.full(n0, P1))
-print(f"  column solver    reaches {celsius(h0.T[-1].mean()):.2f} °C in that time, "
-      f"energy imbalance {h0.budget_error[-1]:+.1e}")
+print(f"  the solver gets to {celsius(h0.T[-1].mean()):.2f} °C in that time, "
+      f"energy budget off by {abs(h0.budget_error[-1]):.0e}")
+assert abs(celsius(h0.T[-1].mean()) - 800.0) < 0.1
 
 # %% [markdown]
-# That clock is exact — it is an energy budget, not an approximation — so a
-# numerical column with no temperature gradient has to reproduce it, and does.
+# The heating slows down as soon as the crust begins to melt, just when it starts to
+# matter. The time printed here is exact, because it is nothing but an energy budget,
+# and the solver keeps to it.
 #
-# The harder test has conduction in it. Take a half-space just below its solidus
-# and raise its surface to a temperature between solidus and liquidus. A front of
-# partial melting moves in. With a *linear* melt law the partly molten zone simply
-# has a larger heat capacity, so each zone obeys the ordinary diffusion equation
-# with its own diffusivity, and the solution is a pair of error functions joined
-# at the solidus isotherm. The front is at
+# A harder test has conduction in it. Take a half-space just below its solidus and
+# raise its surface to a temperature between solidus and liquidus. A front of partial
+# melting moves in. If the melt fraction grows in a straight line, the partly molten
+# zone is a material with a larger heat capacity and nothing else, each side of the
+# front obeys the ordinary diffusion equation, and the solution is two error functions
+# that meet at the solidus. The front is at
 #
 # $$X(t) = 2\lambda\sqrt{\kappa_m t},$$
 #
-# where $\kappa_m$ is the diffusivity of the partly molten zone and $\lambda$
-# follows from continuity of heat flux at the front (`melting.mushy_zone_lambda`).
+# where $\kappa_m$ is the diffusivity of the partly molten zone and $\lambda$ follows
+# from the heat flux on the two sides of the front (`melting.mushy_zone_lambda`).
 #
-# There are two ways to step the heat capacity through time, and the test
-# separates them:
+# There are two ways to take the heat capacity through a timestep.
 #
-# * **lagged** — evaluate $c_p + L\,\partial M/\partial T$ at the start of the step.
-#   One linear solve.
-# * **secant** — use $c_p + L\,\Delta M/\Delta T$ across the step, with $\Delta M$ the
-#   melt actually produced, and repeat the solve a few times until that is
-#   consistent.
+# * **Lagged**: evaluate $c_p + L\,\partial M/\partial T$ at the start of the step. This costs
+#   one linear solve.
+# * **Secant**: use $c_p + L\,\Delta M/\Delta T$ across the step, with the melt that the
+#   step really makes, and repeat the solve a few times until the two agree.
 #
-# Alongside the front position, the column reports its **enthalpy budget**: the
-# change in $\sum\rho\,(c_p T + L M)$ against the heat that entered. The scheme is a
-# finite-volume one and conserves energy by construction, so any imbalance is the
-# latent-heat treatment's doing.
+# The column keeps books as well. The change in $\sum\rho\,(c_p T + L M)$ has to equal the
+# heat that came in. Finite volumes conserve energy by construction, so whatever is
+# missing was lost by the treatment of the latent heat.
 
 # %%
 law = ME.MeltModel(name="test", solidus=(973.15, 0.0, 0.0),
                    liquidus=(1473.15, 0.0, 0.0), law="linear", cap=1.0)
 rho_t, cp_t, k_t = 2700.0, 1000.0, 2.5
 lam, ratio = ME.mushy_zone_lambda(873.15, 1173.15, 973.15, 1473.15, law.latent_heat)
-print(f"similarity constant lambda = {lam:.5f};  kappa_m / kappa_s = {ratio:.3f}")
+print(f"lambda = {lam:.5f}; the partly molten zone has {ratio:.3f} times the diffusivity of the solid")
 
 
 def front_test(n, nt, scheme):
@@ -365,87 +353,78 @@ def front_test(n, nt, scheme):
     return z, h, T_exact, X, X_num
 
 
-print(f"\n{'cells':>6} {'steps':>6} {'dt (kyr)':>9}   "
-      f"{'lagged: front':>14} {'budget':>8}   {'secant: front':>14} {'budget':>8}")
+print(f"\n{'':>24} {'lagged':^20}   {'secant':^20}")
+print(f"{'cells':>6} {'steps':>6} {'dt (kyr)':>9}   {'front':>9} {'budget':>9}    {'front':>9} {'budget':>9}")
 results = {}
 for n, nt in ((120, 50), (240, 200), (480, 800)):
     row = f"{n:>6} {nt:>6} {1e3 / nt:>9.2f}   "
     for scheme in ("lagged", "secant"):
-        z, h, T_exact, X, X_num = front_test(n, nt, scheme)
-        results[(n, scheme)] = (z, h, T_exact, X, X_num)
-        row += f"{100 * (X_num - X) / X:>+13.2f}% {100 * h.budget_error[-1]:>+7.3f}%   "
+        z, h, T_exact, X, X_num = results[n, scheme] = front_test(n, nt, scheme)
+        row += f"{100 * (X_num - X) / X:>+8.2f}% {100 * h.budget_error[-1]:>+8.3f}%   "
     print(row)
 lam_dry = ME.mushy_zone_lambda(873.15, 1173.15, 973.15, 1473.15, 0.0)[0]
 X_dry = 2.0 * lam_dry * np.sqrt(k_t / (rho_t * cp_t) * MYR)
-print(f"\nexact front position after 1 Myr: {X / 1e3:.3f} km "
+print(f"\nexact position of the front after 1 Myr: {X / 1e3:.3f} km "
       f"({X_dry / 1e3:.3f} km if melting took no heat)")
+assert all(abs(X_num / X - 1) < 0.006 for _, _, _, X, X_num in results.values())
 
 # %%
-z, h, T_exact, X, X_num = results[(240, "secant")]
+z, h, T_exact, X, X_num = results[240, "secant"]
 steps = np.array([25, 50, 100, 200, 400, 800])
 budget = {s: [abs(front_test(240, int(nt), s)[1].budget_error[-1]) for nt in steps]
           for s in ("lagged", "secant")}
 
 fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
-ax[0].plot(z / 1e3, celsius(T_exact), "k-", lw=2.5, alpha=0.35, label="similarity solution")
-ax[0].plot(z[::4] / 1e3, celsius(h.T[-1][::4]), "C3o", ms=3.5, label="column solver")
+ax[0].plot(z / 1e3, celsius(T_exact), "k-", lw=2.5, alpha=0.35, label="exact")
+ax[0].plot(z[::4] / 1e3, celsius(h.T[-1][::4]), "C3o", ms=3.5, label="solver")
 ax[0].axvline(X / 1e3, color="0.4", lw=0.8, ls="--")
 ax[0].axhline(700.0, color="0.4", lw=0.8, ls=":")
 ax[0].set(xlabel="distance from the heated surface (km)", ylabel="temperature (°C)", xlim=(0, 30))
-ax[0].legend(fontsize=9, loc="upper right")
-ax[0].text(0.97, 0.05, "(a)", transform=ax[0].transAxes, ha="right", va="bottom", fontsize=11)
-
+ax[0].legend(fontsize=9, frameon=False, loc="upper right")
 ax[1].loglog(1e3 / steps, budget["lagged"], "C0o-", lw=1.8, label="lagged")
 ax[1].loglog(1e3 / steps, budget["secant"], "C3s-", lw=1.8, label="secant")
-ax[1].set(xlabel="timestep (kyr)", ylabel="enthalpy imbalance (fraction)")
+ax[1].set(xlabel="timestep (kyr)", ylabel="part of the energy that is missing")
 ax[1].set_xticks(1e3 / steps, labels=[f"{v:g}" for v in 1e3 / steps])
 ax[1].minorticks_off()
-ax[1].legend(fontsize=9, loc="center right")
-ax[1].text(0.03, 0.96, "(b)", transform=ax[1].transAxes, ha="left", va="top", fontsize=11)
+ax[1].legend(fontsize=9, frameon=False, loc="center right")
 for a in ax:
     a.grid(alpha=0.3, which="both")
-finish(fig)
+plotting.letter(ax, ["after 1 Myr", "energy budget"])
+plotting.finish(fig)
+print(f"energy missing with steps of {1e3 / steps[0]:.0f} kyr: {100 * budget['lagged'][0]:.1f} % (lagged), "
+      f"{100 * budget['secant'][0]:.3f} % (secant); with steps of {1e3 / steps[-1]:.2f} kyr: "
+      f"{100 * budget['lagged'][-1]:.1f} % and {100 * budget['secant'][-1]:.3f} %")
+assert budget["lagged"][0] > 4 * budget["lagged"][-1] and min(budget["lagged"]) > 50 * max(budget["secant"])
 
 # %% [markdown]
-# **(a)** Temperature after 1 Myr against the similarity solution; the dashed line
-# is the exact position of the melting front and the dotted one the solidus.
-# **(b)** Energy imbalance of the two schemes against the timestep.
+# The dashed line in (a) is the exact position of the front and the dotted one the
+# solidus. Both schemes get the front right to half a percent. They differ in their
+# books. The lagged one loses up to a few percent of the energy, because it goes by the
+# slope of $M$ at the start of each step and miscounts the melt of every cell that
+# crosses the solidus within one. Shorter steps help, slowly. The secant one counts the
+# melt that was made, and its budget closes at any step.
 #
-# Both schemes put the front where it belongs, to within half a percent. They
-# differ in the books. The lagged form is out by a few percent of the energy, in
-# proportion to the timestep: it uses the slope of $M$ at the start of each step,
-# and so miscounts the melt produced in a cell that crosses the solidus within
-# one. The secant form counts the melt actually produced and closes the budget to
-# about one part in a hundred thousand.
+# So this notebook uses the secant. The flow model of T19 cannot: it solves the energy
+# equation once per step. T19 therefore starts by letting its model warm with nothing
+# moving and holds it up against the column of this notebook.
 #
-# This is why the rest of this notebook uses the secant scheme. It is also why
-# T19, whose flow model solves the energy equation once per step with a lagged
-# coefficient, first runs that model with nothing moving and checks it against
-# this column: the lagged form is accurate enough, and the comparison is what
-# says so.
-
-# %% [markdown]
 # ## 4. The clock
 #
-# Now the question the notebook set out with. Thicken the lithosphere, and ask
-# when the crust first melts and when the melt fraction first passes 0.15, where
-# melt begins to weaken rock. Three things are varied:
-#
-# * the **heat production** of the crust, from three published columns;
-# * the **amount of thickening**, by 1.5 or by 2;
-# * what the **mantle** does: the root stays, the root is removed, or — the
-#   assumption of crust-only models — the mantle goes on delivering a fixed
-#   20 mW/m² through the Moho.
+# When does thick crust begin to melt, and when does its melt fraction pass 0.15, where
+# melt begins to weaken it? Vary the heat production of the crust, over three published
+# columns; the thickening, by a half or to the double; and the mantle. The root stays,
+# or it is gone, or, as models of the crust alone assume, the mantle goes on sending
+# 20 mW/m² through the Moho.
 
 # %%
 def clock(history):
-    """Times (Myr) of first melt and of M > 0.15, and the depth of first melt (km)."""
+    """Times (Myr) of the first melt and of M > 0.15, and the depth of the first melt (km)."""
     t, peak = history.time / MYR, history.melt.max(axis=1)
-    first = t[np.argmax(peak > 0)] if (peak > 0).any() else np.nan
+    if not (peak > 0).any():
+        return np.nan, np.nan, np.nan
+    start = np.argmax(peak > 0)
     weak = t[np.argmax(peak > melt.weak_start)] if (peak > melt.weak_start).any() else np.nan
-    depth = (history.z[np.argmax(history.melt[np.argmax(peak > 0)])] / 1e3
-             if (peak > 0).any() else np.nan)
-    return first, weak, depth
+    return t[start], weak, history.z[np.argmax(history.melt[start])] / 1e3
 
 
 def cell(first, weak, depth):
@@ -455,243 +434,392 @@ def cell(first, weak, depth):
     return f"{first:5.0f} /{late} at {depth:3.0f} km"
 
 
-scenarios = (("root kept", "root"), ("root removed", "no root"), ("20 mW/m2 at the Moho", 0.020))
-print("first melt / melt fraction above 0.15 (Myr after thickening), and where melting starts\n")
-print(f"{'heat production':>24} {'x':>4}  " + "  ".join(f"{name:>22}" for name, _ in scenarios))
+mantles = {"root kept": "root", "root gone": "no root", "20 mW/m2 at the Moho": 0.020}
+print("first melt / melt fraction above 0.15 (Myr after thickening), and the depth where it starts\n")
+print(f"{'heat production':>26} {'':>4}  " + "  ".join(f"{name:>22}" for name in mantles))
 histories = {}
 for heat in HEAT:
     for factor in (1.5, 2.0):
-        row = f"{heat:>24} {factor:>4.1f}  "
-        for name, mantle in scenarios:
-            histories[(heat, factor, name)] = incubate(heat, factor, mantle)
-            row += cell(*clock(histories[(heat, factor, name)][0])) + "  "
+        row = f"{heat:>26} x{factor:.1f}  "
+        for name, mantle in mantles.items():
+            histories[heat, factor, name] = thicken(heat, factor, mantle)
+            row += cell(*clock(histories[heat, factor, name][0])) + "  "
         print(row)
 worst = max(abs(h.budget_error[-1]) for h, _ in histories.values())
-print(f"\nlargest enthalpy imbalance in these {len(histories)} runs: {worst:.1e}")
+print(f"\nlargest hole in the energy budget of these {len(histories)} runs: {worst:.0e}")
+first_melt = {key: clock(h)[0] for key, (h, _) in histories.items()}
+assert sum(np.isfinite(first_melt[key]) for key in first_melt if key[2] == "root kept") == 1
+assert sum(np.isfinite(first_melt[key]) for key in first_melt if key[2] == "root gone") == 5
+assert worst < 1e-4
 
 # %% [markdown]
-# Read the table by columns first. **With its root in place, thickened crust of
-# ordinary heat production does not melt in 80 Myr**, even doubled. Only the most
-# radiogenic column gets there, after 51 Myr. Remove the root and five of the six
-# columns melt; hold the mantle heat flow at 20 mW/m² and three do.
+# With its root in place, thick crust of ordinary heat production does not melt in
+# 80 Myr. Only the most radiogenic column gets there. Take the root away and five of
+# the six columns melt.
 #
-# Then by rows. Between the least and the most radiogenic column the heat
-# production of the crust doubles, and that alone moves crust thickened by a half
-# from "never" to "25–31 Myr". Heat production is not well known for any real
-# orogen, and it controls the answer as strongly as everything else together.
+# The heat production matters as much. From the first column to the third it doubles,
+# and with the root gone that moves crust thickened by a half from "never" to 31 Myr.
 #
-# And look at *where* melting starts. On a cold root it starts in the middle of
-# the crust, because the Moho is being cooled from below and the solidus rises
-# with depth. Heated from below it starts at the Moho. The same crust produces a
-# mid-crustal melt layer in one case and a molten base in the other.
+# Look at where the melting starts, too. On a cold root it starts in the middle of the
+# crust, because little heat comes from below and the solidus rises with depth. Heated
+# from below, the doubled crust starts to melt at its base. The same crust gets a molten
+# layer in its middle in one case and a molten foundation in the other.
+#
+# ### The Himalaya's clock is faster
+#
+# Rocks can be asked the same question. In the eastern Himalaya, monazite and zircon
+# date the burial of the rocks that later melted to about 50 Ma, and their first melt to
+# 42–40 Ma (Ding et al., 2021). Eight to ten million years: no column of the table is
+# as fast. What would it take?
 
 # %%
-A_upper = np.linspace(1.0e-6, 2.6e-6, 17)
-sweep = {name: [] for name, _ in scenarios}
-for a in A_upper:
-    HEAT["sweep"] = (a, 0.375 * a)            # lower crust in Beaumont et al.'s ratio
-    for name, mantle in scenarios:
-        sweep[name].append(clock(incubate("sweep", 2.0, mantle)[0])[:2])
-del HEAT["sweep"]
+A_upper = np.linspace(1.0, 5.0, 21)               # µW/m3; the lower crust makes 0.5
+sweep = {name: np.array([clock(thicken((a * 1e-6, 0.5e-6), mantle=mantles[name])[0])
+                         for a in A_upper]) for name in ("root kept", "root gone")}
 
-fig, ax = plt.subplots(figsize=(7.2, 4.2))
-for (name, _), colour in zip(scenarios, ("C0", "C3", "C2")):
-    first, weak = np.array(sweep[name]).T
-    ax.plot(A_upper * 1e6, first, colour, lw=2, label=name)
-    ax.plot(A_upper * 1e6, weak, colour, lw=1.4, ls="--")
-ax.set(xlabel="heat production of the upper crust (µW/m³)",
-       ylabel="time after thickening (Myr)", xlim=(1.0, 2.6), ylim=(0, T_END_MYR))
-ax.legend(fontsize=9, loc="lower left")
-ax.grid(alpha=0.3)
-finish(fig)
+fig, a = plt.subplots(figsize=(7.6, 4.3))
+a.axvspan(4.0, 5.0, color="0.88", zorder=0)
+a.axhspan(8.0, 10.0, color="0.88", zorder=0)
+for name, colour, x, y in (("root kept", "C0", 1.72, 70), ("root gone", "C3", 1.05, 29)):
+    a.plot(A_upper, sweep[name][:, 0], colour, lw=2, label="first melt" if y > 50 else None)
+    a.plot(A_upper, sweep[name][:, 1], colour, lw=1.4, ls="--",
+           label="melt fraction 0.15" if y > 50 else None)
+    a.text(x, y, name, color=colour, fontsize=10)
+a.text(4.5, 78, "measured\nin Himalayan rocks", ha="center", va="top", fontsize=9)
+a.text(1.05, 9.0, "dated in the eastern Himalaya", va="center", fontsize=9)
+a.set(xlabel="heat production of the upper crust (µW/m³)",
+      ylabel="time after thickening (Myr)", xlim=(1.0, 5.0), ylim=(0, T_END_MYR))
+a.legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.60, 1.0))
+a.grid(alpha=0.3)
+plotting.finish(fig)
+
+fast = np.interp(4.5, A_upper, sweep["root kept"][:, 0]), np.interp(4.5, A_upper, sweep["root kept"][:, 2])
+hot_plate = plate((4.5e-6, 0.5e-6))
+print(f"4.5 µW/m3 in the upper crust, root kept: first melt after {fast[0]:.0f} Myr, at {fast[1]:.0f} km or "
+      f"{np.interp(fast[1], z_km, P_kept):.1f} GPa")
+print(f"surface heat flow of that plate before it was thickened: "
+      f"{1e3 * LI.heat_flow_for_base_temperature(T_BASE, hot_plate):.0f} mW/m2")
+assert 8.0 < fast[0] < 14.0 and 25 < fast[1] < 40
 
 # %% [markdown]
-# Time to the first melt (solid) and to a melt fraction of 0.15 (dashed) in crust
-# thickened to twice its thickness, against the heat production of its upper half.
-# Where a curve stops, nothing melts within 80 Myr.
+# Solid lines are the first melt, dashed ones a melt fraction of 0.15, both for crust
+# made twice as thick. The metamorphic rocks of the Himalaya produce 4–5 µW/m³ (Faccenda
+# et al., 2008), twice the largest value in the table. Crust whose upper half is made of
+# such rock melts almost as early as the Himalaya did, in its middle, and whether it has
+# lost its root no longer matters: it carries its own fire.
 #
-# ### A fertile upper crust over a lower crust that does not melt
+# There is a catch in the last line. A plate like that would have had an enormous heat
+# flow before it was thickened, far above that of India. The radiogenic rocks of the
+# Himalaya were sediments, a thin skin on the plate, and it took thrusts to pile them
+# up. Thickening every layer by the same factor is a simplification, and here it shows.
 #
-# So far the whole crust could melt. Restrict melting to the upper crust — felsic
-# and mica-bearing, over a mafic lower crust that is not — and the picture
-# changes in a way that matters for the flow models.
+# ### A lower crust that does not melt
+#
+# So far the whole crust could melt. Restrict melting to the upper crust, rich in mica,
+# over a lower crust that has none.
 
 # %%
-print(f"{CASE_HEAT}, thickened {CASE_FACTOR:g} times, root removed\n")
-print(f"{'fertile':>14} {'first melt':>11} {'at':>7} {'M > 0.15':>9} {'partly molten at 40, 60, 80 Myr':>34}")
+print(f"{CASE}, {FACTOR:g} times thicker, root gone\n")
+print(f"{'can melt':>14} {'first melt':>11} {'at':>7} {'M > 0.15':>9} {'partly molten at 40, 60, 80 Myr':>34}")
+thick = {}
 for label, fertile in (("whole crust", "crust"), ("upper crust", ("upper crust",))):
-    h, lay = incubate(CASE_HEAT, CASE_FACTOR, "no root", fertile=fertile)
+    h, lay = thicken(CASE, mantle="no root", fertile=fertile)
     first, weak, depth = clock(h)
-    dz = (h.z[1] - h.z[0]) / 1e3
-    thick = [dz * (h.melt[np.argmin(np.abs(h.time / MYR - when))] > 0).sum()
-             for when in (40.0, 60.0, 80.0)]
+    thick[label] = [(h.z[1] - h.z[0]) / 1e3 * (h.melt[at(h, t)] > 0).sum() for t in (40, 60, 80)]
     print(f"{label:>14} {first:>7.0f} Myr {depth:>4.0f} km {weak:>5.0f} Myr "
-          + "".join(f"{v:>9.0f} km" for v in thick))
+          + "".join(f"{v:>9.0f} km" for v in thick[label]))
+assert thick["upper crust"][-1] < 0.35 * thick["whole crust"][-1]
 
 # %% [markdown]
-# With only the upper crust fertile, melting starts later and at half the depth,
-# at the base of the fertile layer, and the partly molten layer stays thin: a
-# mid-crustal sheet between a cold lid and a lower crust that keeps its strength.
-# That is the geometry of the crustal channels proposed for the Himalaya
-# (Beaumont et al. 2004, who exclude the lower crust from melt weakening for this
-# reason). With the whole crust fertile the lower crust melts through, and it is
-# the base of the crust that flows.
-
-# %% [markdown]
-# ## 5. What heating does to strength
+# Melting starts later then, at half the depth, and the molten layer stays thin: a sheet
+# in the middle of the crust, between a cold lid and a lower crust that keeps its
+# strength. That is the geometry of the channel that Beaumont et al. (2004) propose for
+# the Himalaya, and for this reason they leave the lower crust out of the weakening.
 #
-# The reason any of this matters to a mountain belt is viscosity. Take the column
-# of the configuration block — the most radiogenic one, doubled, root removed —
-# and follow its temperature and melt through time.
+# ## 5. What heat does to viscosity, and what melt does
+#
+# Follow the column named in `CASE`, twice as thick and without its root, through 80
+# million years.
 
 # %%
-case, case_layers = histories[(CASE_HEAT, CASE_FACTOR, "root removed")]
-zc_km, tc_myr = case.z / 1e3, case.time / MYR
-moho_case = sum(lay.thickness_km for lay in case_layers[:-1])
+case, case_layers = histories[CASE, FACTOR, "root gone"]
+zc_km, tc_myr, moho_case = case.z / 1e3, case.time / MYR, crust_of(case_layers)
 P_case = LI.lithostatic_pressure(zc_km, case_layers)
 
 fig = plotting.field_panel(
     celsius(case.T).T, tc_myr, zc_km, kind="temperature", label="temperature",
-    unit="°C", series=[0, 1400, 20], contours=[400, 600, 800, 1000, 1200],
-    xlabel="time since thickening (Myr)", ylabel="depth (km)",
-    width_cm=15.0, height_cm=8.0)
-melt_grid = plotting.to_grid(case.melt.T, tc_myr, zc_km, name="melt fraction")
-fig.grdcontour(grid=melt_grid, levels=[0.01], pen="1.6p,white")
-fig.grdcontour(grid=melt_grid, levels=[melt.weak_start], pen="1.6p,white,4_2:0")
+    unit="°C", series=[0, 1400, 20], xlabel="time since thickening (Myr)",
+    ylabel="depth (km)", width_cm=15.0, height_cm=8.0)
+isotherms = plotting.to_grid(celsius(case.T).T, tc_myr, zc_km, name="temperature")
+fig.grdcontour(grid=isotherms, levels=200, limit=[300, 1300], annotation="200+f8p,gray15",
+               pen="0.4p,gray25", label_placement="n1/1c")
+molten = plotting.to_grid(case.melt.T, tc_myr, zc_km, name="melt fraction")
+fig.grdcontour(grid=molten, levels=[0.01], annotation="n", pen="1.6p,white")
+fig.grdcontour(grid=molten, levels=[melt.weak_start], annotation="n", pen="1.6p,white,4_2:0")
 fig.plot(x=[0, T_END_MYR], y=[moho_case, moho_case], pen="1p,black,2_2:0")
 fig.show()
 
 # %% [markdown]
-# Temperature through time in the doubled column with its root removed, with
-# isotherms every 200 °C. The solid white line encloses rock that is partly molten
-# and the dashed white line rock with a melt fraction above 0.15; the black dashes
-# mark the Moho. Melting starts at the base of the crust and climbs.
+# Temperature against depth and time, with an isotherm every 200 °C. Rock inside the solid
+# white line is partly molten, and inside the dashed one its melt fraction is above
+# 0.15. The black dashes are the Moho. Melting starts at the base of the crust and climbs.
 #
-# Now the viscosity of that column, from the flow laws of Part 3 at a strain rate
-# of 10⁻¹⁵ s⁻¹. Two published rules turn melt into weakness. In the Sydney codes
-# viscosity falls by a factor of a thousand as the melt fraction goes from 0.15 to
-# 0.30 (Rey, Teyssier & Whitney 2009). Beaumont et al. (2004) skip the melt
-# fraction altogether and ramp the viscosity of the upper and middle crust down to
-# 10¹⁹ Pa s between 700 and 750 °C. A third curve applies the first rule in
-# log-viscosity, for a reason that the figure makes plain.
+# Now the viscosity of that column, from the flow laws of T10 at a strain rate of
+# 10⁻¹⁵ s⁻¹. Two published rules turn melt into weakness. Rey et al. (2009) let the
+# viscosity fall by a factor of a thousand while the melt fraction goes from 0.15 to
+# 0.30. Beaumont et al. (2004) go by temperature alone and bring the viscosity of the
+# upper crust down to 10¹⁹ Pa s between 700 and 750 °C. A third curve applies the first
+# rule to the logarithm of the viscosity.
 
 # %%
-STRAIN_RATE = 1e-15
 RULES = {"none": "flow law alone",
-         "ramp": "melt fraction, 0.15 to 0.30",
+         "ramp": "melt, 0.15 to 0.30",
          "log-ramp": "the same, in log-viscosity",
          "window": "700 to 750 °C, upper crust"}
 
 
-def crust_viscosity(T, rule):
-    """Viscosity (Pa s) through the column `case` at temperature profile T."""
+def viscosity(T, rule="none", strain_rate=1e-15):
+    """Viscosity (Pa s) through the column `case` at the temperatures T."""
     eta = np.empty_like(T)
-    bottoms = np.cumsum([lay.thickness_km for lay in case_layers])
-    for i, lay in enumerate(case_layers):
-        sel = (zc_km < bottoms[i]) & (zc_km >= (bottoms[i - 1] if i else 0.0))
-        eta[sel] = LI.dislocation_creep_viscosity(lay, T[sel], STRAIN_RATE, P_case[sel])
-    M = np.where(zc_km < moho_case, melt.fraction(T, P_case), 0.0)
+    bottoms = np.cumsum([layer.thickness_km for layer in case_layers])
+    for i, layer in enumerate(case_layers):
+        here = (zc_km < bottoms[i]) & (zc_km >= (bottoms[i - 1] if i else 0.0))
+        eta[here] = LI.dislocation_creep_viscosity(layer, T[here], strain_rate, P_case[here])
     if rule in ("ramp", "log-ramp"):
+        M = np.where(zc_km < moho_case, melt.fraction(T, P_case), 0.0)
         eta = eta * melt.viscosity_factor(M, form=rule)
     elif rule == "window":
-        upper = zc_km < case_layers[0].thickness_km
-        eta = np.where(upper, ME.temperature_window_viscosity(eta, T), eta)
+        eta = np.where(zc_km < bottoms[0], ME.temperature_window_viscosity(eta, T), eta)
     return np.clip(eta, 1e19, 1e26)
 
 
-t_hot = 60.0
-k_hot = np.argmin(np.abs(tc_myr - t_hot))
-styles = {"none": "k-", "ramp": "C3--", "log-ramp": "C1-.", "window": "C0:"}
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True)
-for a, k, letter in ((ax[0], 0, "(a)"), (ax[1], k_hot, "(b)")):
-    for rule, label in RULES.items():
-        a.semilogx(crust_viscosity(case.T[k], rule), zc_km, styles[rule], lw=2, label=label)
+fig, ax = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+for when, colour in ((0, "C0"), (20, "C2"), (40, "C1"), (60, "k")):
+    ax[0].semilogx(viscosity(case.T[at(case, when)]), zc_km, colour, lw=1.8,
+                   label=f"{when} Myr")
+for rule, style in (("none", "k-"), ("ramp", "C3--"), ("log-ramp", "C1-."), ("window", "C0:")):
+    ax[1].semilogx(viscosity(case.T[at(case, 60)], rule), zc_km, style, lw=2, label=RULES[rule])
+for a in ax:
     a.axhline(moho_case, color="0.4", lw=0.8, ls="--")
     a.axhline(case_layers[0].thickness_km, color="0.7", lw=0.8)
-    a.set(xlabel="viscosity (Pa s)", xlim=(5e18, 2e26), ylim=(zc_km[-1] + zc_km[0], 0))
-    a.text(0.97, 0.04, letter, transform=a.transAxes, ha="right", va="bottom", fontsize=11)
+    a.set(xlabel="viscosity (Pa s)", xlim=(5e18, 2e26), ylim=(100, 0))
+    a.legend(fontsize=9, frameon=False, loc="lower right")
     a.grid(alpha=0.3)
 ax[0].set_ylabel("depth (km)")
-ax[0].legend(fontsize=9, loc="lower left")
-finish(fig)
+plotting.letter(ax, ["flow law alone", "after 60 Myr"])
+plotting.finish(fig)
 
 print("thickness of crust weaker than 1e20 Pa s, and its depth range (km)\n")
 print(f"{'Myr':>5}  " + "  ".join(f"{label:>28}" for label in RULES.values()))
-for when in (40.0, 50.0, 60.0, 80.0):
-    row = f"{when:>5.0f}  "
+weak_km = {}
+for when in (40, 50, 60, 80):
+    row = f"{when:>5}  "
     for rule in RULES:
-        eta = crust_viscosity(case.T[np.argmin(np.abs(tc_myr - when))], rule)
-        weak = (eta < 1e20) & (zc_km < moho_case)
+        weak = (viscosity(case.T[at(case, when)], rule) < 1e20) & (zc_km < moho_case)
+        weak_km[when, rule] = weak.sum() * (zc_km[1] - zc_km[0])
         span = f" ({zc_km[weak].min():.0f}-{zc_km[weak].max():.0f})" if weak.any() else ""
-        row += f"{f'{weak.sum() * (zc_km[1] - zc_km[0]):.0f}{span}':>28}  "
+        row += f"{f'{weak_km[when, rule]:.0f}{span}':>28}  "
     print(row)
-k80 = np.argmin(np.abs(tc_myr - 80.0))
-i_uc = np.argmin(np.abs(zc_km - case_layers[0].thickness_km + 0.5 * (zc_km[1] - zc_km[0])))
-print(f"\nbase of the upper crust after 80 Myr: {celsius(case.T[k80, i_uc]):.0f} °C, "
-      f"{crust_viscosity(case.T[k80], 'none')[i_uc]:.1e} Pa s by the flow law alone")
+assert weak_km[60, "none"] < 0.5 * weak_km[60, "ramp"]
+assert weak_km[40, "log-ramp"] > 2 * weak_km[40, "ramp"]
 
 # %% [markdown]
-# Viscosity of the lithosphere **(a)** just after thickening and **(b)** 60 Myr
-# later, by the flow law alone and with each weakening rule. The dashed line is
-# the Moho and the grey line the base of the upper crust.
+# The dashed line is the Moho and the grey one the base of the upper crust. Heat does
+# most of the work: between (a) at 0 and at 60 Myr the lower crust loses two to three
+# orders of magnitude, before any rule about melt comes in.
 #
-# Just after thickening the crust is cold and nothing is weak. Sixty million
-# years on, each rule has cut a weak layer into the column — and not the same
-# layer. The melt-fraction rule weakens the lower crust, where the melt is. The
-# temperature window acts on the upper crust alone and weakens its base, 35 km
-# higher. Which of the two an orogen has decides whether its plateau rides on a
-# flowing lower crust or on a channel in its middle.
+# The rules then cut a weak layer into what is left, each its own. The one that goes by
+# melt fraction weakens the lower crust, where most of the melt is. The one that goes
+# by temperature is confined to the upper crust and weakens its base, 35 km higher up.
+# Which of them a model uses decides whether its plateau rides on a flowing lower crust
+# or on a channel in its middle.
 #
-# The table shows something about the published ramp that is easy to miss. It is
-# linear in *viscosity*, so nearly all of its thousandfold drop comes in the last
-# few percent of melt below the cap. In this column that makes it a switch: the
-# lower crust keeps most of its strength until 50 Myr and has lost all of it by
-# 60. The same ramp taken in log-viscosity opens ten million years earlier. Both
-# are defensible, and no experiment on partly molten crust at geological strain
-# rates decides between them; the point is to know which one a model uses.
+# Taken in log-viscosity, the first rule opens its weak layer some ten million years
+# earlier, although start, end and factor are the same. A ramp that is linear in
+# viscosity spends nearly all of its thousandfold drop on the last percent of melt.
+# Experiments put the main loss of strength even earlier: Rosenberg & Handy (2005) find
+# it below a melt fraction of 0.07, as soon as the films of melt between the grains
+# connect. A model of a hot orogen should say which rule it uses.
 #
-# The flow law alone is not far behind. It brings the base of the upper crust to
-# 10²⁰ Pa s after 80 Myr, at 860 °C — the temperature Beaumont et al. (2004) give
-# for the same event in their model without melt weakening, which has to pass
-# 850 °C before a channel forms.
-
-# %% [markdown]
-# ## 6. Small and cold, or large and hot: a race
+# ## 6. How hard is it to push?
 #
-# Put the clock beside the time it takes to build the thickness in the first
-# place. A belt that ends up 150 km wide with crust of twice the normal thickness
-# has absorbed 150 km of convergence:
+# T13 worked out what it takes to shorten a plate from the area under its strength
+# envelope, and set that against the 7 TN/m by which Tibet pushes on its surroundings
+# (Schmalholz et al., 2014). Do the same for the thick plates of this notebook as they
+# warm, evenly shortened at the speed of T13.
 
 # %%
-width_km, factor = 150.0, 2.0
-first, weak, _ = clock(histories[(CASE_HEAT, factor, "root removed")][0])
-print(f"convergence needed for a {width_km:.0f} km wide belt of {factor:g}x crust: "
-      f"{(factor - 1) * width_km:.0f} km")
-for rate in (1.0, 2.0, 5.0):
-    print(f"  at {rate:.0f} cm/yr: {(factor - 1) * width_km / (10.0 * rate):5.1f} Myr to thicken")
-print(f"first melt after thickening: {first:.0f} Myr; melt fraction above 0.15: {weak:.0f} Myr"
-      f"   (most radiogenic column, root removed)")
-first, weak, _ = clock(histories[(CASE_HEAT, factor, "root kept")][0])
-print(f"                             {first:.0f} Myr with the root kept")
+AVAILABLE = 7.0                                     # TN/m, around Tibet
+RATE = 0.5e-2 / YEAR / 400e3                        # 5 mm/yr across 400 km
+
+
+def push(T, layers, z_m, weak=1.0):
+    """Force per metre (TN/m) that shortens a column evenly; `weak` multiplies creep strength."""
+    env = LI.strength_envelope(z_m / 1e3, strain_rate=RATE, column=layers, temperature=T,
+                               mode="shortening", damper=3e21)
+    strength = np.minimum(env["strength_MPa"], env["ductile_MPa"] * weak)
+    return strength.sum() * 1e6 * (z_m[1] - z_m[0]) / 1e12
+
+
+colours = dict(zip(HEAT, ("C0", "C2", "C3")))
+when = np.arange(0, 81, 2)
+fig, ax = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+print(f"{'':>26} {'before':>7}   {'':>9} {'at 0':>6} {'20':>6} {'40':>6} {'60':>6} {'80 Myr':>8} "
+      f"{'as before':>11} {'below 7':>10}")
+force = {}
+for heat, colour in colours.items():
+    thin = plate(heat)
+    F0 = push(CO.steady_geotherm(kept.z, thin, T_bottom=T_BASE)[z_km <= 100], thin, kept.z[z_km <= 100])
+    for a, name in zip(ax, ("root kept", "root gone")):
+        h, lay = histories[heat, 2.0, name]
+        F = force[heat, name] = np.array([push(h.T[at(h, t)], lay, h.z) for t in when])
+        a.semilogy(when, F, colour, lw=1.8, label=heat)
+        a.plot(0, F0, "o", color=colour, ms=6, mfc="white", clip_on=False, zorder=5)
+
+        def reaches(level):
+            return f"{np.interp(-np.log(level), -np.log(F), when):.0f} Myr" if F.min() < level else "never"
+
+        print(f"{heat if name == 'root kept' else '':>26} {F0:7.0f}   {name:>9} "
+              + " ".join(f"{F[when == t][0]:6.1f}" for t in (0, 20, 40, 60, 80))
+              + f" {reaches(F0):>13} {reaches(AVAILABLE):>10}")
+        assert 3.0 < F[0] / F0 < 4.2 and (np.diff(F) < 0).all()
+for a in ax:
+    a.axhline(AVAILABLE, color="k", lw=1.2, ls=":")
+    a.set(xlabel="time since thickening (Myr)", xlim=(0, 80), ylim=(2, 300))
+    a.set_yticks([2, 5, 10, 20, 50, 100, 200], labels=["2", "5", "10", "20", "50", "100", "200"])
+    a.grid(alpha=0.3)
+ax[0].set_ylabel("force (TN/m)")
+ax[0].text(1, AVAILABLE * 0.93, "around Tibet", va="top", fontsize=9)
+ax[1].legend(fontsize=9, frameon=False, loc="upper right")
+plotting.letter(ax, ["root kept", "root gone"])
+plotting.finish(fig)
+
+M60 = np.where(zc_km < moho_case, melt.fraction(case.T[at(case, 60)], P_case), 0.0)
+solid, molten60 = (push(case.T[at(case, 60)], case_layers, case.z, weak)
+                   for weak in (1.0, melt.viscosity_factor(M60)))
+print(f"\n{CASE}, root gone, 60 Myr: {solid:.2f} TN/m, and {molten60:.2f} with its melt")
+assert abs(molten60 / solid - 1) < 0.05
 
 # %% [markdown]
-# Thickening is fast and heating is slow. At plate rates the crust is thick within
-# a few million years and then waits, cold, for tens of millions more. An orogen
-# observed in that interval is the small, cold kind however large it is going to
-# become. To be hot it has to be old as well as thick — or radiogenic, or have
-# lost its root.
+# The open circles mark the plates before they were thickened. Doubling a plate makes it
+# three and a half times as hard to push. The layers that break are twice as thick and
+# their base is under twice the weight, which alone would make four. No belt can grow
+# like that for long, and T13's did not.
 #
-# That is the temperature–magnitude view of orogens (Beaumont et al. 2006;
-# Jamieson & Beaumont 2013), and the same clock appears in models that grow the
-# orogen instead of assuming it: in those of Wolf et al. (2021), with 1.15 µW/m³
-# in the upper crust, the plateau stage begins when the middle crust reaches about
-# 700 °C, after roughly 500 km of convergence.
+# Then the clock takes the strength back. Without its root a thick plate is as easy to
+# push as it was before the collision after 5 to 12 million years, and it comes within
+# reach of what plates can do after 15 to 60. With the root in place it takes far
+# longer, because most of the strength is in the cold mantle. A belt can stand still for
+# tens of millions of years and then take up the shortening again with nothing changed
+# but its temperature.
 #
-# It also sets the plan for the rest of Part 5. A flow model that has to finish in
-# half an hour of laptop time cannot run for 50 Myr of incubation, and does not
-# need to: the cold orogens of T17 and T18 are built by shortening, and the hot
-# one of T19 starts from a column that has already been thickened and incubated —
-# by the function used in this notebook.
+# Melt has no part in this. The last line is the same with it and without it: rock that
+# is hot enough to melt had lost its strength long before. What holds a hot belt up
+# against a push is the cold crust near its surface.
+#
+# ## 7. Does it flow by itself?
+#
+# A plateau needs no plates to change its shape. Its weight squeezes the weak lower crust
+# out towards the lowlands. Between a strong upper crust and a strong mantle this is flow
+# in a channel, which T03 had in two dimensions. If $\eta(z)$ is the viscosity in it, the
+# rock that passes per unit of pressure gradient is
+#
+# $$C = \int \frac{(z - z_0)^2}{\eta}\,dz, \qquad
+#   z_0 = \int \frac{z}{\eta}\,dz \Big/ \int \frac{1}{\eta}\,dz ,$$
+#
+# or $h^3/12\eta$ for a channel of thickness $h$ with the same viscosity throughout. The
+# pressure gradient comes from the slope of the surface, and what flows out thickens the
+# crust next door, which rises by the part $(\rho_m - \rho_c)/\rho_m$ of that. Topography
+# then spreads like heat, with a diffusivity
+#
+# $$\kappa = \rho_c\, g\, \frac{\rho_m - \rho_c}{\rho_m}\, C ,$$
+#
+# and the edge of a plateau is smeared out over a distance $\sqrt{\kappa t}$ in the
+# time $t$.
+
+# %%
+crust_here = zc_km < moho_case
+rho_c = sum(layer.density * layer.thickness_km for layer in case_layers[:-1]) / moho_case
+rho_m = case_layers[-1].density
+
+
+def channel(eta):
+    """What the crust lets through per unit of pressure gradient, m3/(Pa s)."""
+    z, ease = case.z[crust_here], 1.0 / eta[crust_here]
+    z0 = (z * ease).sum() / ease.sum()
+    return ((z - z0) ** 2 * ease).sum() * (z[1] - z[0])
+
+
+def smeared(C, myr=10.0):
+    """Distance (km) over which the edge of a plateau is smeared out."""
+    return np.sqrt(rho_c * 9.81 * (rho_m - rho_c) / rho_m * C * myr * MYR) / 1e3
+
+
+uniform = np.where((zc_km >= 40) & (zc_km < 55), 1e19, 1e40)       # a channel of 15 km
+width = (uniform < 1e30).sum() * (case.z[1] - case.z[0])
+assert abs(channel(uniform) / (width ** 3 / (12 * 1e19)) - 1) < 0.01
+
+print("viscosity (Pa s) of a channel 15 km thick that lets as much through, and the distance (km)\n"
+      "over which the edge of a plateau is smeared out in 10 Myr\n")
+print(f"{'Myr':>5}  " + "  ".join(f"{label:>27}" for label in RULES.values()))
+same_as, edge = {}, {}
+for t in (0, 20, 40, 60, 80):
+    row = f"{t:>5}  "
+    for rule in RULES:
+        C = channel(viscosity(case.T[at(case, t)], rule))
+        same_as[t, rule], edge[t, rule] = 15e3 ** 3 / (12 * C), smeared(C)
+        row += f"{f'{same_as[t, rule]:.1e}{edge[t, rule]:8.0f} km':>27}  "
+    print(row)
+assert 3e20 < same_as[0, "none"] < 3e21 and 5e17 < same_as[60, "ramp"] < 2e18
+assert edge[60, "ramp"] > 2 * edge[60, "none"]
+
+# %% [markdown]
+# Here melt makes the difference. Clark & Royden (2000) read the viscosity of the lower
+# crust off the slopes at the margins of Tibet, for a channel 15 km thick. Where the
+# plateau ends in a steep step they need 10²¹ Pa s, and where it slopes down gently over
+# hundreds of kilometres 10¹⁸. Those are the two ends of the table. Crust that has just
+# been thickened holds a steep edge. Crust that has been thick for 60 Myr and has melted
+# lets the edge run out over more than five hundred kilometres. Without the weakening by
+# melt it stays several times stiffer. Beaumont et al. (2004) came to the same
+# conclusion from a flow model: with the flow law of wet quartz alone their channel
+# hardly develops.
+#
+# So temperature decides whether plates can go on building a mountain belt, and melt
+# whether the belt can keep its shape.
+#
+# ## 8. Small and cold, or large and hot
+#
+# Put the clock next to the time it takes to build the thickness in the first place. A
+# belt 150 km wide whose crust is twice as thick as normal has swallowed 150 km of plate.
+
+# %%
+width_km = 150.0
+print(f"to double the crust under a belt {width_km:.0f} km wide takes "
+      f"{(FACTOR - 1) * width_km:.0f} km of convergence")
+for speed in (1.0, 2.0, 5.0):
+    print(f"  at {speed:.0f} cm/yr: {(FACTOR - 1) * width_km / (10.0 * speed):4.0f} Myr")
+print("until it melts:")
+for name in ("root gone", "root kept"):
+    first, weak, _ = clock(histories[CASE, 2.0, name][0])
+    print(f"  {CASE}, {name}: {first:.0f} Myr")
+
+# %% [markdown]
+# Thickening is fast and heating is slow. At the speed of plates the crust is thick
+# within a few million years, and then it waits, cold, for tens of millions more. A belt
+# seen in that time is of the small, cold kind, however large it is going to be. To be
+# hot it has to be old as well as thick, unless its rocks are very radiogenic or its root
+# has gone.
+#
+# That is the temperature–magnitude view of mountain belts (Beaumont et al., 2006;
+# Jamieson & Beaumont, 2013). The same clock runs in models that grow their orogen
+# instead of assuming it. In the reference model of Wolf et al. (2021), with 1.15 µW/m³
+# in the upper crust, a plateau begins to form when the weak part of the crust has
+# reached 700 °C, after 500 km of convergence.
+#
+# For Part 5 this settles a practical matter. A flow model that has to finish on a laptop
+# cannot sit through 50 million years of warming, and it does not have to. T18 builds
+# its belts on plates of different temperature, and T19 starts from a column that has
+# been thickened and warmed by the function of this notebook.
 
 # %%
 print(f"runtime of this notebook: {time.perf_counter() - t_start:.0f} s")
@@ -699,43 +827,99 @@ print(f"runtime of this notebook: {time.perf_counter() - t_start:.0f} s")
 # %% [markdown]
 # ## What this model leaves out
 #
-# * **Erosion.** Nothing is removed from the top. England & Thompson (1984) unroof
-#   their thickened crust over 50–200 Myr, which carries hot rock towards the
-#   surface and takes heat-producing crust away.
-# * **Thickening that takes time, or that is not uniform.** Here it is instant and
-#   homogeneous. A thrust sheet emplaced on top of another gives a sawtooth
-#   geotherm with a cold slab in the middle.
-# * **Melt that moves.** Melt stays in its source, with its latent heat and its
-#   heat-producing elements. In nature it rises, cools the source and heats what
-#   it intrudes. The cap on melt fraction is the only stand-in for that.
-# * **Heat from deformation**, and any change of conductivity with temperature.
+# * **Erosion.** Nothing is taken off the top. England & Thompson (1984) let their
+#   thickened crust be unroofed, which carries hot rock towards the surface and takes
+#   away crust that makes heat.
+# * **Thickening that takes time, or that goes by thrusts.** Here it is instant and the
+#   same at every depth. A thrust sheet puts hot rock on cold and gives a geotherm with
+#   a kink in it.
+# * **Melt that moves.** The melt stays where it forms, with its latent heat and its
+#   radioactive elements. In nature it rises, cools its source and warms the rock it
+#   gets stuck in.
+# * **Heat from deformation**, and a conductivity that changes with temperature.
 #
 # ## Extend this
 #
-# * Add erosion: remove the top of the column at a steady rate and move the grid
-#   with it. How fast does it have to be to stop the crust melting at all?
-# * Replace homogeneous thickening by a thrust sheet — the reference geotherm
-#   stacked on itself — and compare the first 20 Myr.
-# * Set `FERTILE = ("upper crust",)` and repeat section 5. How thick is the weak
-#   layer now, and how many cells of a 4 km mesh would it span?
-# * Give the melt law a narrower interval, liquidus 100 K above solidus. Where
-#   does the lagged scheme's energy error go, and why?
-# * The cap is 0.3. Set it to 0.2 and find what changes in the clock and what does
-#   not.
+# * Thicken by a thrust: put the crust on top of itself, four crustal layers of 17.5 km
+#   over the mantle, with the geotherm of the top 35 km twice (`CO.evolve_column`). How
+#   long does the kink last?
+# * Let only the upper crust melt and work out the table of section 7 again. How far does
+#   the edge of the plateau get now?
+# * Let the weakening start at the solidus and end at a melt fraction of 0.07
+#   (`replace(ME.CRUST, weak_start=0.0, weak_end=0.07)`), as the experiments suggest.
+#   How much earlier does the crust begin to flow?
+# * Cut the melt fraction off at 0.2 instead of 0.3 (`cap=0.2`). Which of the tables of
+#   sections 4 and 7 changes, and why only that one?
+#
+# **Next:** T17 asks what holds a mountain belt up, and takes the belt of T13 apart into
+# what floats and what a bent plate carries.
 #
 # ## References
 #
-# * Beaumont, C., Jamieson, R.A., Nguyen, M.H. & Medvedev, S. (2004). Crustal channel flows: 1. Numerical models with applications to the tectonics of the Himalayan-Tibetan orogen. *J. Geophys. Res.* 109, B06406. https://doi.org/10.1029/2003JB002809
-# * Beaumont, C., Nguyen, M.H., Jamieson, R.A. & Ellis, S. (2006). Crustal flow modes in large hot orogens. *Geol. Soc. London Spec. Publ.* 268, 91–145. https://doi.org/10.1144/GSL.SP.2006.268.01.05
-# * England, P.C. & Thompson, A.B. (1984). Pressure–temperature–time paths of regional metamorphism I. Heat transfer during the evolution of regions of thickened continental crust. *J. Petrol.* 25, 894–928. https://doi.org/10.1093/petrology/25.4.894
-# * Houseman, G.A., McKenzie, D.P. & Molnar, P. (1981). Convective instability of a thickened boundary layer and its relevance for the thermal evolution of continental convergent belts. *J. Geophys. Res.* 86, 6115–6132. https://doi.org/10.1029/JB086iB07p06115
-# * Jamieson, R.A. & Beaumont, C. (2013). On the origin of orogens. *GSA Bull.* 125, 1671–1702. https://doi.org/10.1130/B30855.1
-# * McKenzie, D. & Bickle, M.J. (1988). The volume and composition of melt generated by extension of the lithosphere. *J. Petrol.* 29, 625–679. https://doi.org/10.1093/petrology/29.3.625
-# * Naliboff, J. & Buiter, S.J.H. (2015). Rift reactivation and migration during multiphase extension. *Earth Planet. Sci. Lett.* 421, 58–67. https://doi.org/10.1016/j.epsl.2015.03.050
-# * Patiño Douce, A.E. & Harris, N. (1998). Experimental constraints on Himalayan anatexis. *J. Petrol.* 39, 689–710. https://doi.org/10.1093/petroj/39.4.689
-# * Rey, P.F., Teyssier, C. & Whitney, D.L. (2009). The role of partial melting and extensional strain rates in the development of metamorphic core complexes. *Tectonophysics* 477, 135–144. https://doi.org/10.1016/j.tecto.2009.03.010
-# * Thompson, A.B. & Connolly, J.A.D. (1995). Melting of the continental crust: some thermal and petrological constraints on anatexis in continental collision zones and other tectonic settings. *J. Geophys. Res.* 100, 15565–15579. https://doi.org/10.1029/95JB00191
-# * Wolf, S.G., Huismans, R.S., Muñoz, J.-A., Curry, M.E. & van der Beek, P. (2021). Growth of collisional orogens from small and cold to large and hot — inferences from geodynamic models. *J. Geophys. Res. Solid Earth* 126, e2020JB021168. https://doi.org/10.1029/2020JB021168
+# Beaumont, C., Jamieson, R. A., Nguyen, M. H., & Medvedev, S. (2004). Crustal channel
+# flows: 1. Numerical models with applications to the tectonics of the Himalayan-Tibetan
+# orogen. *Journal of Geophysical Research*, 109, B06406.
+# https://doi.org/10.1029/2003JB002809
 #
-# **Next:** T17 gives the flow model a base that can sink, so that the mountains
-# it builds have roots.
+# Beaumont, C., Nguyen, M. H., Jamieson, R. A., & Ellis, S. (2006). Crustal flow modes in
+# large hot orogens. *Geological Society, London, Special Publications*, 268, 91–145.
+# https://doi.org/10.1144/GSL.SP.2006.268.01.05
+#
+# Clark, M. K., & Royden, L. H. (2000). Topographic ooze: Building the eastern margin of
+# Tibet by lower crustal flow. *Geology*, 28(8), 703–706.
+# https://doi.org/10.1130/0091-7613(2000)28%3C703:TOBTEM%3E2.0.CO;2
+#
+# Ding, H., Kohn, M. J., & Zhang, Z. (2021). Long-lived (ca. 22–24 Myr) partial melts in
+# the eastern Himalaya: Petrochronologic constraints and tectonic implications. *Earth
+# and Planetary Science Letters*, 558, 116764. https://doi.org/10.1016/j.epsl.2021.116764
+#
+# England, P. C., & Thompson, A. B. (1984). Pressure–temperature–time paths of regional
+# metamorphism I. Heat transfer during the evolution of regions of thickened continental
+# crust. *Journal of Petrology*, 25(4), 894–928.
+# https://doi.org/10.1093/petrology/25.4.894
+#
+# Faccenda, M., Gerya, T. V., & Chakraborty, S. (2008). Styles of post-subduction
+# collisional orogeny: Influence of convergence velocity, crustal rheology and radiogenic
+# heat production. *Lithos*, 103(1–2), 257–287. https://doi.org/10.1016/j.lithos.2007.09.009
+#
+# Houseman, G. A., McKenzie, D. P., & Molnar, P. (1981). Convective instability of a
+# thickened boundary layer and its relevance for the thermal evolution of continental
+# convergent belts. *Journal of Geophysical Research*, 86(B7), 6115–6132.
+# https://doi.org/10.1029/JB086iB07p06115
+#
+# Jamieson, R. A., & Beaumont, C. (2013). On the origin of orogens. *Geological Society of
+# America Bulletin*, 125(11–12), 1671–1702. https://doi.org/10.1130/B30855.1
+#
+# McKenzie, D., & Bickle, M. J. (1988). The volume and composition of melt generated by
+# extension of the lithosphere. *Journal of Petrology*, 29(3), 625–679.
+# https://doi.org/10.1093/petrology/29.3.625
+#
+# Naliboff, J., & Buiter, S. J. H. (2015). Rift reactivation and migration during multiphase
+# extension. *Earth and Planetary Science Letters*, 421, 58–67.
+# https://doi.org/10.1016/j.epsl.2015.03.050
+#
+# Patiño Douce, A. E., & Harris, N. (1998). Experimental constraints on Himalayan anatexis.
+# *Journal of Petrology*, 39(4), 689–710. https://doi.org/10.1093/petroj/39.4.689
+#
+# Rey, P. F., Teyssier, C., & Whitney, D. L. (2009). The role of partial melting and
+# extensional strain rates in the development of metamorphic core complexes.
+# *Tectonophysics*, 477(3–4), 135–144. https://doi.org/10.1016/j.tecto.2009.03.010
+#
+# Rosenberg, C. L., & Handy, M. R. (2005). Experimental deformation of partially melted
+# granite revisited: implications for the continental crust. *Journal of Metamorphic
+# Geology*, 23(1), 19–28. https://doi.org/10.1111/j.1525-1314.2005.00555.x
+#
+# Schmalholz, S. M., Medvedev, S., Lechmann, S. M., & Podladchikov, Y. (2014).
+# Relationship between tectonic overpressure, deviatoric stress, driving force, isostasy
+# and gravitational potential energy. *Geophysical Journal International*, 197(2), 680–696.
+# https://doi.org/10.1093/gji/ggu040
+#
+# Thompson, A. B., & Connolly, J. A. D. (1995). Melting of the continental crust: Some
+# thermal and petrological constraints on anatexis in continental collision zones and
+# other tectonic settings. *Journal of Geophysical Research*, 100(B8), 15565–15579.
+# https://doi.org/10.1029/95JB00191
+#
+# Wolf, S. G., Huismans, R. S., Muñoz, J.-A., Curry, M. E., & van der Beek, P. (2021).
+# Growth of collisional orogens from small and cold to large and hot: Inferences from
+# geodynamic models. *Journal of Geophysical Research: Solid Earth*, 126, e2020JB021168.
+# https://doi.org/10.1029/2020JB021168
