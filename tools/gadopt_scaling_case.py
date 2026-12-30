@@ -22,8 +22,8 @@ What is timed
 Only the solves, and only from the third step on. The first pays for things that are done
 once, such as the compilation of kernels and the plan of the factorisation, and the second
 still takes longer than those that follow. Every configuration gets the same time
-(``--seconds``) and at least five steps, and the number to use is the median: other programs
-on the machine disturb some steps, and the median does not care.
+(``--seconds``) and at least five steps, and what is reported is the fastest of them: every
+step is the same work, and another program on the machine can slow one down but not speed it up.
 """
 
 import argparse
@@ -77,7 +77,7 @@ def build(nx, way, ra, dim):
 
 
 def measure(nx, way, ra, dim, seconds):
-    """Median time of a Stokes and of an energy solve, and how far the middle half of the steps spreads."""
+    """Shortest time of a Stokes and of an energy solve, and how far the middle half of the steps spreads."""
     m = build(nx, way, ra, dim)
     comm = m["comm"]
 
@@ -98,7 +98,7 @@ def measure(nx, way, ra, dim, seconds):
         energy.append(timed(m["energy"]))
     low, _, high = statistics.quantiles(stokes, n=4)
     return dict(dim=dim, nx=nx, stokes=way, procs=comm.size, unknowns=m["unknowns"], unknowns_energy=m["unknowns_energy"],
-                steps=len(stokes), seconds_stokes=statistics.median(stokes), seconds_energy=statistics.median(energy),
+                steps=len(stokes), seconds_stokes=min(stokes), seconds_energy=min(energy),
                 spread=(high - low) / statistics.median(stokes))
 
 
