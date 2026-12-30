@@ -249,3 +249,19 @@ def test_plate_geotherm_matches_the_pinned_base_when_the_plate_fills_the_column(
 def test_plate_geotherm_refuses_an_impossibly_cold_moho():
     with pytest.raises(ValueError, match="negative"):
         LI.plate_geotherm(50.0, 350.0, LI.scaled_column(35.0))
+
+
+def test_a_channel_lets_through_what_poiseuille_says():
+    """h^3 / 12 eta for one viscosity, whatever strong rock surrounds the channel; and with
+    two viscosities, the flow of the velocity profile integrated by hand."""
+    z = CO.cell_centres(70.0, 1400)
+    inside = (z > 40e3) & (z < 55e3)
+    eta = np.where(inside, 1e19, 1e35)
+    assert CO.channel(z, eta) == pytest.approx(15e3**3 / (12.0 * 1e19), rel=1e-4)
+    # eta u' = p' (z - z0), u = 0 at both walls: integrate u over the layer
+    eta = np.where(z < 48e3, 3e19, 1e19)[inside]
+    zi, dz = z[inside], z[1] - z[0]
+    z0 = np.sum(zi / eta) / np.sum(1.0 / eta)
+    u = np.cumsum((zi - z0) / eta) * dz
+    assert abs(u[-1]) < 1e-9 * abs(u).max()
+    assert -np.sum(u) * dz == pytest.approx(CO.channel(zi, eta), rel=2e-3)

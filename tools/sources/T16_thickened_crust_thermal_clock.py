@@ -727,7 +727,8 @@ assert abs(molten60 / solid - 1) < 0.05
 # $$C = \int \frac{(z - z_0)^2}{\eta}\,dz, \qquad
 #   z_0 = \int \frac{z}{\eta}\,dz \Big/ \int \frac{1}{\eta}\,dz ,$$
 #
-# or $h^3/12\eta$ for a channel of thickness $h$ with the same viscosity throughout. The
+# or $h^3/12\eta$ for a channel of thickness $h$ with the same viscosity throughout
+# (`column.channel`). The
 # pressure gradient comes from the slope of the surface, and what flows out thickens the
 # crust next door, which rises by the part $(\rho_m - \rho_c)/\rho_m$ of that. Topography
 # then spreads like heat, with a diffusivity
@@ -743,21 +744,10 @@ rho_c = sum(layer.density * layer.thickness_km for layer in case_layers[:-1]) / 
 rho_m = case_layers[-1].density
 
 
-def channel(eta):
-    """What the crust lets through per unit of pressure gradient, m3/(Pa s)."""
-    z, ease = case.z[crust_here], 1.0 / eta[crust_here]
-    z0 = (z * ease).sum() / ease.sum()
-    return ((z - z0) ** 2 * ease).sum() * (z[1] - z[0])
-
-
 def smeared(C, myr=10.0):
     """Distance (km) over which the edge of a plateau is smeared out."""
     return np.sqrt(rho_c * 9.81 * (rho_m - rho_c) / rho_m * C * myr * MYR) / 1e3
 
-
-uniform = np.where((zc_km >= 40) & (zc_km < 55), 1e19, 1e40)       # a channel of 15 km
-width = (uniform < 1e30).sum() * (case.z[1] - case.z[0])
-assert abs(channel(uniform) / (width ** 3 / (12 * 1e19)) - 1) < 0.01
 
 print("viscosity (Pa s) of a channel 15 km thick that lets as much through, and the distance (km)\n"
       "over which the edge of a plateau is smeared out in 10 Myr\n")
@@ -766,7 +756,7 @@ same_as, edge = {}, {}
 for t in (0, 20, 40, 60, 80):
     row = f"{t:>5}  "
     for rule in RULES:
-        C = channel(viscosity(case.T[at(case, t)], rule))
+        C = CO.channel(case.z[crust_here], viscosity(case.T[at(case, t)], rule)[crust_here])
         same_as[t, rule], edge[t, rule] = 15e3 ** 3 / (12 * C), smeared(C)
         row += f"{f'{same_as[t, rule]:.1e}{edge[t, rule]:8.0f} km':>27}  "
     print(row)

@@ -39,7 +39,7 @@ import scipy.sparse.linalg as spla
 from . import lithosphere as LI
 
 __all__ = ["SECONDS_PER_MYR", "ColumnHistory", "evolve_column", "cell_centres",
-           "layer_values", "thicken", "steady_geotherm", "incubate"]
+           "layer_values", "thicken", "steady_geotherm", "incubate", "channel"]
 
 #: Seconds in a million years (Julian years, as everywhere in the suite).
 SECONDS_PER_MYR = 1e6 * 365.25 * 86400.0
@@ -323,3 +323,18 @@ def incubate(reference, factor, duration_myr, *, mantle="root", T_top=273.0,
         pressure=LI.lithostatic_pressure(z / 1e3, layers) if melt is not None else None,
         scheme=scheme, save_every=save_every, **boundary)
     return history, layers
+
+
+def channel(z, viscosity):
+    """How much rock a layer lets through per unit of pressure gradient, m3/(Pa s).
+
+    A layer between two walls that do not move, with a viscosity (Pa s) that varies
+    across it, at evenly spaced depths ``z`` (m). Its flow is the integral of
+    (z - z0)^2 / viscosity, with z0 the depth at which the shear changes sign, so
+    that the velocity is zero at both walls. For one viscosity throughout and a
+    thickness h that is Poiseuille's h^3 / (12 viscosity). The strong parts of a
+    column let nothing through and can be left in.
+    """
+    z, ease = np.asarray(z, dtype=float), 1.0 / np.asarray(viscosity, dtype=float)
+    z0 = np.sum(z * ease) / np.sum(ease)
+    return float(np.sum((z - z0) ** 2 * ease) * (z[1] - z[0]))
