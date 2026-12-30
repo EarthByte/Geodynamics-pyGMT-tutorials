@@ -76,7 +76,7 @@ column = LI.scaled_column(CRUST_KM)
 heat_flow = LI.heat_flow_for_base_temperature(1613.0, column)
 rate = 2 * RATE_CM_YR * 1e-2 / YEAR / 200e3              # 5 mm/yr over 200 km
 env = LI.strength_envelope(np.linspace(0.0, 100.0, 1001), strain_rate=rate,
-                           column=column, surface_heat_flow=heat_flow)
+                           column=column, mode="extension", surface_heat_flow=heat_flow)
 z, creeps = env["depth_km"], env["ductile_MPa"] < env["brittle_MPa"]
 
 print(f"surface heat flow {1e3 * heat_flow:.1f} mW/m2, Moho at "

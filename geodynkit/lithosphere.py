@@ -321,15 +321,20 @@ def drucker_prager_yield_stress(pressure, friction_deg=30.0, cohesion=20e6,
 
 
 def effective_viscosity(layer, T, strain_rate, pressure, plastic_strain=0.0,
-                        eta_min=1e18, eta_max=1e26):
+                        eta_min=1e18, eta_max=1e26, weight=None):
     """Viscosity actually used by the solver: the weaker of creep and yielding.
 
     The plastic branch is expressed as a viscosity, ``eta_plast = sigma_y /
     (2 epsII)``, and combined with the ductile branch by taking the minimum —
     the material deforms by whichever mechanism is easier. Bounds follow the
     cookbook: 1e18 to 1e26 Pa s.
+
+    ``pressure`` is the mean stress, which friction depends on. The creep law
+    takes the ``weight`` of the rock above instead, as the drivers do, if it is
+    given.
     """
-    eta_creep = dislocation_creep_viscosity(layer, T, strain_rate, pressure)
+    eta_creep = dislocation_creep_viscosity(layer, T, strain_rate,
+                                            pressure if weight is None else weight)
     w = strain_weakening_factor(plastic_strain)
     sy = drucker_prager_yield_stress(pressure, layer.friction_deg,
                                      layer.cohesion, w)
@@ -338,49 +343,67 @@ def effective_viscosity(layer, T, strain_rate, pressure, plastic_strain=0.0,
 
 
 def strength_envelope(depth_km=None, strain_rate=1e-15, column=DEFAULT_COLUMN,
-                      plastic_strain=0.0, temperature=None, **kw):
-    """Differential stress supported at each depth at a given strain rate.
+                      mode="extension", plastic_strain=0.0, damper=0.0,
+                      temperature=None, **kw):
+    """Differential stress a lithosphere supports at each depth, pulled or pushed.
 
-    Returns a dict with depth, temperature, pressure, the ductile and brittle
-    stresses separately, and the governing (weaker) one. Plot it before running
-    any lithosphere model: it shows where the brittle-ductile transitions are and
+    Returns a dict with depth, temperature, the ductile and brittle stresses
+    separately, and the governing (weaker) one. Plot it before running any
+    lithosphere model: it shows where the brittle-ductile transitions are and
     which layers can flow.
 
-    Both stresses are differential stresses. In plane strain that is twice the
-    second invariant, so creep supports 4 eta epsII and rock yields at
-    2 (C cos phi + P sin phi).
+    Both stresses are differential stresses, in plane strain twice the second
+    invariant. Creep supports 4 eta epsII. Rock breaks at 2 (C cos phi + P sin phi),
+    and there the sign of the deformation comes in. The pressure P is the mean
+    stress, and only the vertical stress is the weight W of the rock above.
+    Pulling makes the horizontal stress smaller than that and P with it;
+    pushing makes both larger: P = W -+ stress / 2. Solved for the stress,
 
-    The temperature is the steady geotherm of the column unless ``temperature``
-    (K, at ``depth_km``) is given.
+        2 (C cos phi + W sin phi) / (1 + sin phi)     ``mode="extension"``
+        2 (C cos phi + W sin phi) / (1 - sin phi)     ``mode="shortening"``
+
+    With 30 degrees of friction rock is three times as strong pushed as it is
+    pulled.
+
+    ``damper`` (Pa s) is a viscosity in parallel with the plastic element, as in
+    the drivers; it adds 4 damper epsII to the stress at which rock breaks. The
+    temperature is the steady geotherm of the column unless ``temperature`` (K,
+    at ``depth_km``) is given. ``weight`` and ``pressure`` in the result are W and
+    P, in Pa.
     """
+    if mode not in ("extension", "shortening"):
+        raise ValueError(f"mode must be 'extension' or 'shortening', not {mode!r}")
     if depth_km is None:
         depth_km = np.linspace(0.0, sum(l.thickness_km for l in column), 400)
     depth_km = np.asarray(depth_km, dtype=float)
 
     T = (np.atleast_1d(geotherm(depth_km, column, **kw)) if temperature is None
          else np.broadcast_to(np.asarray(temperature, dtype=float), depth_km.shape))
-    P = np.atleast_1d(lithostatic_pressure(depth_km, column))
+    W = np.atleast_1d(lithostatic_pressure(depth_km, column))
 
     boundaries, acc = [], 0.0
     for lay in column:
         acc += lay.thickness_km
         boundaries.append(acc)
 
+    sign = 1.0 if mode == "shortening" else -1.0
+    w = strain_weakening_factor(plastic_strain)
     ductile = np.empty_like(depth_km)
     brittle = np.empty_like(depth_km)
     for i, d in enumerate(depth_km):
         k = min(np.searchsorted(boundaries, d, side="right"), len(column) - 1)
         lay = column[k]
-        eta = dislocation_creep_viscosity(lay, T[i], strain_rate, P[i])
+        eta = dislocation_creep_viscosity(lay, T[i], strain_rate, W[i])
         ductile[i] = 4.0 * eta * strain_rate
-        w = strain_weakening_factor(plastic_strain)
-        brittle[i] = 2.0 * drucker_prager_yield_stress(
-            P[i], lay.friction_deg, lay.cohesion, w)
+        at_weight = 2.0 * drucker_prager_yield_stress(
+            W[i], lay.friction_deg, lay.cohesion, w) + 4.0 * damper * strain_rate
+        brittle[i] = at_weight / (1.0 - sign * np.sin(np.radians(lay.friction_deg * w)))
 
-    return dict(depth_km=depth_km, temperature=T, pressure=P,
+    strength = np.minimum(ductile, brittle)
+    return dict(depth_km=depth_km, temperature=T, weight=W,
+                pressure=W + 0.5 * sign * strength,
                 ductile_MPa=ductile / 1e6, brittle_MPa=brittle / 1e6,
-                strength_MPa=np.minimum(ductile, brittle) / 1e6,
-                strain_rate=strain_rate)
+                strength_MPa=strength / 1e6, strain_rate=strain_rate)
 
 
 # --------------------------------------------------------------------------

@@ -164,6 +164,9 @@ def record_topography(n, m, rec):
                u_max_at_km=[round(x * R.H / 1e3, 1),
                             round((1.0 - y) * R.H / 1e3, 1)],
                u_max_direction=[round(ux, 3), round(uy, 3)])
+    if n + 1 in m.get("_keep", ()):
+        m["_kept"].update({f"step{n + 1}_{name}": field for name, field
+                           in state(m, *m["_cells"]).items()})
     if n == 0 and m.get("_first_out"):
         path, nx, ny = m["_first_out"]
         fields = R.sample(m, nx, ny, extra={"pressure": m["p"] * R.STRESS})
@@ -387,6 +390,18 @@ def columns(m, out):
     return moho, upper, -deficit / rho_surface
 
 
+def state(m, nx, ny):
+    """The fields of the model on a regular grid, with what `columns` makes of them."""
+    rho_ref = m["rho_ref"]
+    if isinstance(rho_ref, float):            # rigid base: a single number
+        rho_ref = Constant(rho_ref)
+    out = R.sample(m, nx, ny,
+                   extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1],
+                          "rho_ref": rho_ref, "pressure": m["p"] * R.STRESS})
+    out["moho_km"], out["upper_km"], out["isostatic_km"] = columns(m, out)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--benchmark",
@@ -425,6 +440,16 @@ def main():
     ap.add_argument("--seed-mode", choices=["centre", "random"], default="centre")
     ap.add_argument("--seed-km", type=float, default=10.0)
     ap.add_argument("--seed-amp", type=float, default=1.0)
+    ap.add_argument("--seed-scale-km", type=float, default=5.0,
+                    help="distance over which the random seed varies, km")
+    ap.add_argument("--rng", type=int, default=0,
+                    help="which random seed: another number, another realisation")
+    ap.add_argument("--weakest", type=float, default=0.25,
+                    help="fraction of friction and cohesion left after a "
+                         "plastic strain of 1.5; 1 switches strain weakening off")
+    ap.add_argument("--damper", type=float, default=3e21,
+                    help="viscosity of the plastic damper, Pa s; it sets the "
+                         "width of shear zones (see the rift driver)")
     ap.add_argument("--no-thermal", action="store_true",
                     help="hold the geotherm fixed instead of solving for it")
     ap.add_argument("--max-iters", type=int, default=40,
@@ -448,6 +473,9 @@ def main():
     ap.add_argument("--dt-growth", type=float, default=None,
                     help="largest factor by which the timestep may grow from "
                          "one step to the next (1.3 is thirty percent)")
+    ap.add_argument("--keep", type=int, nargs="*", default=[],
+                    help="keep the fields after these steps as well; they are "
+                         "saved with the last ones, as step12_strain and so on")
     ap.add_argument("--first-out", default=None,
                     help="also save the fields after the first step here: the "
                          "flow as it starts, before anything has moved far")
@@ -511,6 +539,8 @@ def main():
                 seed_halfwidth_km=args.seed_km,
                 crust_km=args.crust_km, t_base=args.t_base, moho_c=args.moho_c,
                 seed_mode=args.seed_mode, seed_amp=args.seed_amp,
+                seed_scale_km=args.seed_scale_km, rng=args.rng,
+                weakest=args.weakest, damper=args.damper,
                 dt_max=args.dt_max, mode=args.mode, free_surface=True,
                 thermal=not args.no_thermal, base=args.base,
                 fs_theta=args.fs_theta,
@@ -542,6 +572,7 @@ def main():
                                                first["depth_km"], axis=0)
     if args.dt_first is not None:
         m["dt"].assign(min(args.dt_first, args.dt_max))
+    m.update(_keep=args.keep, _kept={}, _cells=(args.nx, args.ny))
     if args.first_out:
         m["_first_out"] = (args.first_out, args.nx, args.ny)
     if args.snapshots:
@@ -562,16 +593,10 @@ def main():
         hist, secs = m.setdefault("_hist", []), time.perf_counter() - t0
         R.say(f"\nRUN STOPPED: {failure}\nSaving the state it stopped in.")
 
-    rho_ref = m["rho_ref"]
-    if isinstance(rho_ref, float):            # rigid base: a single number
-        rho_ref = Constant(rho_ref)
-    out = R.sample(m, args.nx, args.ny,
-                   extra={"psi_moho": m["ls"][0], "psi_upper": m["ls"][1],
-                          "rho_ref": rho_ref,
-                          "pressure": m["p"] * R.STRESS})
-    moho, upper, isostatic = columns(m, out)
-    out["moho_km"], out["upper_km"], out["isostatic_km"] = moho, upper, isostatic
+    out = state(m, args.nx, args.ny)
+    moho, isostatic = out["moho_km"], out["isostatic_km"]
     out.update(start)
+    out.update(m["_kept"])
     first = m["mesh"].comm.rank == 0             # one process does the writing
     if first:
         np.savez(args.out, **out)
@@ -591,8 +616,9 @@ def main():
         nx=args.nx, ny=args.ny, width_km=args.width_km,
         crust_km=args.crust_km, moho_c=args.moho_c,
         rate_cm_yr=R.RATE_CM_YR, dt_max=args.dt_max,
-        shortening_percent=(round(200.0 * m.get("time", 0.0) / m["aspect"], 2)
-                            if args.mode != "static" else 0.0),
+        shortening_percent=round(
+            {"shortening": 200.0, "extension": -200.0, "static": 0.0}[args.mode]
+            * m.get("time", 0.0) / m["aspect"], 2),
         time_myr=round(model_time_myr(m), 4),
         melt=args.melt, melt_feedbacks=list(args.melt_feedbacks),
         mu_min=args.mu_min,

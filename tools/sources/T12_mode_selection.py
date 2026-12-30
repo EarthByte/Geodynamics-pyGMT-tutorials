@@ -1,358 +1,497 @@
 # %% [markdown]
-# # T12 — What you seed is what you get: mode selection, and three things that do not help
+# # T12 — One rift or many: what the heat in a continent decides
 #
 # **Cluster D — Part 3, lithospheric deformation.** Requires the container.
 #
-# Continental rifts come in modes. Buck (1991) put them on a diagram: **narrow**
-# rifts where the lithosphere is thick, cold and strong; **wide** rifts where it is
-# hot and weak and a ductile lower crust spreads the deformation; core complexes
-# at the extreme. It is one of the most reproduced figures in the subject, and
-# reproducing it was the plan for this notebook.
+# Pull a continent apart and it may open in one place. The Rhine graben is a
+# single valley a few tens of kilometres wide, with little happening on either
+# side. Or it may give way everywhere at once: the Basin and Range of the western
+# United States and the Aegean are hundreds of kilometres of valleys and ridges,
+# one after another. Buck (1991) worked out what decides between the two and put
+# it on a map whose axes are the thickness of the crust and its heat.
 #
-# **It is not what you are about to see.** Four separate attempts failed to
-# produce the transition, and each failed for a reason worth more than the figure
-# would have been. This notebook is that investigation, written up as it
-# happened, because the alternative — quietly tuning until a plausible picture
-# appears — is the thing this suite exists to argue against.
+# T11 cannot say where its rift belongs on that map, because it was told to be
+# one. A weak patch in the middle of the box says *here*, and one patch makes one
+# rift. In this notebook the crust is a little stronger here and a little weaker
+# there, at random, and the lithosphere has to choose for itself. The box is twice
+# as wide as before, to leave it the choice.
 #
 # ## Learning objectives
 #
-# 1. Set up a comparative geotherm experiment without accidentally changing the planet between cases.
-# 2. Build a diagnostic that measures a *distribution* rather than an amount, and test it before trusting it.
-# 3. Recognise when an initial condition is imposing the answer you are trying to measure.
-# 4. Work out, from the non-dimensionalisation, which knobs can buy you finite strain and which cannot.
+# 1. Vary one property of a lithosphere at a time, and recognise a set-up in which
+#    two change together.
+# 2. Predict from a strength envelope whether a lithosphere gains anything by
+#    gathering its deformation in one place.
+# 3. Test the prediction on models that are free to choose.
+# 4. Follow a lithosphere from one style to the other, and say what carries it
+#    there.
+# 5. Say which features of a result belong to the random start and to the box.
 #
 # ## Prerequisites and runtime
 #
-# * T10, T11. **Requires the container.**
-# * **Measured runtime: 12 minutes.** Three model runs, one of which is
-#   expected to stop early.
+# * T10 and T11. **Requires the container.**
+# * **Measured runtime: about 13 minutes** on two cores. Four model runs, side by
+#   side where the machine has the cores.
 
 # %%
 # === USER CONFIGURATION ===
-NX, NY = 48, 24            # coarse on purpose; section 7 explains the ceiling
-STEPS = 20
-FAR_STEPS = 50             # section 6: 30% stretching at its larger timestep
-CRUSTS = (20.0, 35.0, 50.0)
+CRUST_KM = (30, 45)       # thin and thick crust, half of it upper, half lower crust
+MOHO_C = (500, 700)       # cold and hot: the temperature at the base of the crust, °C
+NX, NY = 128, 32          # cells across and down a box of 400 km by 100 km
+DT = 5e-3                 # longest timestep, in units of H/U0 = 40 Myr
+STEPS, LONG = 60, 130     # length of the cold runs, and of the hot ones
+NOISE = 1                 # which field of random weakness to start from
 
 # %%
 import json
 import os
-import subprocess
 import sys
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting, lithosphere as LI
+from geodynkit import launch, lithosphere as LI, plotting
 
-DRIVER = os.path.join("..", "tools", "gadopt_rift_case.py")
-
-
-def run(tag, **kw):
-    """Run the rift driver. Returns its RESULT dict (even when it aborts)."""
-    cmd = [sys.executable, DRIVER, "--nx", str(NX), "--ny", str(NY),
-           "--thermal", "--free-surface", "--out", f"{tag}.npz"]
-    for k, v in kw.items():
-        flag = f"--{k.replace('_', '-')}"
-        cmd += [flag] if v is True else [flag, str(v)]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-
+DRIVER = os.path.join("..", "tools", "gadopt_orogen_case.py")
+MODEL = dict(mode="extension", base="open", width_km=400, nx=NX, ny=NY,
+             seed_mode="random", rng=NOISE, dt_max=DT)
+(THIN, THICK), (COLD, HOT) = CRUST_KM, MOHO_C
+COLUMNS = {"thin, cold": (THIN, COLD), "thick, cold": (THICK, COLD),
+           "thin, hot": (THIN, HOT), "thick, hot": (THICK, HOT)}
+COLOUR = {COLD: "C0", HOT: "C3"}
+YEAR = 86400 * 365.25
 
 # %% [markdown]
-# ## 1. Setting up the experiment without changing the planet
+# ## 1. Four continents, one difference at a time
 #
-# The obvious control is surface heat flow: raise it for a hot, weak lithosphere,
-# lower it for a cold, strong one. The driver used to work that way, and it was
-# wrong.
-#
-# The geotherm is integrated *downwards* from the surface flux, so specifying
-# $q_0$ and reading off whatever basal temperature results lets the **mantle
-# potential temperature drift between cases**. Sweeping $q_0$ from 0.048 to 0.065
-# would have swept the base of the lithosphere from 1060 °C to 1940 °C. That is
-# not a geotherm experiment; it is four different planets.
-#
-# Pin the base instead — it is the mantle adiabat, about 1340 °C — and let the
-# surface flux be whatever the column requires. The steady conductive profile is
-# affine in $q_0$, so inverting for it is exact rather than iterative.
+# T10 and T11 held the base of the box at the temperature of the mantle adiabat.
+# The temperature of everything above follows from that, and so does this:
 
 # %%
-print(f"{'crust':>6} {'q0':>8} {'T(Moho)':>9} {'strength':>11}   prediction")
-pred = {}
-for ck in CRUSTS:
-    col = LI.scaled_column(ck)
-    q = LI.heat_flow_for_base_temperature(1613.0, col)
-    env = LI.strength_envelope(column=col, surface_heat_flow=q)
-    Tm = float(np.atleast_1d(LI.geotherm(ck, column=col, surface_heat_flow=q))[0]) - 273
-    F = np.trapezoid(env["strength_MPa"], env["depth_km"]) * 1e6 * 1e3 / 1e12
-    pred[ck] = "narrow" if Tm < 500 else "wide"
-    print(f"{ck:6.0f} {q:8.4f} {Tm:8.0f}C {F:8.1f} TN/m   {pred[ck]}")
-print("\nBase of the column is 1340 C in every case, by construction.")
+print("base of the box at 1340 °C, as in T10 and T11")
+for crust in (30, 35, 40, 45):
+    column = LI.scaled_column(crust)
+    heat_flow = LI.heat_flow_for_base_temperature(1613.0, column)
+    moho = LI.geotherm(crust, column, surface_heat_flow=heat_flow) - 273.15
+    print(f"  {crust} km of crust: {moho:3.0f} °C at the Moho")
 
 # %% [markdown]
-# **That table is the prediction, and it is made before any solver runs.** Thin
-# crust puts the Moho at under 300 °C, so the crust is strong and welded to a
-# strong mantle lithosphere — Buck's narrow rift. Thick crust puts it near 780 °C,
-# where wet anorthite flows freely, decoupling the brittle upper crust — Buck's
-# wide rift.
+# Rock in the crust makes heat, so in that set-up thicker crust is also hotter
+# crust. From 30 to 45 km the Moho warms by more than 200 °C. Whoever compares two
+# of these columns has changed two things at once, and cannot say afterwards which
+# of them mattered.
 #
-# ## 2. A metric that measures a distribution
-#
-# Narrow versus wide is a statement about the **width of the deforming zone**, so
-# an amount will not do. Take the column-integrated increment in plastic strain,
-# normalise it to a probability, and ask what fraction of the domain carries half
-# the total. Call it $W_{50}$.
-#
-# Test it before trusting it — this model has already defeated three diagnostics:
+# So this notebook sets the two separately and takes all four combinations.
+# `lithosphere.plate_geotherm` builds a geotherm to order from the temperature at
+# the Moho. The crust conducts with the heat it makes itself, the mantle below
+# carries what is left, and where that line meets the adiabat the plate ends. A hot
+# Moho does not stand for a hotter mantle. It stands for a thinner plate on the
+# same mantle, as under a region that was hot or thick not long ago.
 
 # %%
-def w50(field):
-    col = np.maximum(field, 0.0).sum(axis=0)
-    tot = col.sum()
-    if tot <= 0:
-        return None
-    p = np.sort(col / tot)[::-1]
-    return round(float((np.searchsorted(np.cumsum(p), 0.5) + 1) / p.size), 4)
-
-
-n = 200
-x = np.arange(n)
-cases = [
-    ("uniform (maximally wide)", np.ones((10, n))),
-    ("one column (maximally narrow)", np.pad(np.ones((10, 1)), ((0, 0), (0, n - 1)))),
-    ("gaussian, sigma = 5", np.tile(np.exp(-((x - 100) / 5.) ** 2), (10, 1))),
-    ("gaussian, sigma = 30", np.tile(np.exp(-((x - 100) / 30.) ** 2), (10, 1))),
-    ("nothing deforms", np.zeros((10, n))),
-]
-for name, f in cases:
-    print(f"{name:>32}   W50 = {w50(f)}")
+z = np.linspace(0.0, 100.0, 2001)
+column, temperature = {}, {}
+print(f"{'':>12} {'crust':>7} {'Moho':>8} {'surface heat flow':>19} {'plate':>8}")
+for name, (crust, moho) in COLUMNS.items():
+    column[name] = LI.scaled_column(crust)
+    temperature[name], info = LI.plate_geotherm(z, moho + 273.15, column[name])
+    print(f"{name:>12} {crust:4d} km {moho:5d} °C {1e3 * info['surface_heat_flow']:13.0f} mW/m2 "
+          f"{info['lithosphere_km']:5.0f} km")
 
 # %% [markdown]
-# The last row is the important one. A metric that scored an undeformed model as
-# "narrow" would be worse than useless here, because that is exactly the failure
-# mode a strong lithosphere produces. This one returns `None`, and a *nearly*
-# undeformed model returns 0.5 — the honest reading of "no localisation".
+# ## 2. What is there to gain?
 #
-# It still is not sufficient on its own. Keep peak strain beside it: two runs can
-# share a $W_{50}$ while one has genuinely spread its deformation and the other
-# has barely deformed at all. That happened in the first sweep, at 20 and 50 km.
+# A lithosphere that gathers its stretching in one place has an advantage and a
+# handicap. The advantage is strain weakening. Rock that breaks loses up to three
+# quarters of its friction and cohesion (T10), and it does not care how fast it is
+# broken. The handicap is speed. A zone 20 km wide that takes over from 400 km has
+# to stretch twenty times as fast, and rock that creeps resists more when it is
+# hurried: its stress grows with the strain rate to the power $1/n$, here by a
+# factor of 2 to 3.
 #
-# ## 3. Attempt one: the centred seed imposes the answer
-#
-# T10 and T11 place a weak patch at the domain centre, with plastic strain already
-# past the weakening onset. That is right for asking *how* a rift localises once
-# it has somewhere to nucleate.
-#
-# It is wrong for asking *whether* it localises to one place. Over four crustal
-# thicknesses with that seeding, 25 steps each:
-#
-# | crust | $W_{50}$ | peak strain | relief |
-# |---|---|---|---|
-# | 20 km | 0.140 | **1.55** | 2.94 km |
-# | 30 km | 0.124 | 1.77 | 4.41 km |
-# | 40 km | **0.114** | **2.33** | 5.46 km |
-# | 50 km | 0.140 | 2.30 | 3.60 km |
-#
-# (This table and the three that follow are sweeps of the same driver, sixteen
-# runs that take too long for a notebook. `tools/t12_sweeps.py` reruns them and
-# `tools/t12_sweeps.json` holds their numbers; this one is the sweep it calls
-# `centre`.)
-#
-# Four narrow rifts, an optimum in the middle, no transition. Deformation never
-# reached the side walls in any case (the strain there is a hundredth of the
-# peak or less), so these are not wide rifts truncated by the domain — they are
-# narrow rifts, because **a weak patch at $x = 100$ km guarantees that one site
-# dominates**, and a wide rift is precisely the regime in which none does.
-#
-# Note also the 20 and 50 km rows: identical $W_{50}$, opposite causes. At 20 km
-# peak strain barely grew past the seeded 1.5 — the column is too strong to
-# break. At 50 km it reached 2.30 and genuinely spread.
-
-# %% [markdown]
-# ## 4. Attempt two: distributed noise, and the threshold that switched it off
-#
-# The fix is to seed with distributed noise and let the model choose. The first
-# try used `uniform(0, 0.3)` plastic strain through the crust and **nothing
-# localised at any thickness**: after 60 steps $W_{50}$ is 0.42–0.45 against a
-# uniform value of 0.5, with fifteen to twenty-three competing centres across
-# the box (the `quiet` sweep).
-#
-# The reason is a threshold. The Naliboff & Buiter weakening law does nothing
-# below a plastic strain of **0.5**. Noise capped under that leaves the feedback
-# loop switched off until stretching alone has carried some point past the
-# onset, and that takes most of the run — peak strain ends between 0.41 and
-# 0.74. Until then there is no mechanism by which any site can win. The noise
-# has to *straddle* the onset — `uniform(0, 1)` puts about half the crust past
-# it, which is what ASPECT's `continental_extension` cookbook does.
-#
-# Here is the comparison at one crustal thickness, live:
+# So the layers that break make a rift worth while and the layers that flow make it
+# expensive. The strength envelope says which is which, and the area under it is
+# the force it takes to pull the plate apart, per metre along the rift. Work it out
+# twice for each column: once with the stretching spread evenly, and once with all
+# of it in a zone 20 km wide, about the width of T11's rift, whose rock has weakened
+# as far as it can.
 
 # %%
-centre = run("t12_centre", crust_km=35.0, steps=STEPS, seed_mode="centre",
-             seed_km=10.0)
-random_ = run("t12_random", crust_km=35.0, steps=STEPS, seed_mode="random",
-              seed_amp=1.0)
-print(f"{'seeding':>10} {'W50':>7} {'peak':>7} {'relief km':>10}")
-for name, r in (("centre", centre), ("random", random_)):
-    print(f"{name:>10} {r['w50']:>7} {r['strain_max_final']:>7.2f} "
-          f"{r['topography_km'][1] - r['topography_km'][0]:>10.2f}")
+APART = 0.5e-2 / YEAR            # speed at which the walls move apart, m/s
+DAMPER = 3e21                    # Pa s, the regularisation of T10
+
+
+def envelope(crust, moho, zone_km, plastic_strain):
+    """Stress (MPa) at depths z if a zone takes up all of the stretching, and what breaks."""
+    col = LI.scaled_column(crust)
+    T, _ = LI.plate_geotherm(z, moho + 273.15, col)
+    env = LI.strength_envelope(z, strain_rate=APART / (zone_km * 1e3), column=col,
+                               temperature=T, plastic_strain=plastic_strain,
+                               damper=DAMPER, mode="extension")
+    return env["strength_MPa"], env["brittle_MPa"] < env["ductile_MPa"]
+
+
+def force(stress):
+    """Force per metre along the rift, TN/m."""
+    return np.trapezoid(stress, z) * 1e6 * 1e3 / 1e12
+
+
+def cost_of_a_rift(crust, moho):
+    """The force one weakened zone of 20 km needs, over that of even stretching."""
+    return (force(envelope(crust, moho, 20.0, 1.5)[0])
+            / force(envelope(crust, moho, 400.0, 0.0)[0]))
+
+
+print(f"{'':>12} {'even':>11} {'of which':>9} {'one zone':>11} {'one zone':>9}")
+print(f"{'':>12} {'stretching':>11} {'breaks':>9} {'of 20 km':>11} {'/ even':>9}")
+for name, (crust, moho) in COLUMNS.items():
+    even, breaks = envelope(crust, moho, 400.0, 0.0)
+    zone, _ = envelope(crust, moho, 20.0, 1.5)
+    print(f"{name:>12} {force(even):6.1f} TN/m {100 * force(even * breaks) / force(even):7.0f} % "
+          f"{force(zone):6.1f} TN/m {cost_of_a_rift(crust, moho):9.2f}")
+
+assert all(cost_of_a_rift(c, COLD) < 0.7 for c in CRUST_KM)
+assert all(cost_of_a_rift(c, HOT) > 1.05 for c in CRUST_KM)
 
 # %%
-for tag, title in (("t12_centre", "centred seed"), ("t12_random", "distributed noise")):
-    d = np.load(f"{tag}.npz")
-    col = np.maximum(d["strain"], 0).sum(axis=0)
-    plt.plot(d["x_km"], col / col.max(), label=title)
-plt.xlabel("distance (km)")
-plt.ylabel("column-integrated strain (normalised)")
-plt.legend(fontsize=9)
-plt.grid(alpha=0.3)
-plt.show()
+fig, ax = plt.subplots(1, 4, figsize=(11, 4.0), sharey=True)
+for a, (name, (crust, moho)) in zip(ax, COLUMNS.items()):
+    even, _ = envelope(crust, moho, 400.0, 0.0)
+    zone, _ = envelope(crust, moho, 20.0, 1.5)
+    a.plot(even, z, "k-", lw=1.6, label="spread evenly")
+    a.plot(zone, z, "C1-", lw=1.6, label="one zone of 20 km,\nweakened")
+    a.axhline(crust, color="0.6", lw=0.8)
+    a.set(xlabel="stress (MPa)", xlim=(0, 1400 if moho == COLD else 560), ylim=(100, 0))
+    a.grid(alpha=0.3)
+ax[0].set_ylabel("depth (km)")
+ax[3].legend(fontsize=8, frameon=False, loc="lower right")
+plotting.letter(ax, COLUMNS)
+plotting.finish(fig)
 
 # %% [markdown]
-# Where the deformation is, summed down each column of the box and scaled to its
-# largest value. One curve has a single peak because we put one there. The other
-# does not, because we did not.
+# The grey line is the Moho. In the cold columns most of the strength sits in rock
+# that breaks, in the crust and in the uppermost mantle, and weakening takes most
+# of that away. One rift gets by with two thirds of the force. In the hot columns
+# the crust still breaks and still weakens, but the mantle flows, and making it flow
+# twenty times as fast eats up more than the crust has saved. One rift would cost
+# more than stretching everywhere.
 #
-# Extended to three crustal thicknesses over 60 steps, distributed seeding gives
-# (the `random` sweep):
+# The thickness of the crust hardly shows in the last column of the table. That is
+# a prediction, and it is made before a single model has run: **the two cold
+# lithospheres have every reason to make one rift, the two hot ones have none, and
+# the thickness of the crust is not what decides.**
 #
-# | crust | $W_{50}$ | peak | relief | competing centres |
-# |---|---|---|---|---|
-# | 20 km | 0.430 | 1.29 | 1.05 km | **18** |
-# | 35 km | 0.363 | 1.76 | 2.42 km | **16** |
-# | 50 km | 0.414 | 1.76 | 1.21 km | **27** |
+# ## 3. Let them choose
 #
-# The last column is what settles it. Counting local maxima above half the peak
-# in the column-integrated new strain, every case has sixteen or more competing
-# centres, and the strain at the side walls is between 45% and 100% of the
-# maximum. **No axis has been selected in any case.** The $W_{50}$ differences
-# are variation within "diffuse", not a
-# narrow-versus-wide contrast — and $W_{50}$ alone would have supported the story.
-# Looking at where the strain actually sits killed it.
-
-# %% [markdown]
-# ## 5. Attempt three: "just run it faster" — and why it cannot work
+# Every point of the crust now starts with a plastic strain between 0 and 1, drawn
+# at random and varying over 5 km. Rock begins to weaken at 0.5, so about half of
+# the crust has a small head start on the other half. No place is marked out. The
+# temperature evolves with the flow, and the rest of the set-up is T11's.
 #
-# The obvious response is that 60 steps is not enough finite strain, and that
-# rifts run at 0.5–2 cm/yr rather than the 0.25 cm/yr used here. So raise the
-# extension rate.
-#
-# **It does nothing, and the reason is instructive.** $U_0$ is the *velocity
-# scale*. Raising it rescales stress, strain rate, time, buoyancy and the Péclet
-# number together:
-#
-# | group | effect of raising $U_0$ | consequence |
-# |---|---|---|
-# | $\sigma_y / (\mu_0 U_0 / H)$ | falls | yields more easily |
-# | $\dot\varepsilon = U_0/H$ | rises | creep viscosity falls ($n \approx 3$–4) |
-# | $\kappa/(U_0 H)$ | falls | Péclet rises, less conduction |
-# | $g H^2/(\mu_0 U_0)$ | falls | buoyancy matters less |
-#
-# But the *time* scale is $H/U_0$, so one non-dimensional timestep is a shorter
-# real time in exactly the same proportion. **Total stretching is `steps × dt`,
-# and $U_0$ cancels out of it entirely.** Sixty steps at 1 cm/yr and sixty steps
-# at 0.25 cm/yr both give 12 km of extension.
-#
-# Measured, at 60 steps and three crustal thicknesses (the `fast` sweep beside
-# the `random` one):
-#
-# | crust | $W_{50}$ at 0.25 cm/yr | at 1.0 cm/yr | peak at 0.25 | at 1.0 |
-# |---|---|---|---|---|
-# | 20 km | 0.430 | 0.440 | 1.29 | 0.98 |
-# | 35 km | **0.363** | 0.399 | 1.76 | 1.12 |
-# | 50 km | 0.414 | 0.414 | 1.76 | 1.29 |
-#
-# Faster is no better in any row — as diffuse or more so, and less deformed. The
-# lower non-dimensional yield stress makes more of the domain yield at once,
-# which spreads deformation rather than concentrating it, and no extra finite
-# strain arrives to compensate.
-#
-# **The knob that does buy finite strain is the timestep**, and the historical cap
-# of $2\times10^{-3}$ turned out to be about four times below what the CFL
-# condition permits.
-
-# %% [markdown]
-# ## 6. Attempt four: more stretching, and the representational ceiling
-#
-# So raise `--dt-max` from 2e-3 to 6e-3 and aim for 30% stretching instead of 12%.
-# Here is what happens.
+# The driver also records the force that the walls exert on the model, so the
+# estimate of section 2 can be checked before and after.
 
 # %%
-big = run("t12_big", crust_km=35.0, steps=FAR_STEPS, seed_mode="random",
-          seed_amp=1.0, dt_max=6e-3)
-stretch = 100 * big["steps_completed"] * big["dt_max"]
-print(f"requested {big['steps_requested']} steps, completed {big['steps_completed']}")
-print(f"stretching reached: {stretch:.1f}%")
-print(f"failure: {big['failure']}")
+runs = launch.launch_all(DRIVER, {
+    "thick, cold": dict(crust_km=THICK, moho_c=COLD, steps=STEPS),
+    "thin, hot": dict(crust_km=THIN, moho_c=HOT, steps=LONG, keep=[STEPS]),
+    "thick, hot": dict(crust_km=THICK, moho_c=HOT, steps=LONG, keep=[STEPS]),
+    "thin, cold": dict(crust_km=THIN, moho_c=COLD, steps=STEPS),
+}, **MODEL)
+runs = {name: runs[name] for name in COLUMNS}
+assert all(r.result["failure"] is None for r in runs.values())
+now = {name: r.states.get(STEPS, r.fields) for name, r in runs.items()}    # after 12 Myr
+time, width, pull = ({name: np.array([s[key] for s in r.steps]) for name, r in runs.items()}
+                     for key in ("time_myr", "half_width_km", "force_tn_m"))
+
+when = (0, 19, 39, STEPS - 1)
+print(f"{'':>12} {'width that takes up half of the stretching':>43}   {'force (TN/m)':>28}")
+print(f"{'':>12} " + "".join(f"{time['thin, cold'][k]:6.1f} Myr" for k in when)
+      + f"   {'estimate':>9} {'at first':>9} {'12 Myr':>8}")
+for name, w in width.items():
+    print(f"{name:>12} " + "".join(f"{w[k]:7.0f} km" for k in when)
+          + f"   {force(envelope(*COLUMNS[name], 400.0, 0.0)[0]):9.1f}"
+          + f" {-pull[name][0]:9.1f} {-pull[name][STEPS - 1]:8.1f}")
+
+for name, (crust, moho) in COLUMNS.items():
+    assert (width[name][STEPS - 1] < 40.0) == (moho == COLD)
+    assert abs(-pull[name][0] / force(envelope(crust, moho, 400.0, 0.0)[0]) - 1.0) < 0.07
+    assert (pull[name][STEPS - 1] / pull[name][0] < 0.7) == (moho == COLD)
 
 # %% [markdown]
-# It stops at step 35 of 50. Across the three crustal thicknesses (the `far`
-# sweep):
-#
-# | crust | stopped at | stretching reached | competing centres |
-# |---|---|---|---|
-# | 20 km | did not stop | 30.0% | 11 |
-# | 35 km | step 35 | 21.0% | 10 |
-# | 50 km | step 38 | 22.8% | 22 |
-#
-# Where a run stops, the conservative level set has left [0, 1] — the same
-# representational limit T10 derived, reached here through large finite strain
-# rather than through a thinning neck. At 48×24 this model carries **a little
-# over 20% stretching** in crust of 35 km or more before the material description
-# stops meaning anything. The thin, strong crust reaches 30% with the invariant
-# intact, and has still selected no axis: ten or more centres compete in every
-# row, and in two of the three the strain at a side wall is at or near the
-# maximum.
-#
-# That is the answer to the whole notebook. Mode selection in Buck's sense needs
-# tens of percent of stretching *and* enough resolution to keep the interfaces
-# representable while it happens. Those two requirements pull against each other,
-# and the budget for a teaching notebook does not span the gap.
+# Even stretching would need 200 of the 400 km. All four begin at about half of
+# that, which is the random field showing: rock with a head start stretches faster
+# from the first day. Then they part. After eight million years the cold
+# lithospheres have given up all places but one, and it pays: by the end the force
+# that pulls them apart has fallen by a half and by two fifths. The hot ones go on
+# using most of what they had, and the force stays much as it was.
+
+# %%
+def interfaces(fig, i):
+    """Draw the base of the upper crust and the Moho on panel i."""
+    s = panels[i][0]
+    for key in ("upper_km", "moho_km"):
+        fig.plot(x=s["x_km"], y=s[key], pen="0.8p,white")
+
+
+panels = [(now[name], f"{letter}  {name}, 12 Myr") for letter, name in zip("abcd", COLUMNS)]
+x, depth = now["thin, cold"]["x_km"], now["thin, cold"]["depth_km"]
+fig = plotting.field_stack(
+    [np.log10(s["strain_rate"]) for s, _ in panels], x, depth,
+    stamps=[t for _, t in panels], kind="strain_rate", series=[-16.5, -14.3, 0.05],
+    each=interfaces, label="log@-10@- strain rate", unit="1/s", width_cm=16.0)
+fig.show()
 
 # %% [markdown]
-# ## 7. What was actually learned
+# The white lines are the base of the upper crust and the Moho. Each cold plate
+# hangs on two shear zones that dip towards each other and cross in the uppermost
+# mantle, and outside them it is rigid. The thicker and stronger of the two breaks
+# to a greater depth, so its shear zones cross deeper and the valley between them is
+# wider at the top. (The fine chequerboard beside its rift is made of shear zones
+# that would like to be narrower than a cell. They take up next to nothing.)
 #
-# No narrow/wide diagram. Four things that are worth more:
-#
-# **An initial condition can impose the answer.** The centred seed produces a
-# narrow rift at every crustal thickness from 20 to 50 km, including thicknesses
-# where the strength envelope predicts a wide one. If your model reproduces the
-# textbook figure, check whether you built the figure into the initial condition.
-#
-# **Thresholds in a constitutive law are not decoration.** Seeding noise below the
-# weakening onset switched off the entire feedback loop, and the run looked
-# healthy while doing nothing.
-#
-# **Know which of your knobs are real.** In this non-dimensionalisation the
-# extension rate cannot buy finite strain — it rescales the whole problem and
-# cancels from the total stretching. The timestep can. Working that out from the
-# scaling took ten minutes; discovering it by experiment took two sweeps.
-#
-# **A distribution metric needs an amount beside it.** $W_{50}$ survived a
-# synthetic null test and still could not distinguish "spread out" from "hasn't
-# deformed" — that took peak strain, and in the end it took looking at the field.
-#
-# ## What it would take
-#
-# Reaching the transition needs, in rough order of expense: enough resolution to
-# hold the interfaces well past 30% stretching in crust of any thickness, which
-# the 4 km cells used here do not; enough steps to get there, several hundred;
-# and probably a domain wider than 200 km, since a wide rift is defined by
-# spreading deformation over a zone that a 200 km box may not contain. That is a
-# research run, not a notebook cell — and knowing the size of the gap is a more
-# useful thing to hand a student than a figure that came out right for the wrong
-# reason.
+# In the hot plates a lattice of small shear zones cuts the crust. Below the Moho
+# the mantle stretches smoothly, and in the thin plate it has just begun to prefer
+# one place, near x = 220 km.
+
+# %%
+fig, ax = plt.subplots(2, 2, figsize=(11, 5.6), sharex=True, sharey="row")
+for j, crust in enumerate(CRUST_KM):
+    for name, (c, moho) in COLUMNS.items():
+        if c == crust:
+            s = now[name]
+            ax[0, j].plot(s["x_km"], s["topography_km"], COLOUR[moho], lw=1.5,
+                          label=f"Moho at {moho} °C")
+            ax[1, j].plot(s["x_km"], s["moho_km"], COLOUR[moho], lw=1.5)
+    ax[1, j].axhline(crust, color="0.6", lw=0.8)
+    ax[1, j].set_xlabel("distance (km)")
+    for a in ax[:, j]:
+        a.set_xlim(0, 400)
+        a.grid(alpha=0.3)
+ax[0, 0].set_ylabel("surface (km)")
+ax[1, 0].set_ylabel("depth of the Moho (km)")
+ax[1, 0].set_ylim(48, 14)
+ax[0, 0].legend(fontsize=8, frameon=False, loc="lower left")
+plotting.letter(ax, [f"{THIN} km of crust", f"{THICK} km of crust", "", ""])
+plotting.finish(fig)
+
+print(f"{'after 12 Myr':>12} {'surface (km)':>18} {'Moho (km)':>16} {'its relief':>11}")
+relief = {}
+for name, s in now.items():
+    top, base = s["topography_km"], s["moho_km"]
+    relief[name] = np.ptp(base)
+    print(f"{name:>12} {top.min():+9.1f} to {top.max():+4.1f} {base.min():9.1f} to {base.max():4.1f} "
+          f"{relief[name]:8.1f} km")
+assert relief["thick, hot"] < 0.25 * relief["thick, cold"]
+assert min(relief["thin, cold"], relief["thick, cold"]) > 9.0
 
 # %% [markdown]
+# At the surface that makes one deep valley between raised shoulders, against a
+# row of small basins and ridges. At depth the difference is as plain. Under the
+# cold rifts the Moho has come up by more than ten kilometres. Under the thick, hot
+# crust it is flat to within two kilometres from one end of the model to the other,
+# although the crust above it is broken in a dozen places. The Basin and Range looks
+# like that. Seismic reflection profiles across Nevada show a Moho with some 7 km of
+# relief in 450 km (Klemperer et al., 1986), below a surface of range after range.
+#
+# Experiments with layers of sand and silicone show the same two styles. A model
+# lithosphere necks in one place if its strongest layer is the mantle just below the
+# Moho, and spreads if the strength is in the crust (Brun, 1999). The envelopes of
+# section 2 divide the four columns along the same line.
+#
+# ## 4. The whole map
+#
+# Four corners do not make a map. `tools/t12_sweeps.py` runs twenty columns, the
+# four of this notebook among them, each with two different random fields, and keeps
+# what it finds in `tools/t12_sweeps.json`. The cost of a rift from section 2 can be
+# worked out for all of them and set against what the models did.
+
+# %%
+with open(os.path.join("..", "tools", "t12_sweeps.json")) as fh:
+    record = {(r["crust_km"], r["moho_c"], r["rng"], r["nx"]): r for r in json.load(fh)}
+crusts, mohos, fields = (sorted({key[i] for key in record}) for i in range(3))
+widths = np.array([[[record[c, t, f, 128]["width_km"] for f in fields] for t in mohos]
+                   for c in crusts])
+cost = np.array([[cost_of_a_rift(c, t) for t in mohos] for c in crusts])
+for name, (crust, moho) in COLUMNS.items():                 # the same models, run again
+    if (crust, moho, NOISE, NX) in record:
+        there = record[crust, moho, NOISE, NX]["width_km"]
+        assert abs(there / width[name][STEPS - 1] - 1.0) < 0.05
+
+# where T10's rule, 1340 °C at the base of the box, puts each thickness
+rule = [LI.geotherm(c, LI.scaled_column(c), surface_heat_flow=LI.heat_flow_for_base_temperature(
+    1613.0, LI.scaled_column(c))) - 273.15 for c in crusts]
+
+fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.6), width_ratios=[1.2, 1])
+dt, dc = mohos[1] - mohos[0], crusts[1] - crusts[0]
+image = ax[0].imshow(widths.mean(axis=2), origin="lower", aspect="auto", cmap="cividis",
+                     vmin=0, vmax=140, extent=(mohos[0] - dt / 2, mohos[-1] + dt / 2,
+                                               crusts[0] - dc / 2, crusts[-1] + dc / 2))
+ax[0].plot(rule, crusts, "o--", color="C1", ms=5, lw=1.4)
+for c, row in zip(crusts, widths):
+    for t, pair in zip(mohos, row):
+        dark = pair.mean() < 75
+        ax[0].text(t, c - 1.5, "  ".join(f"{w:.0f}" for w in pair), ha="center", va="center",
+                   fontsize=9, color="white" if dark else "black",
+                   bbox=dict(facecolor=image.cmap(image.norm(pair.mean())), edgecolor="none", pad=1.5))
+ax[0].set(xticks=mohos, yticks=crusts, xlabel="temperature at the Moho (°C)",
+          ylabel="thickness of the crust (km)", xlim=(mohos[0] - dt, mohos[-1] + dt / 2))
+fig.colorbar(image, ax=ax[0], label="width (km), mean of the two fields")
+
+for f, marker in zip(fields, "os"):
+    ax[1].scatter(cost, widths[:, :, fields.index(f)], c=np.tile(mohos, (len(crusts), 1)),
+                  cmap="coolwarm", vmin=450, vmax=750, marker=marker, s=40,
+                  edgecolor="k", linewidth=0.5, label=f"random field {f}")
+for t, group in zip(mohos, cost.T):
+    ax[1].text(group.mean(), 4, f"{t} °C", ha="center", fontsize=8)
+ax[1].set(xlabel="force for one rift / force for even stretching",
+          ylabel="width that takes up half\nof the stretching (km)", xlim=(0.58, 1.2), ylim=(0, 142))
+ax[1].grid(alpha=0.3)
+ax[1].legend(fontsize=8, frameon=False, loc="upper left")
+plotting.letter(ax, ["width after 12 Myr, for two random fields", "against the cost of a rift"])
+plotting.finish(fig)
+
+cold, warm = widths[:, :2], widths[:, 3:]
+print(f"Moho at {mohos[0]} and {mohos[1]} °C: {cold.min():3.0f} to {cold.max():3.0f} km")
+print(f"        {mohos[2]} °C:         {widths[:, 2].min():3.0f} to {widths[:, 2].max():3.0f} km")
+print(f"        {mohos[3]} and {mohos[4]} °C: {warm.min():3.0f} to {warm.max():3.0f} km")
+print(f"cost of a rift at one temperature varies by at most {np.ptp(cost, axis=0).max():.2f} "
+      f"between {crusts[0]} and {crusts[-1]} km of crust")
+assert cold.max() < 35 < widths[:, 2].min() and warm.min() > 60
+assert np.ptp(cost, axis=0).max() < 0.1
+
+# %% [markdown]
+# Panel (a) is the map, with the width for each of the two random fields in every
+# box. **It changes along its rows, between 550 and 600 °C, whatever the thickness of
+# the crust.** On the cold side there is one rift every time. On the hot side the
+# stretching is spread out every time, and more widely the thicker the crust. In
+# between, at 600 °C, the two random fields give answers that differ by up to a factor
+# of two: there the small differences at the start decide. Buck (1991) drew the
+# boundary by asking whether the force on a column grows or falls as the column is
+# stretched. Here it comes out of models that solve for the flow.
+#
+# The orange points are where T10's rule puts crust of 30 to 45 km. They run
+# across the map from corner to corner. Somebody who varied the thickness with that
+# rule would find one rift in thin crust and many in thick crust and credit the
+# thickness. Every model in the series would be right and the conclusion wrong.
+#
+# Panel (b) sets the forty models against a number that was worked out on the back
+# of a strength envelope. The five groups are the five temperatures, and the four
+# thicknesses in each differ by less than 0.1. Where a rift saves a quarter of
+# the force or more, there is one rift. Where it saves less than a tenth, or costs
+# extra, there is none.
+#
+# ## 5. A plate does not stay where it is on the map
+#
+# The two hot models went on to 26 Myr.
+
+# %%
+def moho_temperature(s):
+    """Temperature at the Moho (°C), averaged along the model."""
+    return np.mean([np.interp(d, s["depth_km"], T)
+                    for d, T in zip(s["moho_km"], s["temperature"].T)]) - 273.15
+
+
+fig, a = plt.subplots(figsize=(8.0, 4.0))
+for name, (crust, moho) in COLUMNS.items():
+    a.plot(time[name], width[name], COLOUR[moho], lw=1.7,
+           ls="-" if crust == THIN else "--", label=name)
+a.axhline(200, color="0.6", lw=0.8)
+a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)",
+      xlim=(0, time["thin, hot"][-1]), ylim=(0, 210))
+a.grid(alpha=0.3)
+a.legend(fontsize=8, frameon=False, ncols=2, loc="center right", bbox_to_anchor=(1.0, 0.8))
+plotting.finish(fig)
+
+print(f"{'':>10} {'time':>9} {'crust':>10} {'Moho':>9} {'force':>11} {'width':>9}   "
+      "(averages along the model)")
+for name in ("thin, hot", "thick, hot"):
+    for k, s in ((STEPS - 1, now[name]), (LONG - 1, runs[name].fields)):
+        crust = np.mean(s["moho_km"] + s["topography_km"])
+        print(f"{name:>10} {time[name][k]:5.0f} Myr {crust:7.1f} km {moho_temperature(s):6.0f} °C "
+              f"{-pull[name][k]:6.1f} TN/m {width[name][k]:6.0f} km")
+assert width["thin, hot"][-1] < 0.8 * width["thin, hot"][STEPS - 1]
+assert width["thick, hot"][-1] > 80.0
+assert moho_temperature(runs["thin, hot"].fields) < 600 < moho_temperature(runs["thick, hot"].fields)
+assert pull["thin, hot"][-1] < 1.15 * pull["thin, hot"][STEPS - 1] < 0.0
+
+# %% [markdown]
+# The grey line is even stretching. The thin, hot plate does not stay as it was. Its
+# crust is down to 21 km, its Moho has come closer to the surface with it, and has
+# cooled by more than a hundred degrees, because stretching as slow as this brings
+# heat up less quickly than conduction carries it away. The plate has walked across
+# the map, from the hot side past the boundary, and it has grown stronger on the way:
+# the force in the table goes up. In the last four million years it gathers its
+# stretching in one place. The thick crust has been stretched just as much. Its Moho
+# is still deep, still nearly as hot as it was, and has no use for a rift yet.
+#
+# So the thickness of the crust does matter, in second place. It decides how long
+# the heat lasts. Buck (1991) expected the same order of events, a wide rift first
+# and a narrow one after it, and found that the southern Basin and Range agrees.
+#
+# ## 6. What the start and the box decide
+#
+# **The start chooses the place.** Every cold column of the map makes one rift, and
+# makes it anywhere between x = 145 km and x = 260 km:
+
+# %%
+print("where the two sides part (km), in crust of " + ", ".join(map(str, crusts)) + " km")
+for t in mohos[:2]:
+    for f in fields:
+        print(f"  Moho at {t} °C, random field {f}: "
+              + " ".join(f"{record[c, t, f, 128]['centre_km']:5.0f}" for c in crusts))
+print("\nwidth (km) on 128 and on 192 cells across")
+for name, (c, t) in COLUMNS.items():
+    coarse, fine = (record[c, t, fields[0], n]["width_km"] for n in (128, 192))
+    print(f"  {name:>11}: {coarse:4.0f} {fine:4.0f}")
+    assert abs(fine / coarse - 1.0) < 0.25
+
+# %% [markdown]
+# The style is a property of the lithosphere, the position an accident of the start.
+# Quote the first and not the second. A finer mesh gives the same four answers.
+#
+# **The box sets the scale.** Its walls are mirrors, so a rift that forms at a wall
+# is half a rift, and the widest answer it can give is 200 km. Read the widths on
+# the hot side as "everywhere". The Basin and Range is wider than this box.
+#
+# **The walls pull as hard as it takes.** For the cold plates that is 21 and
+# 56 TN/m at the start, several times what the motion of plates can supply. Models
+# like these describe how such a plate would rift, if it did. Buck (2006) argues
+# that ordinary continental lithosphere is too strong to rift at all unless magma
+# opens it from below as dykes, and there is no magma here.
+#
 # ## Extend this
 #
-# * Re-run section 4 at 128×64 and see how much further the stretching gets before the invariant fires. Does the ceiling scale with cell size the way T10's necking limit did?
-# * Vary `--seed-amp` from 0.3 to 2.0 at fixed crustal thickness. Where does localisation switch on, and does it coincide with the weakening onset of 0.5?
-# * The 35 km case is consistently the most localised at every setting tried. Is that a real optimum, or the crustal thickness at which the brittle–ductile transitions happen to line up with the layer boundaries on this mesh?
-# * Count competing centres as a function of stretching for a single run. Do they merge over time, or does the model simply never select?
-# * Widen the domain to 400 km with the same cell size and repeat one case. Does the deformation still reach the walls?
+# * Put T10's patch in place of the random field (`seed_mode="centre"`,
+#   `seed_km=10`) in the thick, hot column. Does a lithosphere that would rather
+#   stretch everywhere make one rift when it is told where?
+# * Pull four times as fast (`rate_cm_yr=1.0`). Work out the cost of a rift first,
+#   with `APART` to match: it goes up. Then ask how much of that belongs to the rock
+#   and how much to the damper, which is a viscosity too (`DAMPER = 0`), and what
+#   damper the faster model ought to have.
+# * Run the thick, hot column on to 200 steps. How far across the map does it get in
+#   40 Myr, and has it chosen by then?
+# * Add a column on T10's rule to the map, 32 km of crust at 490 °C, say. Predict its
+#   width from both panels before you run it.
+#
+# **Next:** T13 turns the walls round and pushes. The same rock is then three times
+# as strong.
+#
+# ## References
+#
+# Brun, J.-P. (1999). Narrow rifts versus wide rifts: Inferences for the mechanics
+# of rifting from laboratory experiments. *Philosophical Transactions of the Royal
+# Society A*, 357(1753), 695–712. https://doi.org/10.1098/rsta.1999.0349
+#
+# Buck, W. R. (1991). Modes of continental lithospheric extension. *Journal of
+# Geophysical Research*, 96(B12), 20161–20178. https://doi.org/10.1029/91JB01485
+#
+# Buck, W. R. (2006). The role of magma in the development of the Afro-Arabian Rift
+# System. *Geological Society, London, Special Publications*, 259, 43–54.
+# https://doi.org/10.1144/GSL.SP.2006.259.01.05
+#
+# Klemperer, S. L., Hauge, T. A., Hauser, E. C., Oliver, J. E., & Potter, C. J.
+# (1986). The Moho in the northern Basin and Range province, Nevada, along the COCORP
+# 40°N seismic-reflection transect. *Geological Society of America Bulletin*, 97(5),
+# 603–618. https://doi.org/10.1130/0016-7606(1986)97%3C603:TMITNB%3E2.0.CO;2

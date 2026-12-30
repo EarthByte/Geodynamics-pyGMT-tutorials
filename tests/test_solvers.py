@@ -483,23 +483,40 @@ def test_laboratory_prefactor_reproduces_the_experiment():
     assert laboratory_prefactor(A, n) * second(s)**n == pytest.approx(second(e))
 
 
-def test_strength_envelope_is_what_the_models_support():
+@pytest.mark.parametrize("mode, sign", [("extension", -1.0), ("shortening", 1.0)])
+def test_strength_envelope_is_what_the_models_support(mode, sign):
     """The envelope and the viscosity the models use must be the same rock.
 
     In plane strain the differential stress is 4 eta e. With eta the weaker of
-    creep and yielding, as the solver takes it, that has to be the envelope,
-    at every depth where the viscosity is inside its limits.
+    creep and yielding, as the solver takes it, that has to be the envelope at
+    every depth where the viscosity is inside its limits. The pressure that goes
+    into the friction is the one the solver would find: the vertical stress is
+    the weight of the rock above, whichever way the lithosphere is loaded.
     """
     from geodynkit import lithosphere as LI
     rate = 1e-15
-    e = LI.strength_envelope(strain_rate=rate)
+    e = LI.strength_envelope(strain_rate=rate, mode=mode)
+    vertical = e["pressure"] - 0.5 * sign * e["strength_MPa"] * 1e6
+    assert np.allclose(vertical, e["weight"])
     bounds = np.cumsum([l.thickness_km for l in LI.DEFAULT_COLUMN])
     layer = np.minimum(np.searchsorted(bounds, e["depth_km"], side="right"), 2)
-    eta = np.array([LI.effective_viscosity(LI.DEFAULT_COLUMN[k], T, rate, P)
-                    for k, T, P in zip(layer, e["temperature"], e["pressure"])])
+    eta = np.array([LI.effective_viscosity(LI.DEFAULT_COLUMN[k], T, rate, P, weight=W)
+                    for k, T, P, W in zip(layer, e["temperature"], e["pressure"], e["weight"])])
     inside = (eta > 1.001e18) & (eta < 0.999e26)
     assert inside.mean() > 0.9
+    # Where rock creeps the friction it would have at this pressure is out of
+    # reach, and the other way round, so the minimum picks the right one.
     assert np.allclose((4.0 * eta * rate / 1e6)[inside], e["strength_MPa"][inside])
+
+
+def test_rock_is_three_times_as_strong_pushed_as_pulled():
+    """With 30 degrees of friction the ratio is (1 + sin phi) / (1 - sin phi) = 3."""
+    from geodynkit import lithosphere as LI
+    pulled, pushed = (LI.strength_envelope(mode=m) for m in ("extension", "shortening"))
+    assert np.allclose(pushed["brittle_MPa"] / pulled["brittle_MPa"], 3.0)
+    assert np.allclose(pushed["ductile_MPa"], pulled["ductile_MPa"])
+    with pytest.raises(ValueError):
+        LI.strength_envelope(mode="static")
 
 
 def test_half_width_of_known_profiles():

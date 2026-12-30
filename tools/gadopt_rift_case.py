@@ -496,7 +496,7 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
     # `random` spreads noise between 0 and `seed_amp` through the whole crust, for
     # asking whether deformation gathers in one place at all, and where. It has to
     # reach past the onset of 0.5: with less, nothing has begun to weaken and
-    # nothing localises (the `quiet` sweep of tools/t12_sweeps.py).
+    # nothing localises.
     xc = Function(Q).interpolate(X[0]).dat.data_ro
     yc = Function(Q).interpolate(X[1]).dat.data_ro
     crust = yc > y_lc
@@ -612,8 +612,9 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
     def creep(lay, epsii):
         """`lithosphere.dislocation_creep_viscosity`, in UFL and model units.
 
-        The activation volume multiplies the weight of the layered column; the
-        few percent the flow adds to the pressure are left out of it.
+        The activation volume multiplies the weight of the layered column. What
+        the flow adds to the pressure is left out there: at the strongest depths
+        it would change the enthalpy by one or two percent.
         """
         n, A = lay.stress_exponent, lay.prefactor
         enthalpy = (lay.activation_energy
@@ -762,6 +763,9 @@ def build(nx, ny, aspect=2.0, mode="extension", dt_max=2e-3,
                 rho_buoyant=rho_buoyant,
                 epsilon=epsilon, p=z.subfunctions[1],
                 total_pressure=(plith + p_) * STRESS,
+                # horizontal compressive stress, less the weight of the column
+                # the model starts from; `horizontal_force` adds it up
+                squeeze=plith + p_ - plith_layered - 2 * mu * grad(u_)[0, 0],
                 lagged_stokes=lagged_stokes, T_top=T_top,
                 lithosphere_km=lithosphere_km, boundary=boundary, buoy=BUOY,
                 strain_initial=Function(Q).assign(strain),
@@ -978,6 +982,19 @@ def surface_velocity(m):
     return x[order] * H / 1e3, vx[order]
 
 
+def horizontal_force(m):
+    """The force that pushes the lithosphere together, TN per metre along strike.
+
+    It is the horizontal compressive stress on a vertical section, less what the
+    undeformed column's own weight puts there, added up over the depth of the
+    box. Being pulled apart makes it negative. With no shear stress on the top
+    and the base it is the same on every section, so the mean along the model
+    loses nothing and is the more accurate for it. In an even model it is the
+    area under the strength envelope.
+    """
+    return assemble(m["squeeze"] * dx) / m["aspect"] * STRESS * H / 1e12
+
+
 def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True, each_step=None,
         until=None, growth=None):
     """March the model through time. Returns the record of its steps and seconds.
@@ -1071,6 +1088,7 @@ def run(m, steps, ls_tol=0.05, vol_tol=None, strict=True, each_step=None,
                    converged=converged, residuals=[float(f"{r:.3g}") for r in res],
                    strain_max=strain_max,
                    half_width_km=round(LI.half_width(*surface_velocity(m)), 2),
+                   force_tn_m=round(float(horizontal_force(m)), 3),
                    ls_min=round(lo, 5), ls_max=round(hi, 5),
                    ls_excursion=round(excursion, 5),
                    volume_drift=round(vdrift, 6),
