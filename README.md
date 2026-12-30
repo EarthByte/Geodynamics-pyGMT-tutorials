@@ -1,12 +1,12 @@
 # Geodynamics-pyGMT tutorials
 
-Twenty Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
-dimension to rifts, mountain belts and a mantle that is driven by plates. Every model is drawn with
+Twenty-one Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
+dimension to rifts, mountain belts and convection in three. Every model is drawn with
 [pyGMT](https://www.pygmt.org). The suite is a sibling of
 [GPlately-pyGMT-tutorials](https://github.com/EarthByte/GPlately-pyGMT-tutorials).
 
 <p align="center">
-  <a href="Notebooks/T06_thermal_convection_blankenbach.ipynb"><img src="images/T06.png" height="230" alt="Temperature and flow in a convecting box"></a>
+  <a href="Notebooks/T22_three_dimensions.ipynb"><img src="images/T22.png" height="230" alt="A convecting box in three dimensions: a net of cold sheets around hot columns"></a>
   <a href="Notebooks/T15_plate_driven_annulus.ipynb"><img src="images/T15.png" height="230" alt="A slice through the mantle at six times, with slabs sinking from its surface"></a>
   <a href="Notebooks/T12_mode_selection.ipynb"><img src="images/T12.png" height="230" alt="Strain rate in four stretched lithospheres: narrow rifts in the cold ones, spread deformation in the hot ones"></a>
 </p>
@@ -16,8 +16,9 @@ dimension to rifts, mountain belts and a mantle that is driven by plates. Every 
   <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="165" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
 </p>
 
-* **It runs on a laptop.** All models are two-dimensional and chosen to be fast. The longest
-  notebook takes a quarter of an hour on two cores, and sixteen of the twenty take six minutes or less.
+* **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
+  of an hour on two cores, and seventeen of the twenty-one take six minutes or less, the one in three
+  dimensions among them.
 * **It is checked.** Every notebook holds its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
@@ -87,6 +88,14 @@ What thick crust does with its heat and its weight. T16 needs no container.
 | 18 | [Cold and hot mountains: what the temperature of a plate makes of them](Notebooks/T18_cold_and_hot_orogens.ipynb) | 8 min |
 | 19 | [A plateau that flows: what melt does, and what the lowland allows](Notebooks/T19_melt_and_thick_crust.ipynb) | 15 min |
 
+### Part 6: the third dimension
+
+What a slice cannot show: which currents are sheets and which are columns. It needs no container.
+
+| | Notebook | Runtime |
+|---|---|---|
+| 22 | [Convection in three dimensions: columns, sheets and drops](Notebooks/T22_three_dimensions.ipynb) | 4 min |
+
 ### Ways through
 
 * **One lecture and a practical:** T00, then T06. Convection, a benchmark and the plots, in a plain
@@ -95,7 +104,7 @@ What thick crust does with its heat and its weight. T16 needs no container.
   research code does differently.
 * **Tectonics:** T04 for the equations, T09 to T13 for shear bands, rifts and mountain belts,
   T16 to T19 for heat, roots and plateaus.
-* **Mantle dynamics:** T06, T07, T14 and T15.
+* **Mantle dynamics:** T06, T07, T14, T15 and T22.
 
 ## Running them
 
@@ -108,7 +117,7 @@ cd Geodynamics-pyGMT-tutorials
 
 ### The conda environment
 
-Enough for Part 1 and T16, on Linux, macOS and Windows:
+Enough for Part 1, T16 and T22, on Linux, macOS and Windows:
 
 ```bash
 conda env create -f environment.yml
@@ -155,6 +164,7 @@ several processors. [`tools/README.md`](tools/README.md) says how.
 | Stokes flow | manufactured solutions, with constant viscosity and with one that varies a millionfold | velocity and pressure: the same | T04 |
 | Convection in a box | benchmark 1a of Blankenbach et al. (1989) | Nusselt number and velocity to 3 parts in a million, extrapolated from two grids | T06 |
 | The same in G-ADOPT | the benchmark, and the model of T06 | velocity to 1 part in a million, Nusselt number to 0.7 %; temperatures to 0.0006 of the contrast | T07 |
+| Convection in three dimensions | the benchmark of Busse et al. (1994), and T04's solver | Nusselt number to 0.03 %, extrapolated from two grids; a slice to rounding | T22 |
 | Lithosphere at rest | the weight of the rock above each point | pressure to 3 MPa in 3 GPa | T11 |
 | Force on a plate | the strength of rock that breaks under its own weight | 52.3 against 51.6 TN/m, pushed | T13 |
 | Convection in an annulus | exact solutions for heat and for flow | third order in the cell size | T14 |

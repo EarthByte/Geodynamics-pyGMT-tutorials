@@ -1,5 +1,5 @@
 """
-pyGMT plotting helpers for 2-D geodynamic model output.
+pyGMT plotting helpers for geodynamic model output.
 
 Verified against pyGMT 0.19.0 / GMT 6.5.0. Every idiom here was executed, not
 inferred from documentation — including the two that are easy to get wrong
@@ -24,6 +24,7 @@ __all__ = [
     "box_frame",
     "field_panel",
     "field_stack",
+    "blocks",
     "quiver",
     "streamlines",
     "annulus_panels",
@@ -537,6 +538,186 @@ def field_stack(fields, x, z, stamps=None, kind="temperature", label=None,
     _fits(label, 12, width_cm, "colour-bar label")
     frame = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
     fig.colorbar(position=f"JBC+w{0.8 * width_cm}c/0.4c+h+o0c/1.4c", frame=frame)
+    return fig
+
+
+# --------------------------------------------------------------------------
+# Blocks (three dimensions)
+# --------------------------------------------------------------------------
+class _Block:
+    """Where the points of a box land on the page when it is drawn as a block.
+
+    The drawing is a parallel projection. Lengths along x, y and depth are
+    ``size`` centimetres, and the viewer stands at an azimuth measured
+    clockwise from the direction of y, and at a height above the horizon, in
+    degrees. Each axis of the box becomes one direction on the page, so a point
+    of the box is the origin plus three arrows, and on a flat side of the box
+    only two of them, which can be undone.
+    """
+
+    def __init__(self, size, view):
+        self.size = np.asarray(size, dtype=float)
+        azimuth, height = np.radians(view[0] % 360.0), np.radians(view[1])
+        self.axes = np.array([[-np.cos(azimuth), -np.sin(azimuth) * np.sin(height)],      # x
+                              [np.sin(azimuth), -np.cos(azimuth) * np.sin(height)],       # y
+                              [0.0, -np.cos(height)]])                                    # depth
+        # The sides that face the viewer, as the fraction of x and of y they stand at.
+        self.near = (1.0 if np.sin(azimuth) > 0 else 0.0, 1.0 if np.cos(azimuth) > 0 else 0.0)
+        corners = np.array([[a, b, c] for a in (0, 1) for b in (0, 1) for c in (0, 1)], dtype=float)
+        flat = corners * self.size @ self.axes
+        self.origin = -flat.min(axis=0)
+        self.width, self.height = np.ptp(flat, axis=0)
+
+    def page(self, points):
+        """Page position (cm) of points given as fractions of x, y and depth."""
+        return self.origin + np.asarray(points, dtype=float) * self.size @ self.axes
+
+    def undo(self, page, fixed, at):
+        """The other two fractions of page points that lie on the side where ``fixed`` is ``at``."""
+        free = [k for k in range(3) if k != fixed]
+        start = self.origin + at * self.size[fixed] * self.axes[fixed]
+        return np.linalg.solve(self.axes[free].T, (page - start).T).T / self.size[free]
+
+    def image(self, field, fine):
+        """What each point of a page grid shows: a value of ``field`` or nothing.
+
+        ``field(i, j, k)`` returns values for arrays of fractions. The grid has
+        ``fine`` points to the centimetre.
+        """
+        px = np.linspace(0.0, self.width, int(np.ceil(self.width * fine)) + 1)
+        py = np.linspace(0.0, self.height, int(np.ceil(self.height * fine)) + 1)
+        page = np.stack(np.meshgrid(px, py), axis=-1).reshape(-1, 2)
+        shown = np.full(len(page), np.nan)
+        for fixed, at in ((2, 0.0), (0, self.near[0]), (1, self.near[1])):
+            a, b = self.undo(page, fixed, at).T
+            on = (a >= 0.0) & (a <= 1.0) & (b >= 0.0) & (b <= 1.0) & np.isnan(shown)
+            where = [a[on], b[on]]
+            where.insert(fixed, np.full(on.sum(), at))
+            shown[on] = field(*where)
+        return px, py, shown.reshape(py.size, px.size)
+
+
+def _sampler(field, x, y, z, lid, bottom, walls):
+    """``field`` at fractions of the box between ``lid`` and ``bottom``, linear between cells."""
+    from scipy.ndimage import map_coordinates
+
+    length, width = _box_length(x), _box_length(y)
+    if walls is not None:                      # the values the field has at the top and the bottom
+        ends = [np.full((1,) + field.shape[1:], float(w)) for w in walls]
+        field, z = np.concatenate([ends[0], field, ends[1]]), np.concatenate([[0.0], z, [bottom]])
+
+    def sample(a, b, c):
+        index = [np.interp(lid + c * (bottom - lid), z, np.arange(z.size)),
+                 np.interp(b * width, y, np.arange(y.size)), np.interp(a * length, x, np.arange(x.size))]
+        return map_coordinates(field, index, order=1, mode="nearest")
+    return sample
+
+
+def _round_step(span, length_cm, apart_cm):
+    """The shortest round tick interval (1, 2 or 5) whose ticks are ``apart_cm`` apart."""
+    least = apart_cm * span / length_cm
+    power = 10.0 ** np.floor(np.log10(least))
+    return min(m * power for m in (1.0, 2.0, 5.0, 10.0) if m * power >= least * (1.0 - 1e-9))
+
+
+def blocks(fields, x, y, z, lid=0.1, stamps=None, kind="temperature", label=None, unit="",
+           series=None, walls=None, view=(150, 30), width_cm=10.0, height_cm=None, bottom=1.0,
+           columns=1, gap_cm=1.0, cmap=None, reverse=None, names=("x", "y", "depth"), fine=60):
+    """Three-dimensional fields as blocks seen from above, on one colour scale.
+
+    Each field is ``(nz, ny, nx)``. A block shows three planes of it: the
+    horizontal one at depth ``lid``, as if everything above it had been lifted
+    off, and the two sides that face the viewer. ``view`` is where the viewer
+    stands, an azimuth clockwise from the direction of y and a height above the
+    horizon in degrees. From an azimuth between 90 and 180 the sides seen are
+    the one at the far end of x and the one at y = 0.
+
+    ``x``, ``y`` and ``z`` are the coordinates of the cells, which need not be
+    evenly spaced. ``walls`` gives the values at depth 0 and at ``bottom`` where
+    a field has them, so that the sides are drawn to the edge.
+
+    GMT can tilt a map, but it places upright images right only in a cube. So
+    the block is worked out here, point by point of the page, and handed to GMT
+    as one flat image with nothing around it. Contours can go on top of it in
+    the same way (``fig.grdcontour``).
+
+    Returns the ``pygmt.Figure``.
+    """
+    import pygmt
+
+    x, y, z = (np.asarray(c, dtype=float) for c in (x, y, z))
+    fields = [np.asarray(f, dtype=float) for f in fields]
+    length, width = _box_length(x), _box_length(y)
+    spans = (length, width, bottom - lid)
+    if height_cm is None:
+        height_cm = width_cm * (bottom - lid) / length
+    block = _Block((width_cm, width_cm * width / length, height_cm), view)
+
+    default_cmap, default_rev = SCM.get(kind, ("SCM/batlow", False))
+    cmap = cmap or default_cmap
+    reverse = default_rev if reverse is None else reverse
+    label = label if label is not None else kind.replace("_", " ")
+    if series is None:
+        lo, hi = min(float(f.min()) for f in fields), max(float(f.max()) for f in fields)
+        series = [lo, hi, (hi - lo) / 50.0]
+
+    # Edges of the three planes that are drawn, and the three edges that carry an axis: the
+    # lower ones of the two sides, and the upright one at the left end of the block.
+    nx, ny = block.near
+    outline = [[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 0)],
+               [(nx, 0, 0), (nx, 0, 1), (nx, 1, 1), (nx, 1, 0)],
+               [(0, ny, 0), (0, ny, 1), (1, ny, 1), (1, ny, 0)]]
+    left = min(((a, b) for a in (0, 1) for b in (0, 1)), key=lambda c: block.page((*c, 0))[0])
+    scales = [(0, lambda t: (t, ny, 1.0)), (1, lambda t: (nx, t, 1.0)), (2, lambda t: (*left, t))]
+    centre = block.page((0.5, 0.5, 0.5))
+
+    margin, below, above = 1.6, 1.3, 0.7 if stamps else 0.0      # room for the lettering, cm
+    fig = pygmt.Figure()
+    pygmt.makecpt(cmap=cmap, series=series, continuous=True, reverse=reverse)
+    for i, field in enumerate(fields):
+        if i:
+            if i % columns:
+                fig.shift_origin(xshift=f"{block.width + margin + gap_cm}c")
+            else:
+                fig.shift_origin(xshift=f"-{(columns - 1) * (block.width + margin + gap_cm)}c",
+                                 yshift=f"-{block.height + below + above + gap_cm}c")
+        px, py, shown = block.image(_sampler(field, x, y, z, lid, bottom, walls), fine)
+        page = dict(region=[0.0, block.width, 0.0, block.height],
+                    projection=f"X{block.width}c/{block.height}c")
+        fig.grdimage(to_grid(shown, px, py), cmap=True, nan_transparent=True, frame="+n", **page)
+        for line in outline:
+            fig.plot(data=block.page(line), pen="0.6p,black", no_clip=True)
+
+        for axis, edge in scales:
+            begin, span = (lid if axis == 2 else 0.0), spans[axis]
+            ends = block.page([edge(0.0), edge(1.0)])
+            drawn = np.linalg.norm(ends[1] - ends[0])
+            step = _round_step(span, drawn, 0.45 if axis == 2 else 0.75)
+            along = (ends[1] - ends[0]) / drawn
+            out = np.array([along[1], -along[0]])          # across the edge, away from the block
+            out *= np.sign(out @ (ends.mean(axis=0) - centre))
+            for value in step * np.round(np.arange(np.ceil(begin / step - 1e-9), (begin + span) / step + 1e-9)):
+                at = block.page(edge((value - begin) / span))
+                fig.plot(data=[at, at + 0.12 * out], pen="0.6p,black", no_clip=True)
+                fig.text(x=at[0] + 0.33 * out[0], y=at[1] + 0.33 * out[1], text=f"{value + 0.0:g}",
+                         font="9p,Helvetica,black", no_clip=True)
+            at = ends.mean(axis=0) + (1.0 if axis == 2 else 0.85) * out
+            fig.text(x=at[0], y=at[1], text=names[axis], font="10p,Helvetica,black", no_clip=True,
+                     angle=90 if axis == 2 else 0)
+        if stamps:
+            _fits(stamps[i], 11, block.width, "stamp")
+            fig.text(x=0.0, y=block.height + 0.2, text=stamps[i], justify="LB", no_clip=True,
+                     font="11p,Helvetica-Bold,black")
+
+    rows = -(-len(fields) // columns)
+    if columns > 1:                            # back to the left, for a bar under all of them
+        last = (len(fields) - 1) % columns
+        fig.shift_origin(xshift=f"-{last * (block.width + margin + gap_cm)}c")
+    whole = min(columns, len(fields)) * (block.width + margin + gap_cm) - margin - gap_cm
+    _fits(label, 12, whole, "colour-bar label")
+    bar = [f"xaf+l{label}"] + ([f"y+l{unit}"] if unit else [])
+    fig.colorbar(region=[0, whole, 0, 1], projection=f"X{whole}c/1c",
+                 position=f"x{0.5 * whole}c/{-below}c+w{min(0.7 * whole, 9.0)}c/0.35c+h+jTC", frame=bar)
     return fig
 
 

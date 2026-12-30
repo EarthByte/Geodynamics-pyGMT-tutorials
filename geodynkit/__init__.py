@@ -1,6 +1,6 @@
 """
-geodynkit — a small, readable library of 2-D geodynamic solvers and pyGMT
-plotting helpers for the Geodynamics-pyGMT teaching notebook suite.
+geodynkit — a small, readable library of geodynamic solvers and pyGMT plotting
+helpers for the Geodynamics-pyGMT teaching notebook suite.
 
 Design rules, in priority order:
 
@@ -18,6 +18,7 @@ What is in it:
     diffusion, advection   one process at a time, in one and two dimensions
     stokes, markers        slow viscous flow, and particles that it carries
     convection             flow and heat together
+    convection3d           the same in three dimensions, wave by wave
     lithosphere            the strength of rock: friction, creep, geotherms
     column, melting        heat, melt and channel flow in one column of rock
     flexure                an elastic plate that bends under a load
@@ -26,7 +27,7 @@ What is in it:
     launch                 running the models of ``tools/`` side by side
 
 Conventions used throughout:
-    * fields are shaped ``(nz, nx)``
+    * fields are shaped ``(nz, nx)``, in three dimensions ``(nz, ny, nx)``
     * ``x`` is horizontal, increasing right
     * ``z`` is DEPTH, positive DOWNWARDS, ``z = 0`` at the surface
     * velocities ``(vx, vz)`` share that frame, so ``vz > 0`` is downwards
@@ -40,6 +41,7 @@ from . import advection  # noqa: F401
 from . import stokes  # noqa: F401
 from . import markers  # noqa: F401
 from . import convection  # noqa: F401
+from . import convection3d  # noqa: F401
 from . import lithosphere  # noqa: F401
 from . import melting  # noqa: F401
 from . import column  # noqa: F401
@@ -55,6 +57,7 @@ __all__ = [
     "stokes",
     "markers",
     "convection",
+    "convection3d",
     "lithosphere",
     "melting",
     "column",

@@ -17,7 +17,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: notebook: (which of its figures, counted from 1; height of the picture in pixels)
-PICTURES = {"T06": (2, 500), "T15": (3, 500), "T12": (2, 500),
+PICTURES = {"T22": (2, 500), "T15": (3, 500), "T12": (2, 500),
             "T13": (2, 330), "T19": (6, 330), "T09": (1, 330)}
 
 

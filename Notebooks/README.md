@@ -39,6 +39,7 @@ python3 -m pytest tests/test_sources.py            # the conventions below
 | `T17_isostasy` | roots, and a plate that bends | the relaxation of a load, a floating slab and an elastic plate |
 | `T18_cold_and_hot_orogens` | the temperature of the plate as the control | force and stiffness predicted from the geotherm |
 | `T19_melt_and_thick_crust` | melt in the flow, and a plateau that starts afloat | the column of T16, lubrication theory and the relief of Tibet |
+| `T22_three_dimensions` | a third dimension, and the shapes that it allows | the solver of T04, and the benchmark of Busse et al. (1994) |
 
 ## What all of them have in common
 
