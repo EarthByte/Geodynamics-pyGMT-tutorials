@@ -498,3 +498,20 @@ def test_a_section_through_the_reconstruction_agrees_with_pygplates():
         v = pygplates.calculate_velocities([pygplates.PointOnSphere(cut.lat[j], cut.lon[j])], turn, 1.0,
                                            pygplates.VelocityUnits.cms_per_yr)[0]
         assert np.hypot(cut.along[0, j], cut.across[0, j]) == pytest.approx(v.get_magnitude(), rel=1e-6)
+
+
+@pytest.mark.parametrize("dim, nx", [(2, 12), (3, 4)])
+def test_three_ways_of_solving_give_the_same_flow(dim, nx):
+    """T08 compares their speed, which means something only if they solve the same problem."""
+    import gadopt_scaling_case as SC
+
+    flows = {}
+    for way in SC.WAYS:
+        m = SC.build(nx, way, 1e4, dim)
+        for _ in range(2):                      # the second solve of "once" uses the old factors
+            m["stokes"].solve()
+        flows[way] = m["stokes"].solution.subfunctions[0].dat.data_ro.copy()
+    size = np.abs(flows["direct"]).max()
+    assert size > 1.0
+    for way in ("iterative", "once"):
+        assert np.abs(flows[way] - flows["direct"]).max() < 1e-3 * size
