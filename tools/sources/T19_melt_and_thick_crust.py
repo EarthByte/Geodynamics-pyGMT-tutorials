@@ -597,8 +597,8 @@ assert margin(*surfaces["Longmen Shan"]) < 100 < 400 < southeast
 #   `width_km=800`, `nx=192`, `time_myr=12`, about 25 minutes). How long is its margin now,
 #   and how fast does the flow still go?
 #
-# **Next:** this is the end of Part 5 as it stands. The tutorials it builds on are T10 to
-# T13 for the rheology and T16 to T18 for the mountains.
+# **Next:** T20 leaves out heat and viscosity altogether. A mountain front is a wedge that is
+# pushed over its base, and friction alone decides what it looks like.
 #
 # ## References
 #

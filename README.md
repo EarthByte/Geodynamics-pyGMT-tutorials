@@ -1,23 +1,27 @@
 # Geodynamics-pyGMT tutorials
 
-Twenty-one Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
+Twenty-two Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
 dimension to rifts, mountain belts and convection in three. Every model is drawn with
 [pyGMT](https://www.pygmt.org). The suite is a sibling of
 [GPlately-pyGMT-tutorials](https://github.com/EarthByte/GPlately-pyGMT-tutorials).
 
 <p align="center">
-  <a href="Notebooks/T22_three_dimensions.ipynb"><img src="images/T22.png" height="230" alt="A convecting box in three dimensions: a net of cold sheets around hot columns"></a>
-  <a href="Notebooks/T15_plate_driven_annulus.ipynb"><img src="images/T15.png" height="230" alt="A slice through the mantle at six times, with slabs sinking from its surface"></a>
-  <a href="Notebooks/T12_mode_selection.ipynb"><img src="images/T12.png" height="230" alt="Strain rate in four stretched lithospheres: narrow rifts in the cold ones, spread deformation in the hot ones"></a>
+  <a href="Notebooks/T22_three_dimensions.ipynb"><img src="images/T22.png" height="200" alt="A convecting box in three dimensions: a net of cold sheets around hot columns"></a>
+  <a href="Notebooks/T15_plate_driven_annulus.ipynb"><img src="images/T15.png" height="200" alt="A slice through the mantle at six times, with slabs sinking from its surface"></a>
+  <a href="Notebooks/T12_mode_selection.ipynb"><img src="images/T12.png" height="200" alt="Strain rate in four stretched lithospheres: narrow rifts in the cold ones, spread deformation in the hot ones"></a>
 </p>
 <p align="center">
-  <a href="Notebooks/T13_shortening.ipynb"><img src="images/T13.png" height="165" alt="Strain rate in a rift and in a mountain belt"></a>
-  <a href="Notebooks/T19_melt_and_thick_crust.ipynb"><img src="images/T19.png" height="165" alt="Relief of eastern Tibet, and profiles across its margins beside two models"></a>
-  <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="165" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
+  <a href="Notebooks/T20_critical_taper.ipynb"><img src="images/T20.png" height="156" alt="Layers of sand that have been piled up into two wedges, one of them eroded by rain"></a>
+  <a href="Notebooks/T19_melt_and_thick_crust.ipynb"><img src="images/T19.png" height="156" alt="Relief of eastern Tibet, and profiles across its margins beside two models"></a>
+</p>
+<p align="center">
+  <a href="Notebooks/T06_thermal_convection_blankenbach.ipynb"><img src="images/T06.png" height="170" alt="Temperature and flow in a convecting box"></a>
+  <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="170" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
+  <a href="Notebooks/T13_shortening.ipynb"><img src="images/T13.png" height="170" alt="Strain rate in a rift and in a mountain belt"></a>
 </p>
 
 * **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
-  of an hour on two cores, and seventeen of the twenty-one take six minutes or less, the one in three
+  of an hour on two cores, and eighteen of the twenty-two take six minutes or less, the one in three
   dimensions among them.
 * **It is checked.** Every notebook holds its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
@@ -79,7 +83,8 @@ A slice through the whole mantle, without side walls, and then with plates on to
 
 ### Part 5: mountain belts
 
-What thick crust does with its heat and its weight. T16 needs no container.
+What thick crust does with its heat and its weight, and what sand can say about a mountain front. T16
+and T20 need no container.
 
 | | Notebook | Runtime |
 |---|---|---|
@@ -87,6 +92,7 @@ What thick crust does with its heat and its weight. T16 needs no container.
 | 17 | [What holds a mountain belt up: roots, and a plate that bends](Notebooks/T17_isostasy.ipynb) | 4 min |
 | 18 | [Cold and hot mountains: what the temperature of a plate makes of them](Notebooks/T18_cold_and_hot_orogens.ipynb) | 8 min |
 | 19 | [A plateau that flows: what melt does, and what the lowland allows](Notebooks/T19_melt_and_thick_crust.ipynb) | 15 min |
+| 20 | [Sand in front of a bulldozer: the slope that a mountain front chooses](Notebooks/T20_critical_taper.ipynb) | 3 min |
 
 ### Part 6: the third dimension
 
@@ -103,7 +109,7 @@ What a slice cannot show: which currents are sheets and which are columns. It ne
 * **A course on numerical methods:** T01 to T06, one a week, then T07 and T08 to see what a
   research code does differently.
 * **Tectonics:** T04 for the equations, T09 to T13 for shear bands, rifts and mountain belts,
-  T16 to T19 for heat, roots and plateaus.
+  T16 to T19 for heat, roots and plateaus, T20 for the front of a mountain belt.
 * **Mantle dynamics:** T06, T07, T14, T15 and T22.
 
 ## Running them
@@ -117,7 +123,7 @@ cd Geodynamics-pyGMT-tutorials
 
 ### The conda environment
 
-Enough for Part 1, T16 and T22, on Linux, macOS and Windows:
+Enough for Part 1, T16, T20 and T22, on Linux, macOS and Windows:
 
 ```bash
 conda env create -f environment.yml
@@ -172,6 +178,7 @@ several processors. [`tools/README.md`](tools/README.md) says how.
 | Rock that melts | an exact solution for the melting front | front to 0.5 % or better, energy to 3 parts in 100 000 | T16 |
 | Free surface | the relaxation of a cosine load | time to 0.03 % | T17 |
 | Floating base | the height at which a slab floats | 0.183 of its thickness against 0.182 | T17 |
+| A wedge of sand | the slope at which it starts to slide, solved exactly by Dahlen (1984) | within 2 % on five bases | T20 |
 | Melt in the flow model | the column of T16 | temperature to 0.4 K in a rise of 64 K | T19 |
 | Any lithosphere on two processes | the same model on one | every field to 1 part in 100 000 | tests |
 

@@ -22,6 +22,7 @@ What is in it:
     lithosphere            the strength of rock: friction, creep, geotherms
     column, melting        heat, melt and channel flow in one column of rock
     flexure                an elastic plate that bends under a load
+    sandbox                wedges of sand: the theory, and a solver that builds them
     annulus, plates        exact answers for an annulus; plates along a slice
     plotting               the figures, in pyGMT and matplotlib
     launch                 running the models of ``tools/`` side by side
@@ -46,6 +47,7 @@ from . import lithosphere  # noqa: F401
 from . import melting  # noqa: F401
 from . import column  # noqa: F401
 from . import flexure  # noqa: F401
+from . import sandbox  # noqa: F401
 from . import annulus  # noqa: F401
 from . import plates  # noqa: F401
 from . import launch  # noqa: F401
@@ -62,6 +64,7 @@ __all__ = [
     "melting",
     "column",
     "flexure",
+    "sandbox",
     "annulus",
     "plates",
     "launch",

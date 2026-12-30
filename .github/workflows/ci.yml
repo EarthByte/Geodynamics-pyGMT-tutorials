@@ -54,8 +54,8 @@ jobs:
           miniforge-version: latest
       - name: Part 1 and T16, five minutes at most for a cell
         run: python -m pytest --nbmake --nbmake-timeout=300 -v Notebooks/T0[0-6]*.ipynb Notebooks/T16*.ipynb
-      - name: T22, in three dimensions
-        run: python -m pytest --nbmake --nbmake-timeout=1200 -v Notebooks/T22*.ipynb
+      - name: T20 and T22, twenty minutes at most for a cell
+        run: python -m pytest --nbmake --nbmake-timeout=1200 -v Notebooks/T20*.ipynb Notebooks/T22*.ipynb
 
   manifest:
     name: The README files agree with the notebooks
