@@ -113,7 +113,7 @@ def exponent(rows, way):
     return np.polyfit(np.log([r["unknowns"] for r in last]), np.log([r["seconds_stokes"] for r in last]), 1)[0]
 
 
-fig, ax = plt.subplots(1, 2, figsize=(10.5, 4.2), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.9), sharey=True)
 for a, rows in zip(ax, (flat, solid)):
     for (way, label), mark in zip(WAYS.items(), ("o-", "s-", "^-")):
         r = [row for (_, w), row in rows.items() if w == way]
@@ -121,7 +121,7 @@ for a, rows in zip(ax, (flat, solid)):
     a.set_xlabel("unknowns")
     a.grid(alpha=0.3, which="both")
 ax[0].set_ylabel("time for one Stokes solution (s)")
-ax[0].legend(fontsize=9, frameon=False, loc="upper left")
+ax[0].legend(frameon=False, loc="upper left")
 plotting.letter(ax, ["two dimensions", "three dimensions"])
 plotting.finish(fig)
 
@@ -200,7 +200,7 @@ for n in MANY:
 # number of processes.
 
 # %%
-fig, a = plt.subplots(figsize=(7.5, 4.2))
+fig, a = plt.subplots(figsize=(4.9, 2.9))
 for n, fill in zip(MANY, ("full", "none", "none")):
     for (way, label), (mark, colour) in zip(WAYS.items(), (("o", "C0"), ("s", "C1"), ("^", "C2"))):
         each = [flat[nx, way]["unknowns"] / n for nx in SQUARES]
@@ -209,10 +209,10 @@ for n, fill in zip(MANY, ("full", "none", "none")):
 a.axhline(1.0, color="0.5", ls="--", lw=1)
 a.axvline(5e4, color="0.5", ls=":", lw=1.2)
 a.annotate("Firedrake's advice", (5e4, 0.08), xytext=(-4, 0), textcoords="offset points", ha="right",
-           fontsize=9, color="0.4")
+           color="0.4")
 most = max(gain[n, "divided", nx, way] / n for n in MANY for nx in SQUARES for way in WAYS)
-a.set(xlabel="unknowns for each process", ylabel="efficiency", ylim=(0, max(1.2, 1.1 * most)))
-a.legend(fontsize=8, frameon=False, loc="upper left", ncol=1)
+a.set(xlabel="unknowns for each process", ylabel="efficiency", ylim=(0, max(1.55, 1.35 * most)))
+a.legend(frameon=False, loc="upper left", ncol=1)
 a.grid(alpha=0.3, which="both")
 plotting.finish(fig)
 

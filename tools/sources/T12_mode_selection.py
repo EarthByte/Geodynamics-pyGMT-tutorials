@@ -156,17 +156,17 @@ assert all(cost_of_a_rift(c, COLD) < 0.7 for c in CRUST_KM)
 assert all(cost_of_a_rift(c, HOT) > 1.05 for c in CRUST_KM)
 
 # %%
-fig, ax = plt.subplots(1, 4, figsize=(11, 4.0), sharey=True)
+fig, ax = plt.subplots(1, 4, figsize=(6.7, 2.6), sharey=True)
 for a, (name, (crust, moho)) in zip(ax, COLUMNS.items()):
     even, _ = envelope(crust, moho, 400.0, 0.0)
     zone, _ = envelope(crust, moho, 20.0, 1.5)
     a.plot(even, z, "k-", lw=1.6, label="spread evenly")
-    a.plot(zone, z, "C1-", lw=1.6, label="one zone of 20 km,\nweakened")
+    a.plot(zone, z, "C1-", lw=1.6, label="in one weak zone")
     a.axhline(crust, color="0.6", lw=0.8)
     a.set(xlabel="stress (MPa)", xlim=(0, 1400 if moho == COLD else 560), ylim=(100, 0))
     a.grid(alpha=0.3)
 ax[0].set_ylabel("depth (km)")
-ax[3].legend(fontsize=8, frameon=False, loc="lower right")
+ax[0].legend(frameon=False, loc="lower right")
 plotting.letter(ax, COLUMNS)
 plotting.finish(fig)
 
@@ -202,14 +202,15 @@ runs = launch.launch_all(DRIVER, {
 }, **MODEL)
 runs = {name: runs[name] for name in COLUMNS}
 assert all(r.result["failure"] is None for r in runs.values())
-now = {name: r.states.get(STEPS, r.fields) for name, r in runs.items()}    # after 12 Myr
+now = {name: r.states.get(STEPS, r.fields) for name, r in runs.items()}    # the hot ones go on
 time, width, pull = ({name: np.array([s[key] for s in r.steps]) for name, r in runs.items()}
                      for key in ("time_myr", "half_width_km", "force_tn_m"))
 
-when = (0, 19, 39, STEPS - 1)
+when = (0, STEPS // 3 - 1, 2 * STEPS // 3 - 1, STEPS - 1)
+end = f"{time['thin, cold'][-1]:.0f} Myr"
 print(f"{'':>12} {'width that takes up half of the stretching':>43}   {'force (TN/m)':>28}")
 print(f"{'':>12} " + "".join(f"{time['thin, cold'][k]:6.1f} Myr" for k in when)
-      + f"   {'estimate':>9} {'at first':>9} {'12 Myr':>8}")
+      + f"   {'estimate':>9} {'at first':>9} {end:>8}")
 for name, w in width.items():
     print(f"{name:>12} " + "".join(f"{w[k]:7.0f} km" for k in when)
           + f"   {force(envelope(*COLUMNS[name], 400.0, 0.0)[0]):9.1f}"
@@ -236,7 +237,7 @@ def interfaces(fig, i):
         fig.plot(x=s["x_km"], y=s[key], pen="0.8p,white")
 
 
-panels = [(now[name], f"{letter}  {name}, 12 Myr") for letter, name in zip("abcd", COLUMNS)]
+panels = [(now[name], f"{letter}  {name}, {end}") for letter, name in zip("abcd", COLUMNS)]
 x, depth = now["thin, cold"]["x_km"], now["thin, cold"]["depth_km"]
 fig = plotting.field_stack(
     [np.log10(s["strain_rate"]) for s, _ in panels], x, depth,
@@ -256,7 +257,7 @@ fig.show()
 # one place, near x = 220 km.
 
 # %%
-fig, ax = plt.subplots(2, 2, figsize=(11, 5.6), sharex=True, sharey="row")
+fig, ax = plt.subplots(2, 2, figsize=(6.7, 3.7), sharex=True, sharey="row")
 for j, crust in enumerate(CRUST_KM):
     for name, (c, moho) in COLUMNS.items():
         if c == crust:
@@ -272,11 +273,11 @@ for j, crust in enumerate(CRUST_KM):
 ax[0, 0].set_ylabel("surface (km)")
 ax[1, 0].set_ylabel("depth of the Moho (km)")
 ax[1, 0].set_ylim(48, 14)
-ax[0, 0].legend(fontsize=8, frameon=False, loc="lower left")
+ax[0, 0].legend(frameon=False, loc="lower left")
 plotting.letter(ax, [f"{THIN} km of crust", f"{THICK} km of crust", "", ""])
 plotting.finish(fig)
 
-print(f"{'after 12 Myr':>12} {'surface (km)':>18} {'Moho (km)':>16} {'its relief':>11}")
+print(f"{f'after {end}':>12} {'surface (km)':>18} {'Moho (km)':>16} {'its relief':>11}")
 relief = {}
 for name, s in now.items():
     top, base = s["topography_km"], s["moho_km"]
@@ -323,7 +324,7 @@ for name, (crust, moho) in COLUMNS.items():                 # the same models, r
 rule = [LI.geotherm(c, LI.scaled_column(c), surface_heat_flow=LI.heat_flow_for_base_temperature(
     1613.0, LI.scaled_column(c))) - 273.15 for c in crusts]
 
-fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.6), width_ratios=[1.2, 1])
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.9), width_ratios=[1.2, 1])
 dt, dc = mohos[1] - mohos[0], crusts[1] - crusts[0]
 image = ax[0].imshow(widths.mean(axis=2), origin="lower", aspect="auto", cmap="cividis",
                      vmin=0, vmax=140, extent=(mohos[0] - dt / 2, mohos[-1] + dt / 2,
@@ -332,8 +333,8 @@ ax[0].plot(rule, crusts, "o--", color="C1", ms=5, lw=1.4)
 for c, row in zip(crusts, widths):
     for t, pair in zip(mohos, row):
         dark = pair.mean() < 75
-        ax[0].text(t, c - 1.5, "  ".join(f"{w:.0f}" for w in pair), ha="center", va="center",
-                   fontsize=9, color="white" if dark else "black",
+        ax[0].text(t, c - 1.2, "\n".join(f"{w:.0f}" for w in pair), ha="center", va="center",
+                   color="white" if dark else "black",
                    bbox=dict(facecolor=image.cmap(image.norm(pair.mean())), edgecolor="none", pad=1.5))
 ax[0].set(xticks=mohos, yticks=crusts, xlabel="temperature at the Moho (°C)",
           ylabel="thickness of the crust (km)", xlim=(mohos[0] - dt, mohos[-1] + dt / 2))
@@ -344,11 +345,12 @@ for f, marker in zip(fields, "os"):
                   cmap="coolwarm", vmin=450, vmax=750, marker=marker, s=40,
                   edgecolor="k", linewidth=0.5, label=f"random field {f}")
 for t, group in zip(mohos, cost.T):
-    ax[1].text(group.mean(), 4, f"{t} °C", ha="center", fontsize=8)
+    ax[1].text(group.mean(), 4, f"{t}", ha="center")
+ax[1].text(0.56, 4, "°C:", ha="center")
 ax[1].set(xlabel="force for one rift / force for even stretching",
-          ylabel="width that takes up half\nof the stretching (km)", xlim=(0.58, 1.2), ylim=(0, 142))
+          ylabel="width that takes up half\nof the stretching (km)", xlim=(0.52, 1.2), ylim=(0, 142))
 ax[1].grid(alpha=0.3)
-ax[1].legend(fontsize=8, frameon=False, loc="upper left")
+ax[1].legend(frameon=False, loc="upper left")
 plotting.letter(ax, ["width after 12 Myr, for two random fields", "against the cost of a rift"])
 plotting.finish(fig)
 
@@ -393,7 +395,7 @@ def moho_temperature(s):
                     for d, T in zip(s["moho_km"], s["temperature"].T)]) - 273.15
 
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6))
 for name, (crust, moho) in COLUMNS.items():
     style = dict(color=COLOUR[moho], lw=1.7, ls="-" if crust == THIN else "--", label=name)
     ax[0].plot(time[name], width[name], **style)
@@ -404,7 +406,7 @@ ax[1].set(ylabel="force on the walls / force at the start", ylim=(0.4, 1.25))
 for a in ax:
     a.set(xlabel="time (Myr)", xlim=(0, time["thin, hot"][-1]))
     a.grid(alpha=0.3)
-ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+ax[1].legend(frameon=False, loc="lower right")
 plotting.letter(ax)
 plotting.finish(fig)
 

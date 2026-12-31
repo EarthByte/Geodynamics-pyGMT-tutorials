@@ -99,14 +99,14 @@ assert flow_starts["upper crust"] < CRUST_KM / 2          # quartzite flows at i
 assert CRUST_KM / 2 < flow_starts["lower crust"] < CRUST_KM
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(9, 4.6), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.7), sharey=True)
 ax[0].plot(env["temperature"] - 273.15, z, "k-")
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400))
 ax[1].plot(env["brittle_MPa"], z, "C3--", lw=1, label="breaking")
 ax[1].plot(env["ductile_MPa"], z, "C0--", lw=1, label="creep")
 ax[1].plot(env["strength_MPa"], z, "k-", lw=2, label="the weaker of the two")
 ax[1].set(xlabel="differential stress (MPa)", xlim=(0, 1200))
-ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+ax[1].legend(frameon=False, loc="lower right")
 for a in ax:
     a.set_ylim(100, 0)
     a.grid(alpha=0.3)
@@ -198,9 +198,9 @@ assert rift.steps[SHOW - 1]["half_width_km"] < rift.steps[0]["half_width_km"] - 
 # as it works.
 
 # %%
-states = [(control.states[SHOW], "a  no weakening, 1.6 Myr"),
-          (rift.states[1], "b  weakening, 0.16 Myr"),
-          (rift.states[SHOW], "c  weakening, 1.6 Myr")]
+states = [(control.states[SHOW], f"a  no weakening, {control.steps[SHOW - 1]['time_myr']:.1f} Myr"),
+          (rift.states[1], f"b  weakening, {rift.steps[0]['time_myr']:.2f} Myr"),
+          (rift.states[SHOW], f"c  weakening, {rift.steps[SHOW - 1]['time_myr']:.1f} Myr")]
 
 
 def interfaces(fig, i):
@@ -302,14 +302,14 @@ assert width["1e21", 96] < 0.97 * width["1e21", 64] < 0.97 * width["1e21", 32]
 assert width["3e21", 96] > 1.4 * width["1e21", 96]
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.5), sharey=True)
 for a, d in zip(ax, ("1e21", "3e21")):
     for n, colour in zip((32, 64, 96), ("0.7", "C0", "k")):
         a.plot(*stretching(state(study[d, n])), color=colour, lw=1.4, label=f"{n} cells across")
     a.set(xlabel="distance (km)", xlim=(50, 150))
     a.grid(alpha=0.3)
 ax[0].set_ylabel("stretching rate / mean")
-ax[0].legend(fontsize=8, frameon=False)
+ax[1].legend(frameon=False, loc="upper center")
 plotting.letter(ax, [r"damper $10^{21}$ Pa s", r"damper $3\times10^{21}$ Pa s"])
 plotting.finish(fig)
 
@@ -350,7 +350,7 @@ plotting.finish(fig)
 
 # %%
 plain = runs["plain iteration"]
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.5), sharey=True)
 for a, step in zip(ax, (0, SHOW - 1)):
     for r, colour, name in ((plain, "0.6", "plain"), (rift, "C0", "accelerated")):
         res = r.steps[step]["residuals"]
@@ -359,7 +359,7 @@ for a, step in zip(ax, (0, SHOW - 1)):
     a.set_xlabel("iteration")
     a.grid(alpha=0.3)
 ax[0].set_ylabel("change from one solve to the next")
-ax[0].legend(fontsize=8, frameon=False)
+ax[0].legend(frameon=False)
 plotting.letter(ax, ["first step", f"step {SHOW}"])
 plotting.finish(fig)
 
@@ -435,13 +435,13 @@ assert abs(inflow / out - 1.0) < 0.01
 # %%
 t = np.array([s["time_myr"] for s in rift.steps])
 w = np.array([s["half_width_km"] for s in rift.steps])
-fig, a = plt.subplots(figsize=(7.5, 3.9))
+fig, a = plt.subplots(figsize=(4.9, 2.7))
 a.plot(t, w, "C0-", lw=1.6, label="with weakening")
 a.plot(t, [s["half_width_km"] for s in control.steps], "0.6", lw=1.6, label="without")
 a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)", ylim=(0, 110),
       xlim=(0, t[-1]))
 a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, loc="center left")
+a.legend(frameon=False, loc="center left")
 above = a.secondary_xaxis("top", functions=(lambda v: 10 * RATE_CM_YR * v, lambda v: v / (10 * RATE_CM_YR)))
 above.set_xlabel("rock laid on top (km)")
 plotting.finish(fig)

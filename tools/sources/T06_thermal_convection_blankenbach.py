@@ -200,7 +200,7 @@ fig.show()
 # cell centre, because that is the heat that actually leaves the box.
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.6))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.4))
 for n, mm in runs.items():
     h = np.array(mm.history)
     ax[0].plot(h[:, 0], h[:, 1], label=f"n = {n}")
@@ -210,7 +210,7 @@ ax[1].axhline(PUBLISHED["v_rms"], color="k", ls="--", lw=1, label="Blankenbach")
 ax[0].set(xlabel="time", ylabel="Nu")
 ax[1].set(xlabel="time", ylabel=r"$v_{rms}$")
 for a in ax:
-    a.legend(fontsize=8, frameon=False)
+    a.legend(frameon=False)
     a.grid(alpha=0.3)
 plotting.letter(ax, ["Nusselt number", "RMS velocity"])
 plotting.finish(fig)
@@ -289,14 +289,14 @@ for name, _, published in QUANTITIES:
 # it (Turcotte & Schubert, 2014).
 
 # %%
-fig, ax = plt.subplots(figsize=(5, 4))
+fig, ax = plt.subplots(figsize=(3.5, 2.9))
 for n, mm in runs.items():
     ax.plot(np.r_[0.0, mm.T.mean(axis=1), 1.0], np.r_[0.0, mm.z, 1.0],
             marker="o", ms=3, lw=1, label=f"n = {n}")
 ax.plot([0, 1], [0, 1], "k--", lw=1, label="pure conduction")
 ax.invert_yaxis()
 ax.set(xlabel="horizontally averaged temperature", ylabel="depth")
-ax.legend(fontsize=9, frameon=False)
+ax.legend(frameon=False)
 ax.grid(alpha=0.3)
 plotting.finish(fig)
 
