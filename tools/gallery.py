@@ -6,6 +6,9 @@ Each is one figure of an executed notebook, scaled down. Run this after a
 notebook in the list has been rebuilt:
 
     python3 tools/gallery.py
+
+The moving picture above them comes from film.py. explore.png, on the pages of
+the course, is a screenshot of JupyterLab.
 """
 
 import base64
@@ -17,8 +20,8 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: notebook: (which of its figures, counted from 1; height of the picture in pixels)
-PICTURES = {"T22": (2, 500), "T15": (3, 500), "T12": (2, 500), "T20": (6, 330),
-            "T19": (6, 330), "T06": (2, 500), "T09": (1, 330), "T13": (2, 330)}
+PICTURES = {"T22": (2, 500), "T15": (3, 500), "T12": (2, 500),
+            "T19": (6, 400), "T06": (2, 400), "T09": (1, 400)}
 
 
 def figures(notebook):

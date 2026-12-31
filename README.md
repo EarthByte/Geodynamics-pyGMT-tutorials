@@ -7,18 +7,18 @@ dimension to rifts, mountain belts and convection in three. Every model is drawn
 reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
 
 <p align="center">
+  <a href="Notebooks/T20_critical_taper.ipynb"><img src="images/T20.gif" width="715" alt="A film of two layers of sand that are pushed against a wall: the dry one builds a long wedge out of folds, and the one in the rain stays short and brings up its deepest sand"></a><br>
+  <sub>Sand on a sheet that is pulled under a wall, from <a href="Notebooks/T20_critical_taper.ipynb">T20</a>. Rain falls on the lower one. Lengths are in thicknesses of the layer.</sub>
+</p>
+<p align="center">
   <a href="Notebooks/T22_three_dimensions.ipynb"><img src="images/T22.png" height="200" alt="A convecting box in three dimensions: a net of cold sheets around hot columns"></a>
   <a href="Notebooks/T15_plate_driven_annulus.ipynb"><img src="images/T15.png" height="200" alt="A slice through the mantle at six times, with slabs sinking from its surface"></a>
   <a href="Notebooks/T12_mode_selection.ipynb"><img src="images/T12.png" height="200" alt="Strain rate in four stretched lithospheres: narrow rifts in the cold ones, spread deformation in the hot ones"></a>
 </p>
 <p align="center">
-  <a href="Notebooks/T20_critical_taper.ipynb"><img src="images/T20.png" height="156" alt="Layers of sand that have been piled up into two wedges, one of them eroded by rain"></a>
-  <a href="Notebooks/T19_melt_and_thick_crust.ipynb"><img src="images/T19.png" height="156" alt="Relief of eastern Tibet, and profiles across its margins beside two models"></a>
-</p>
-<p align="center">
-  <a href="Notebooks/T06_thermal_convection_blankenbach.ipynb"><img src="images/T06.png" height="170" alt="Temperature and flow in a convecting box"></a>
-  <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="170" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
-  <a href="Notebooks/T13_shortening.ipynb"><img src="images/T13.png" height="170" alt="Strain rate in a rift and in a mountain belt"></a>
+  <a href="Notebooks/T19_melt_and_thick_crust.ipynb"><img src="images/T19.png" height="160" alt="Relief of eastern Tibet, and profiles across its margins beside two models"></a>
+  <a href="Notebooks/T06_thermal_convection_blankenbach.ipynb"><img src="images/T06.png" height="160" alt="Temperature and flow in a convecting box"></a>
+  <a href="Notebooks/T09_visco_plastic_localisation.ipynb"><img src="images/T09.png" height="160" alt="Shear bands in shortening and in extension, with arrows for the flow"></a>
 </p>
 
 * **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
@@ -165,10 +165,14 @@ flowchart LR
 ### In a class
 
 [`course/README.md`](course/README.md) is a course of two hours that you can take over as it is, with a guide to the installation
-and notes for every step. It also has a plan for a semester. [`course/WORDS.md`](course/WORDS.md) explains the words that geologists
-and modellers use, and [`course/ANSWERS.md`](course/ANSWERS.md) says what comes out of the exercises at the end of the notebooks.
+and notes for every step. It also has a plan for a semester. Beside it are
 
-If you make your own: the notebooks are stored with their output, so a lecture can show any figure without running
+* [`course/WORDS.md`](course/WORDS.md), the words that geologists and modellers use, and the units;
+* [`course/explore.ipynb`](course/explore.ipynb), three figures with sliders: the strength of a plate, a plate that bends, and
+  the slope of a mountain front;
+* [`course/ANSWERS.md`](course/ANSWERS.md), what comes out of the exercises at the end of the notebooks.
+
+For a course of your own: the notebooks are stored with their output, so a lecture can show any figure without running
 anything. For a practical, let everybody run the notebook as it is, then change one number in the cell called
 `USER CONFIGURATION` and say beforehand what will happen.
 
@@ -215,8 +219,8 @@ docker run --rm -p 8888:8888 -v "$PWD":/work -w /work \
 ```
 
 and open the link that it prints, the one that starts with `http://127.0.0.1:8888`. The first start
-downloads about 2.4 GB. In the Windows command prompt write `%cd%` for `$PWD`, and the command on one
-line. On Linux, if `id -u` prints anything but 1000, add
+downloads about 2.4 GB. On Windows put the command on one line, and in the command prompt write `%cd%`
+for `$PWD`. On Linux, if `id -u` prints anything but 1000, add
 `--user "$(id -u):$(id -g)" -e HOME=/tmp` after `--rm`, so that the notebooks can write to the folder.
 
 On a [BinderHub](https://binderhub.readthedocs.io) with enough memory the suite runs without any
@@ -258,7 +262,7 @@ notebooks that use it.
 | | |
 |---|---|
 | [`Notebooks/`](Notebooks/) | the notebooks, executed |
-| [`course/`](course/README.md) | a course of two hours, a plan for a semester, words and units explained, and the answers to the exercises |
+| [`course/`](course/README.md) | a course of two hours, a plan for a semester, words and units explained, figures with sliders, and the answers to the exercises |
 | [`geodynkit/`](geodynkit/README.md) | solvers, rheology, exact solutions and the pyGMT panels, and how to use them for work of your own |
 | [`tools/`](tools/README.md) | the finite-element models as scripts, and what builds the notebooks |
 | [`tools/sources/`](tools/sources/) | the notebooks as plain Python: edit these, not the `.ipynb` files |
