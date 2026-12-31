@@ -124,7 +124,7 @@ def models_scales():
     ax.fill_between(size, size**2 / 1e-6 / MYR, 1e8, color="#fbe9d7", lw=0)
     ax.plot(size, size**2 / 1e-6 / MYR, color=RED)
     ax.plot(size, size / 0.05 / 1e6, color=BLUE)
-    ax.set(xscale="log", yscale="log", xlim=(10, 1.6e7), ylim=(1e-6, 6e3), xlabel="size", ylabel="time")
+    ax.set(xscale="log", yscale="log", xlim=(10, 1.6e7), ylim=(3.5e-7, 6e3), xlabel="size", ylabel="time")
     ax.set_xticks([10, 100, 1e3, 1e4, 1e5, 1e6, 1e7], ["10 m", "100 m", "1 km", "10 km", "100 km", "1000 km", "10 000 km"])
     ax.set_yticks([1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 10, 100, 1e3], ["1 year", "10 years", "100 years", "1000 years", "10 000 years", "100 000 years", "1 Myr", "10 Myr", "100 Myr", "1000 Myr"])
     ax.minorticks_off()

@@ -48,7 +48,7 @@ def t00_exaggeration():
         angle = np.degrees(np.arctan(dip * stretch))
         turn = np.radians(np.linspace(0, angle, 40))
         ax.plot(250 + 95 * np.cos(turn), 95 * np.sin(turn), color=INK, lw=1)
-        ax.text(250 + 122 * np.cos(np.radians(angle * 0.42)), 122 * np.sin(np.radians(angle * 0.42)), f"{angle:.0f}°", ha="center", va="center")
+        ax.text(250 + 138 * np.cos(np.radians(angle * 0.42)), 138 * np.sin(np.radians(angle * 0.42)), f"{angle:.0f}°", ha="center", va="center")
     letters([a, b], ["to scale", "heights stretched three times"])
     return fig
 

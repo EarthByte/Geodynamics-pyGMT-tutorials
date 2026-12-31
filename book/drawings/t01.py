@@ -26,7 +26,7 @@ def t01_where():
         for side in (-1, 1):
             a.plot([side * 5.2, side * 20], [depth, depth - side * 1.1], color="#8a745a", lw=0.5, alpha=0.7)
     a.text(0, 13, "dyke", rotation=90, ha="center", va="center", color="white", fontsize=9)
-    a.text(-13.8, 24.3, "cold rock", ha="center", color=INK)
+    a.text(-13.8, 25.2, "cold rock", ha="center", color=INK)
     for side in (-1, 1):
         arrow(a, (side * 4.2, 8), (side * 12.5, 8), colour="white", width=1.4)
 
@@ -99,7 +99,7 @@ def t01_times():
     for (where, words), colour in zip(things, (COLD, COLD, BLUE, BLUE, ORANGE, RED, HOT)):
         time, right = where**2 / KAPPA / YEAR, where < 1e4
         ax.plot(where, time, "o", ms=6.5, color=colour, zorder=3)
-        ax.annotate(words, (where, time), xytext=(10 if right else -10, 0), textcoords="offset points", ha="left" if right else "right", va="center")
+        ax.annotate(words, (where, time), xytext=(9, -4) if right else (-9, 4), textcoords="offset points", ha="left" if right else "right", va="center")
     for time, words in ((1, "a year"), (1e3, "a thousand years"), (1e6, "a million years"), (4.5e9, "the age of the Earth")):
         ax.axhline(time, color=PALE, lw=0.9, zorder=0)
         ax.text(5e-3, time * 1.5, words, color=GREY, fontsize=8.2)

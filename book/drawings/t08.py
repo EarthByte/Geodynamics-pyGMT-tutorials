@@ -110,6 +110,6 @@ def t08_amdahl():
             b.plot(n, gain, color=colour, lw=1.8)
             b.text(16.3, gain[-1], name, color=colour, va="center")
     b.text(7.6, 9.9, "everything\ndivided", color=GREY, ha="right", va="center", linespacing=0.85)
-    b.set(xlabel="cores", ylabel="how many times faster", xlim=(1, 16), ylim=(0, 13), xticks=(1, 4, 8, 12, 16))
+    b.set(xlabel="cores", ylabel="how many times faster", xlim=(1, 16), ylim=(0, 13), xticks=(1, 4, 8, 12, 16), yticks=(1, 5, 10))
     letters(axes, ["", ""])
     return fig

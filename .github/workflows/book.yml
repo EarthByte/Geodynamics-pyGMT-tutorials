@@ -8,6 +8,7 @@ on:
     paths:
       - book/**
       - Notebooks/**
+      - course/basin.py
       - geodynkit/plotting.py
       - tools/build_book.py
       - tools/sources/**

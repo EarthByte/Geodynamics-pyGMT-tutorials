@@ -72,7 +72,7 @@ def t06_layers():
     b.axhspan(2.54, 2.9, color=HOT, alpha=0.14, lw=0)
     b.text(0.98, 0.19, "cold layer", ha="right", va="center")
     b.text(0.02, 2.73, "hot layer", ha="left", va="center")
-    b.text(0.14, 1.0, "conduction\nalone", ha="center", va="center", color=GREY, linespacing=1.1)
+    b.text(0.145, 1.35, "conduction\nalone", ha="center", va="center", color=GREY, linespacing=1.1)
     b.set(ylim=(2.9, 0), xlim=(0, 1), xlabel="temperature", ylabel="depth", xticks=[0, 1], xticklabels=["cold", "hot"], yticks=[])
     letters([a, b])
     return fig

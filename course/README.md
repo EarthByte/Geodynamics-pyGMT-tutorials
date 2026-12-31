@@ -79,5 +79,8 @@ exercise and hand in a figure with three sentences: what they expected, what cam
 | 11 | T16, T18, T19 | What does heat do to a mountain belt? | T16, exercise 2: a lower crust that does not melt |
 | 12 | T14, T15 or T20, T21, T22 | A question of your own | a notebook with one change and a figure |
 
+For week 12, the last chapter of [the book](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf),
+*A model of your own*, goes from a question to a measurement with a small example, [basin.py](basin.py).
+
 From week 7 on most notebooks need [the container](../README.md#the-container). T16, T20 and T22 do not. A course without it can take T16, T20
 and T22 after week 6, and read the others on GitHub.

@@ -5,6 +5,7 @@ Build the tutorial book, a PDF, from the text files in `book/`.
     pip install -r book/requirements.txt      # pandoc and Typst, on any system
     python tools/build_book.py                # book/build/Modelling-the-Solid-Earth.pdf
     python tools/build_book.py --only T01     # one chapter, while you write it
+    python tools/build_book.py --picture images/book.png    # and three of its pages for the README
 
 The chapters are Markdown files in `book/chapters/`. This script
 
@@ -20,6 +21,7 @@ So a figure or a title that changes in a notebook changes in the book when it is
 import argparse
 import base64
 import importlib
+import io
 import json
 import pathlib
 import re
@@ -137,10 +139,23 @@ def convert(path):
     return f'#chapter("{fields.get("tag", "")}", "{fields.get("number", "")}", [{fields["title"]}], 0)\n\n{body}\n'
 
 
+def show_pages(pages, path):
+    """Pages, given as the bytes of PNG files, side by side in one picture."""
+    from PIL import Image, ImageOps
+
+    pages = [ImageOps.expand(Image.open(io.BytesIO(page)).convert("RGB"), 1, "#c9ced4") for page in pages]
+    wide, high = pages[0].size
+    row = Image.new("RGBA", (len(pages) * wide + (len(pages) - 1) * 24, high), (255, 255, 255, 0))
+    for number, page in enumerate(pages):
+        row.paste(page, (number * (wide + 24), 0))
+    row.quantize(256, dither=Image.Dither.NONE).save(path, optimize=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="*", help="chapters by their file names, such as T01")
     parser.add_argument("--out", type=pathlib.Path, default=BUILD / "Modelling-the-Solid-Earth.pdf")
+    parser.add_argument("--picture", type=pathlib.Path, help="where to put a picture of the cover and two other pages")
     args = parser.parse_args()
 
     import typst
@@ -178,6 +193,10 @@ def main():
     for page in sorted({p["page"] for p in ask("<picture-place>") if p["above"]}):
         print(f"look at page {page}: a figure stands above the title of the chapter")
     print(f"{args.out}: {args.out.stat().st_size / 1e6:.1f} MB")
+    if args.picture:
+        places = {(chapter, number): page for chapter, number, page, _ in pictures}
+        drawn = typst.compile(main_file, format="png", ppi=66, root=BOOK, font_paths=[BOOK / "fonts"], ignore_system_fonts=True)
+        show_pages([drawn[page - 1] for page in (1, places["20", 1], places["15", 3])], args.picture)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 -- What the chapters use beyond plain Markdown, for pandoc's Typst writer:
 --
 --   ::: key ... :::                      a box: key, hand, care, try; answers in small print
+--   ::: whole ... :::                    what may not be cut by the end of a page, such as a short table
 --   ::: words ... :::                    the list of words at the end, with
 --   [word]{.entry def="..." in="T01"}    an entry of it
 --   [word]{.term def="What it means."}   a term, explained in the margin
@@ -9,7 +10,7 @@
 --   ../Notebooks/T01...                  a link into the repository, made absolute
 
 local REPOSITORY = "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/blob/main/"
-local BOXES = { key = "key-box", hand = "hand-box", care = "care-box", try = "try-box", answers = "answers", words = "words" }
+local BOXES = { key = "key-box", hand = "hand-box", care = "care-box", try = "try-box", answers = "answers", words = "words", whole = "whole" }
 
 local function typst(text) return pandoc.RawInline("typst", text) end
 

@@ -17,7 +17,7 @@ KAPPA, ALPHA = 1e-6, 3.28e-5          # m²/s and 1/K
 ROCK, WATER = 3330.0, 1000.0          # densities, kg/m³
 MYR = 3.156e13                        # a million years, s
 
-
+# %%
 def basin(beta, cells=100, step=1.0):
     """How far (m) the floor has sunk after each step."""
     z = np.linspace(0, DEPTH, cells + 1)

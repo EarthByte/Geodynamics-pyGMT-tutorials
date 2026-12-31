@@ -19,10 +19,10 @@ def cells():
 
 
 def program():
-    """What the first two pieces define, without what they print."""
+    """What its first three pieces define, without what they print."""
     names = {}
     with contextlib.redirect_stdout(io.StringIO()):
-        exec("\n\n".join(cells()[:2]), names)
+        exec("\n\n".join(cells()[:3]), names)
     return names
 
 

@@ -71,6 +71,7 @@
 #let hand-box(body) = box-of(rgb("#8a6410"), "By hand", body)
 #let care-box(body) = box-of(rgb("#b3261e"), "Careful", body)
 #let try-box(body) = box-of(rgb("#0b7a63"), "Try it", body, breakable: true)
+#let whole(body) = block(width: 100%, breakable: false, body)
 #let answers(body) = { set text(size: 0.9em, fill: ink.lighten(15%)); body }
 
 // ---------------------------------------------------------------- the list of words at the end
@@ -204,7 +205,7 @@
   show figure.caption: caption-text
   show figure.where(kind: table): set figure.caption(position: top)
   show figure.where(kind: table): set block(breakable: true)
-  show table: it => { show raw.where(block: false): r => text(size: 1.08em, r.text); it }
+  show table: it => { show raw.where(block: false): r => text(size: 1.08em, r.text.replace("=\"", "=" + sym.zws + "\"")); it }
   show table: set text(font: sans, size: 8.8pt)
   show table: it => { show math.equation: set text(size: 1.15em); it }
   set table.cell(breakable: false)
@@ -215,7 +216,7 @@
   // Code within a line may break after a dot or an underscore.
   show raw.where(block: false): it => highlight(fill: pale, extent: 1.8pt, radius: 2pt, top-edge: 0.86em, bottom-edge: -0.28em,
     text(size: 0.92em, it.text.replace(regex("[._][A-Za-z]"), m => m.text.first() + sym.zws + m.text.last())))
-  show raw.where(block: true): it => block(width: 100%, fill: pale, inset: 9pt, radius: 2pt, above: 1.2em, below: 1.2em, text(size: 8.2pt, it))
+  show raw.where(block: true): it => block(width: 100%, breakable: false, fill: pale, inset: 9pt, radius: 2pt, above: 1.2em, below: 1.2em, text(size: 8.2pt, it))
   show link: it => if type(it.dest) == str { text(fill: rgb("#0b5cad"), it) } else { it }
   set list(indent: 0.4em, body-indent: 0.55em, spacing: 0.75em)
   set enum(indent: 0.4em, body-indent: 0.55em, spacing: 0.75em)

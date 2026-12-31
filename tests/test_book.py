@@ -63,6 +63,49 @@ def test_figures(chapter):
         assert int(number) <= sum("image/png" in o.get("data", {}) for c in cells for o in c.get("outputs", []))
 
 
+def test_every_part_has_its_page():
+    """The page before a part carries the name that the notebooks give it."""
+    named = dict(re.findall(r"\*\*Part (\d), (.*?)\.\*\*", " ".join(read(p) for p in SOURCES.values())))
+    pages = {p.stem: read(p) for p in (BOOK / "parts").glob("*.md")}
+    assert sorted(pages) == sorted(named)
+    for number, text in pages.items():
+        title, about = re.fullmatch(r"---\ntitle: (.*?)\n---\n\n(.*)", text, flags=re.S).groups()
+        assert title.lower() == named[number].lower() and len(about) > 200
+
+
+@pytest.mark.parametrize("chapter", CHAPTERS, ids=name)
+def test_programs_fit_the_page(chapter):
+    """No line of a listing is longer than the 66 letters for which a page has room."""
+    text = read(chapter)
+    shown = re.findall(r"^```\w*\n(.*?)^```", text, flags=re.M | re.S)
+    for file, number in re.findall(r"^<!-- (\S+), cell (\d+) -->$", text, flags=re.M):
+        shown.append(re.split(r"^# %%\n", read(ROOT / file), flags=re.M)[int(number) - 1])
+    assert [line for listing in shown for line in listing.splitlines() if len(line) > 66] == []
+
+
+def test_a_model_of_your_own(monkeypatch, capsys):
+    """The program of the last chapter runs, and gives the numbers that the chapter quotes."""
+    pytest.importorskip("pygmt")
+    import matplotlib
+    import numpy as np
+
+    matplotlib.use("Agg")
+    monkeypatch.chdir(ROOT / "course")
+    model = {}
+    exec(compile(read(ROOT / "course" / "basin.py"), "basin.py", "exec"), model)
+    said = capsys.readouterr().out
+    assert "not stretched at all: 0 m" in said and re.findall(r"wrong by (\d+) m", said) == ["31", "15", "7", "4"]
+    depth = {beta: model["basin"](beta) for beta in (1.5, 1.7, 2.0, 4.0, 1000.0)}
+    assert [round(depth[2.0][i], -1) for i in (50, 100)] == [1200, 1670]
+    assert 1100 < depth[1.5][100] < depth[1.7][100] < 1400
+    assert round(depth[1000.0][50], -2) == 2700
+    ends = {beta: model["exact"](beta, np.array([1e6]))[0] for beta in depth}
+    assert round(ends[2.0], -1) == 1950 and round(ends[4.0], -2) == 2900
+    assert all(0.5 < depth[beta][50] / ends[beta] < 0.75 for beta in depth)
+    coarse = np.abs(model["basin"](2.0, step=10.0) - model["exact"](2.0, np.arange(0, 210, 10.0))).max()
+    assert round(coarse) == 68
+
+
 def test_references():
     entries = re.findall(r"^@\w+\{([\w-]+),(.*?)^\}", read(BOOK / "references.bib"), flags=re.M | re.S)
     keys = [key for key, _ in entries]
