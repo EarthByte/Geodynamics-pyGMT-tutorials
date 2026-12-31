@@ -115,6 +115,16 @@ What a slice cannot show: which currents are sheets and which are columns. It ne
   of the rift below it.
 * **Mantle dynamics:** T06, T07, T14, T15 and T22.
 
+### In a class
+
+The notebooks are stored with their output, so a lecture can show any figure without running anything. For a
+practical, let everybody run the notebook as it is, then change one number in the cell called `USER CONFIGURATION` and
+say beforehand what will happen. The exercises at the end of each notebook work the same way. They have been tried, and most
+take minutes.
+
+After such a change a notebook may stop at one of its checks, a line that starts with `assert`. That is no fault. The
+checks belong to the original numbers, and the line can be left out.
+
 ## Running them
 
 Clone the repository first, or download it as a zip file from GitHub:
@@ -202,7 +212,7 @@ notebooks that use it.
 | [`PUBLISHING.md`](PUBLISHING.md) | how the container image is made and released |
 
 [`Notebooks/README.md`](Notebooks/README.md) describes how a notebook is built and what all of them
-have in common.
+have in common. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to ask, report and take part.
 
 ## Licence
 
@@ -214,7 +224,7 @@ division follows [CFDPython](https://github.com/barbagroup/CFDPython).
 
 The ladder of Part 1 follows the exercises of
 [GeoModBox.jl](https://github.com/GeoSci-FFM/GeoModBox.jl) by Lukas Fuchs (Goethe-Universität
-Frankfurt), written anew in Python. Parts 2 to 5 stand on
+Frankfurt), written anew in Python. All that needs the container stands on
 [G-ADOPT](https://github.com/g-adopt/g-adopt) and [Firedrake](https://www.firedrakeproject.org); T07
 runs a demo of G-ADOPT as it is, and the models of T09 and T14 start from two others. The
 sections of a notebook owe much to the

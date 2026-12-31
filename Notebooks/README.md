@@ -50,7 +50,8 @@ python3 -m pytest tests/test_sources.py            # the conventions below
 2. **`# === USER CONFIGURATION ===`**, the numbers that are worth changing, before any other code.
 3. **Checks.** What the text claims is asserted in the code, and a notebook stops where a check
    fails. Numbers in the text are printed by a cell above them, or come from a script and its record
-   in `tools/`.
+   in `tools/`. The checks belong to the numbers in `USER CONFIGURATION`: with others, one of them may
+   stop the notebook and can be left out.
 4. **Figures without titles.** What a figure shows is said in the text; the artwork has panel letters
    and the names of the data. Line plots pass through `plotting.finish`, which refuses lettering
    that is too small to print and text that lies on other text.
