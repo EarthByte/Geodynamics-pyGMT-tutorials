@@ -8,11 +8,12 @@ all three, and this script makes sure that the two agree. It also looks for
 notebooks without a source, sources without a notebook, notebooks that
 `Notebooks/README.md` leaves out, and links and pictures that lead nowhere.
 
-`geodynkit/README.md` lists the functions of the library, with the first sentence of what
-each of them says about itself. This script writes that list as well.
+Two more things are written by this script: the map in `README.md`, which shows what each
+notebook builds on according to its own head, and the list in `geodynkit/README.md`, which has
+every function of the library with the first sentence of what it says about itself.
 
     python3 tools/check_manifest.py            # name every difference
-    python3 tools/check_manifest.py --fix      # and write the tables and the list anew
+    python3 tools/check_manifest.py --fix      # and write the tables, the map and the list anew
 """
 
 import argparse
@@ -24,7 +25,11 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROW = re.compile(r"^\| *(\d\d) *\|.*$", re.MULTILINE)
 UNITS = {"seconds": "s", "minute": "min", "minutes": "min"}
-LIST = re.compile(r"(?<=<!-- written by tools/check_manifest.py -->\n).*(?=<!-- to here -->)", re.DOTALL)
+WRITTEN = re.compile(r"(?<=<!-- written by tools/check_manifest.py -->\n).*(?=<!-- to here -->)", re.DOTALL)
+# What the boxes of the map say. Their order here keeps its arrows from crossing.
+ON_THE_MAP = {"T07": "G-ADOPT", "T09": "shear bands", "T10": "a rift", "T20": "sand", "T14": "the annulus", "T15": "plates",
+              "T08": "speed", "T22": "3-D", "T11": "free surface", "T12": "many rifts", "T13": "mountains", "T16": "heat, melt",
+              "T17": "roots", "T21": "old rifts", "T19": "a plateau", "T18": "cold and hot"}
 
 
 def row(source):
@@ -37,6 +42,37 @@ def row(source):
     word, number, unit = runtime.groups()
     return (f"| {source.stem[1:3]} | [{title.group(1)}](Notebooks/{source.stem}.ipynb) "
             f"| {'< ' if word == 'under ' else ''}{number} {UNITS[unit]} |")
+
+
+def map_of(sources):
+    """What builds on what, as a drawing that GitHub makes from these lines (https://mermaid.js.org)."""
+    needs, above, conda = {}, {}, []
+    for path in sorted(sources):
+        name, text = path.stem[:3], path.read_text(encoding="utf-8")
+        if "**Part 1, " in text:
+            first = "T00"                    # the notebooks of Part 1 follow one another: one box for all
+            above[name], last = {first}, name
+            continue
+        head = text.split("# ## Prerequisites and runtime")[1].split("# * Runs in")[0].replace("All of Part 1", "T00")
+        said = {first if n in above and first in above[n] and n <= last else n for n in re.findall(r"T\d\d", head)} - {name}
+        above[name] = said.union(*(above[n] for n in said))
+        # An arrow only where no other one leads there already.
+        needs[name] = sorted(n for n in said if not any(n in above[other] - {other} for other in said))
+        if "#the-conda-environment" in text:
+            conda.append(name)
+    if set(needs) != set(ON_THE_MAP):
+        raise SystemExit(f"ON_THE_MAP and the notebooks disagree about {sorted(set(needs) ^ set(ON_THE_MAP))}")
+    lines = ["```mermaid", '%%{init: {"flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%', "flowchart LR"]
+    lines += [f'    {first}["{first} to {last}<br>the ladder"]']
+    lines += [f'    {name}["{name}<br>{words}"]' for name, words in ON_THE_MAP.items()]
+    for source in [first, *ON_THE_MAP]:
+        onwards = [name for name in ON_THE_MAP if source in needs[name]]
+        lines += [f"    {source} --> {' & '.join(onwards)}"] if onwards else []
+    lines += ["    classDef conda fill:#dcebf7,stroke:#2b6ca3,color:#10314f",
+              "    classDef container fill:#fbe9d7,stroke:#b8722c,color:#4a2a0a",
+              f"    class {','.join([first, *conda])} conda",
+              f"    class {','.join(n for n in needs if n not in conda)} container", "```"]
+    return "\n".join(lines) + "\n"
 
 
 def first_sentence(node):
@@ -81,7 +117,7 @@ def library():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--fix", action="store_true", help="write the tables and the list anew")
+    parser.add_argument("--fix", action="store_true", help="write the tables, the map and the list anew")
     fix = parser.parse_args().fix
 
     sources = {p.stem: p for p in sorted((ROOT / "tools" / "sources").glob("T*.py"))}
@@ -95,6 +131,7 @@ def main():
     wanted = {p.stem[1:3]: row(p) for p in sources.values()}
     if fix:
         readme = ROW.sub(lambda m: wanted.get(m.group(1), m.group(0)), readme)
+        readme = WRITTEN.sub(lambda m: map_of(sources.values()), readme)
         path.write_text(readme, encoding="utf-8")
     listed = {m.group(1): m.group(0) for m in ROW.finditer(readme)}
     problems += [f"README.md does not list T{n}" for n in sorted(set(wanted) - set(listed))]
@@ -102,13 +139,16 @@ def main():
     problems += [f"README.md says\n      {listed[n]}\n    where the notebook says\n      {wanted[n]}"
                  for n in sorted(set(listed) & set(wanted)) if listed[n] != wanted[n]]
 
+    if WRITTEN.findall(readme) != [map_of(sources.values())]:
+        problems.append("the map in README.md is not what the heads of the notebooks say: run this script with --fix")
+
     # The list of the library.
     path = ROOT / "geodynkit" / "README.md"
     page = path.read_text(encoding="utf-8")
     if fix:
-        page = LIST.sub(lambda m: library(), page)
+        page = WRITTEN.sub(lambda m: library(), page)
         path.write_text(page, encoding="utf-8")
-    if LIST.findall(page) != [library()]:
+    if WRITTEN.findall(page) != [library()]:
         problems.append("geodynkit/README.md does not list the library as it is: run this script with --fix")
 
     # The other README names every notebook, and no link of any of them is dead.
