@@ -138,9 +138,9 @@ assert all(rows[n, "direct"]["seconds_stokes"] > 3 * rows[n, "once"]["seconds_st
 
 # %% [markdown]
 # In two dimensions the direct solver is the faster of the two at every size here. In three it
-# starts out ahead and loses its lead at some 30 000 unknowns on this machine, a box of only ten
-# cells a side. The reason is geometry. A direct solver cuts the mesh in halves again and again and
-# has to deal with the cuts. In a square they are lines, in a cube they are planes, and planes
+# starts out ahead and loses its lead between 30 000 and 50 000 unknowns, a box of only ten to
+# twelve cells a side. The reason is geometry. A direct solver cuts the mesh in halves again and
+# again and has to deal with the cuts. In a square they are lines, in a cube they are planes, and planes
 # hold many more unknowns. For $N$ unknowns in all, the work grows as $N^{3/2}$ on a square
 # (George, 1973) and as $N^2$ in a cube, once $N$ is large. The exponents above are on their
 # way there. The memory grows as well, and that is what stops a direct solver in three
