@@ -60,7 +60,7 @@
 }
 
 // ---------------------------------------------------------------- boxes
-#let box-of(colour, label, body) = block(width: 100%, breakable: true, inset: (left: 11pt, right: 10pt, top: 9pt, bottom: 10pt),
+#let box-of(colour, label, body, breakable: false) = block(width: 100%, breakable: breakable, inset: (left: 11pt, right: 10pt, top: 9pt, bottom: 10pt),
   fill: colour.lighten(91%), stroke: (left: 2.2pt + colour), above: 1.35em, below: 1.35em, {
     set text(size: 0.95em)
     set par(first-line-indent: 0pt, spacing: 0.75em)
@@ -70,7 +70,7 @@
 #let key-box(body) = context box-of(accent(), "The idea to keep", body)
 #let hand-box(body) = box-of(rgb("#8a6410"), "By hand", body)
 #let care-box(body) = box-of(rgb("#b3261e"), "Careful", body)
-#let try-box(body) = box-of(rgb("#0b7a63"), "Try it", body)
+#let try-box(body) = box-of(rgb("#0b7a63"), "Try it", body, breakable: true)
 #let answers(body) = { set text(size: 0.9em, fill: ink.lighten(15%)); body }
 
 // ---------------------------------------------------------------- the list of words at the end
@@ -95,11 +95,26 @@
   h(0.55em)
   it.body
 }
-// A picture goes to the head or the foot of the page, and the first one of a chapter to the foot of its first page, not above the title.
+// A picture goes to the head or the foot of the page. On the first page of a chapter nothing may stand above the
+// title, so a picture goes to the foot of it or, if there is no room for it, to the head of the next page.
 // A wide one covers the margin, too.
+#let text-foot = 29.7cm - 2.3cm
 #let floating(body) = context {
-  let first = counter(figure.where(kind: image)).get().first() == 0 and query(heading.where(level: 2)).any(h => h.location().page() == here().page())
-  place(if first { bottom } else { auto }, float: true, clearance: 1.9em, block(width: text-width, align(left, body)))
+  let picture = block(width: text-width, align(left, {
+    context [#metadata((chapter: chapter-number.get(), number: counter(figure.where(kind: image)).get().first() + 1,
+      page: here().page(), top: here().position().y / 1pt,
+      above: query(heading.where(level: 2)).any(h => h.location().page() == here().page() and h.location().position().y > here().position().y)))<picture-place>]
+    body
+  }))
+  let clearance = 1.9em
+  let where = auto
+  if query(heading.where(level: 2)).any(h => h.location().page() == here().page()) {
+    let number = counter(figure.where(kind: image)).get().first() + 1
+    let there = query(<picture-place>).filter(p => p.value.page == here().page() and p.value.number < number).map(p => p.value.top * 1pt - clearance.to-absolute())
+    let room = calc.min(text-foot, ..there) - here().position().y
+    where = if measure(picture).height + clearance.to-absolute() < room { bottom } else { top }
+  }
+  place(where, float: true, clearance: clearance, picture)
 }
 #let wide(body) = floating(block(width: full-width, body))
 
@@ -131,19 +146,26 @@
 }
 
 // ---------------------------------------------------------------- the first page of a part
-#let part-page(number, name) = {
+#let part-page(number, name, about, chapters) = {
   pagebreak(weak: true)
   part-now.update(number)
   chapter-tag.update("")
   chapter-title.update("")
   let colour = part-colours.at(number)
   place(top + left, dx: -left-margin, dy: -2.4cm, rect(width: 21cm, height: 29.7cm, fill: colour))
-  place(top + left, dy: 5.5cm, block(width: full-width, {
-    set text(font: sans, fill: white)
+  place(top + left, dy: 3.6cm, block(width: full-width, {
+    set text(font: sans, fill: white, hyphenate: false)
+    set par(justify: false, first-line-indent: 0pt)
     [#heading(level: 1, name)]
     text(size: 15pt, weight: 600)[Part #number]
     v(0.2cm)
     text(size: 38pt, weight: 700, name)
+    v(0.7cm)
+    block(width: 14cm, { set text(size: 11.5pt); set par(leading: 0.72em, spacing: 1.1em); about })
+    v(1.0cm)
+    set text(size: 11pt)
+    grid(columns: (1.5cm, 13cm), row-gutter: 11pt, ..chapters.map(((tag, question)) => (
+      context link(query(label("chapter-" + tag)).first().location(), text(weight: 700, tag)), question)).flatten())
   }))
 }
 
@@ -160,7 +182,7 @@
           grid(columns: (1fr, auto), [#if chapter-tag.get() != "" [#text(weight: 700, fill: accent(), chapter-tag.get())#h(0.6em)]#chapter-title.get()], []) })
       }
     },
-    footer: context if here().page() > 1 {
+    footer: context if here().page() > 1 and query(heading.where(level: 1)).all(h => h.location().page() != here().page()) {
       block(width: full-width, align(right, text(font: sans, size: 9pt, fill: grey, counter(page).display())))
     })
   set text(font: serif, size: 10.4pt, fill: ink, lang: "en", region: "GB", hyphenate: true)

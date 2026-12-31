@@ -22,7 +22,15 @@ function Div(div)
   for name, box in pairs(BOXES) do
     if div.classes:includes(name) then
       local blocks = pandoc.Blocks({ pandoc.RawBlock("typst", "#" .. box .. "[") })
-      blocks:extend(div.content)
+      for i, block in ipairs(div.content) do
+        -- The words above a table stay on the page on which it begins.
+        local next = div.content[i + 1]
+        if block.t == "Para" and next and next.t == "Table" then
+          blocks:extend({ pandoc.RawBlock("typst", "#block(sticky: true)["), block, pandoc.RawBlock("typst", "]") })
+        else
+          blocks:insert(block)
+        end
+      end
       blocks:insert(pandoc.RawBlock("typst", "]"))
       return blocks
     end

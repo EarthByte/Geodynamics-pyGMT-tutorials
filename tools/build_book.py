@@ -28,7 +28,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BOOK, BUILD = ROOT / "book", ROOT / "book" / "build"
 NOTEBOOKS = "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/blob/main/Notebooks/"
-PARTS = {1: "The numerical ladder", 2: "Research tools", 3: "The lithosphere", 4: "The mantle", 5: "Mountain belts", 6: "The third dimension"}
 
 
 def head(tag):
@@ -82,25 +81,49 @@ def all_words(text):
     return text[:start] + "\n\n".join(lines) + text[end:]
 
 
-def convert(path):
-    """One chapter as Typst, with what stands at its top."""
+def fields_and_text(path):
+    """What stands between the dashes at the top of a file, and the text below them."""
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---\n"):
+        return {}, text
+    top, text = text[4:].split("\n---\n", 1)
+    return dict(re.findall(r"^(\w+): *(.*)$", top, re.M)), text
+
+
+def typst_of(text):
+    """Markdown as Typst."""
     import pypandoc
 
-    text = path.read_text(encoding="utf-8").replace("geodyn-pygmt:VERSION", f"geodyn-pygmt:{version()}")
-    if "::: words\n" in text:
-        text = all_words(text)
-    fields = {}
-    if text.startswith("---\n"):
-        top, text = text[4:].split("\n---\n", 1)
-        fields = dict(re.findall(r"^(\w+): *(.*)$", top, re.M))
     # No new line within 50 000 or between a number and its unit.
     text = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "\u202f", text)
     text = re.sub(r"(?<=\d) (?=(?:km|m|cm|mm|K|°C|W|Pa|MPa|GPa|TN|kg|J|s|h|Ma|Ga|per cent)\b)", "\u00a0", text)
     text = re.sub(r"(?<=\d) × (?=10)", "\u00a0×\u00a0", text)
     text = re.sub(r"(?<=[\d\u00a0 ])(TN|mW|µW|N|W|cm|km|mm|m|kg|kJ|J)/(?=(?:m|s|yr|kg|K|mol)\b|\()", "\\1/\u2060", text)       # nor within TN/m
-    body = pypandoc.convert_text(text, "typst", format="markdown+smart-auto_identifiers",
+    return pypandoc.convert_text(text, "typst", format="markdown+smart-auto_identifiers",
                                  extra_args=["--wrap=none", f"--lua-filter={BOOK / 'filter.lua'}", "--shift-heading-level-by=1"])
-    # The picture's text for those who cannot see it is its caption up to the first full stop.
+
+
+def part_page(number, chapters):
+    """The page before a part: what it is about, and the question of each of its chapters."""
+    fields, text = fields_and_text(BOOK / "parts" / f"{number}.md")
+    questions = ", ".join(f'("{p.stem}", [{fields_and_text(p)[0]["question"]}])' for p in chapters)
+    return f'#part-page({number}, "{fields["title"]}", [{typst_of(text).strip()}], ({questions},))'
+
+
+def listing(place):
+    """A piece of a program, for a line such as <!-- course/basin.py, cell 1 -->."""
+    cells = re.split(r"^# %%\n", (ROOT / place[1]).read_text(encoding="utf-8"), flags=re.M)
+    return f"```python\n{cells[int(place[2]) - 1].strip()}\n```"
+
+
+def convert(path):
+    """One chapter as Typst, with what stands at its top."""
+    fields, text = fields_and_text(path)
+    text = re.sub(r"^<!-- (\S+), cell (\d+) -->$", listing, text, flags=re.M)
+    text = text.replace("geodyn-pygmt:VERSION", f"geodyn-pygmt:{version()}")
+    if "::: words\n" in text:
+        text = all_words(text)
+    body = typst_of(text)
     if re.fullmatch(r"T\d\d", path.stem):
         about = head(path.stem)
         place = "the conda environment, on any laptop" if about["conda"] else "the container, with Docker or on a BinderHub"
@@ -135,17 +158,25 @@ def main():
     for path in chapters:
         if re.fullmatch(r"T\d\d", path.stem) and not args.only and head(path.stem)["part"] != part:
             part = head(path.stem)["part"]
-            pages.append(f'#part-page({part}, "{PARTS[part]}")')
+            pages.append(part_page(part, [p for p in chapters if re.fullmatch(r"T\d\d", p.stem) and head(p.stem)["part"] == part]))
         pages.append(convert(path))
     pages.append('#chapter("", "", [References], 0)\n#{ set text(size: 0.92em); set par(justify: false); bibliography("../references.bib", title: none, style: "apa") }')
     main_file = BUILD / "book.typ"
     main_file.write_text("\n\n".join(pages), encoding="utf-8")
 
     typst.compile(main_file, output=args.out, root=BOOK, font_paths=[BOOK / "fonts"], ignore_system_fonts=True)
-    notes = json.loads(typst.query(main_file, "<notes-top>", field="value", root=BOOK, font_paths=[BOOK / "fonts"], ignore_system_fonts=True))
-    crowded = sorted({note["page"] for note in notes if note["top"] < 60})
+    def ask(label):
+        return json.loads(typst.query(main_file, label, field="value", root=BOOK, font_paths=[BOOK / "fonts"], ignore_system_fonts=True))
+
+    crowded = sorted({note["page"] for note in ask("<notes-top>") if note["top"] < 60})
     if crowded:
         raise SystemExit(f"there are more notes than the margin holds on pages {crowded}")
+    pictures = [(p["chapter"], p["number"], p["page"], p["top"]) for p in ask("<picture-place>")]
+    for before, after in zip(pictures, pictures[1:]):
+        if before[0] == after[0] and before[2:] > after[2:]:
+            print(f"look at page {after[2]}: Figure {after[0]}.{after[1]} stands before Figure {before[0]}.{before[1]}")
+    for page in sorted({p["page"] for p in ask("<picture-place>") if p["above"]}):
+        print(f"look at page {page}: a figure stands above the title of the chapter")
     print(f"{args.out}: {args.out.stat().st_size / 1e6:.1f} MB")
 
 
