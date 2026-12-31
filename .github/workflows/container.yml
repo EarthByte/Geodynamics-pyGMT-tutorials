@@ -1,8 +1,9 @@
 name: Container notebooks
 
 # Executes every notebook that needs the container, and the tests of the finite-element models,
-# in the image that .binder/Dockerfile names. The notebooks check their own results, so one that
-# runs to its end has passed. While a release is being prepared the image has no tag yet, and
+# in the image that .binder/Dockerfile names, on Intel/AMD processors and on the ARM processors
+# that newer Macs have. The notebooks check their own results, so one that runs to its end has
+# passed. While a release is being prepared the image has no tag yet, and
 # each job builds it from the Dockerfile instead.
 
 on:
@@ -18,12 +19,13 @@ on:
 
 jobs:
   notebook:
-    name: ${{ matrix.notebook }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.notebook }}, ${{ matrix.machine }}
+    runs-on: ${{ matrix.machine == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        machine: [amd64, arm64]
         notebook: [T07, T08, T09, T10, T11, T12, T13, T14, T15, T17, T18, T19, T21]
     steps:
       - uses: actions/checkout@v4
@@ -38,13 +40,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.notebook }}
+          name: ${{ matrix.notebook }}-${{ matrix.machine }}
           path: Notebooks/${{ matrix.notebook }}*.ipynb
 
   models:
-    name: Tests of the models
-    runs-on: ubuntu-latest
+    name: Tests of the models, ${{ matrix.machine }}
+    runs-on: ${{ matrix.machine == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [amd64, arm64]
     steps:
       - uses: actions/checkout@v4
       - name: Get the image
