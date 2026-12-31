@@ -723,7 +723,7 @@ assert abs(molten60 / solid - 1) < 0.05
 #
 # A plateau needs no plates to change its shape. Its weight squeezes the weak lower crust
 # out towards the lowlands. Between a strong upper crust and a strong mantle this is flow
-# in a channel, which T03 had in two dimensions. If $\eta(z)$ is the viscosity in it, the
+# in a channel. If $\eta(z)$ is the viscosity in it, the
 # rock that passes per unit of pressure gradient is
 #
 # $$C = \int \frac{(z - z_0)^2}{\eta}\,dz, \qquad

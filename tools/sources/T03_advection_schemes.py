@@ -96,7 +96,7 @@ for a in ax[1]:
     a.set_xlabel("x")
 for a in ax[:, 0]:
     a.set_ylabel("C")
-ax[0, 0].legend(fontsize=8, frameon=False, loc="upper center")
+ax[0, 0].legend(fontsize=8, frameon=False, loc=(0.44, 0.8))
 plotting.letter(ax, [NAMES[s] for s in SCHEMES])
 plotting.finish(fig)
 
@@ -185,10 +185,10 @@ print(f"Gaussian's peak, semi-Lagrangian: {big['semi_lagrangian'][x > 0.5].max()
 
 fig, ax = plt.subplots(figsize=(7, 3.6))
 ax.plot(x, C0, "k--", lw=1, label="exact")
-ax.plot(x, results["semi_lagrangian"], "C0", lw=1.2, label=f"semi-Lagrangian, Co = {CFL_STABLE}")
-ax.plot(x, big["semi_lagrangian"], "C2", lw=1.5, label=f"semi-Lagrangian, Co = {CFL_LARGE}")
+ax.plot(x, results["semi_lagrangian"], "C0", lw=1.2, label=f"Co = {CFL_STABLE}")
+ax.plot(x, big["semi_lagrangian"], "C2", lw=1.5, label=f"Co = {CFL_LARGE}")
 ax.set(xlabel="x", ylabel="C")
-ax.legend(fontsize=9, frameon=False)
+ax.legend(loc="upper center", fontsize=9, frameon=False)
 ax.grid(alpha=0.3)
 plotting.finish(fig)
 

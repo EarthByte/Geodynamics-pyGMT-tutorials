@@ -122,7 +122,7 @@ plotting.finish(fig)
 # this column has three of them, one in each layer. Between the strong parts lie
 # two weaker ones, at the base of the upper crust and at the base of the lower
 # crust, and the hotter the crust, the weaker they are. T12 makes an experiment of
-# that.
+# that. [`course/explore.ipynb`](../course/explore.ipynb) has this figure with sliders.
 #
 # ## 2. One timestep
 #

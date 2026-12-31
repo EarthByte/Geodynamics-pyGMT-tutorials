@@ -211,7 +211,7 @@ for a in ax:
     a.grid(alpha=0.3)
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(600, 1200), ylim=(80, 20))
 ax[1].set(xlabel="flow model minus column solver (K)")
-ax[0].legend(fontsize=9, frameon=False, loc="lower left")
+ax[0].legend(fontsize=9, frameon=False, loc=(0.01, 0.19))          # above the Moho
 ax[1].legend(fontsize=9, frameon=False, loc="lower left")
 plotting.letter(ax, [f"after {STILL_MYR:.0f} Myr", "difference"])
 plotting.finish(fig)

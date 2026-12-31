@@ -57,7 +57,7 @@ from geodynkit import launch, plotting, sandbox
 
 tan = lambda degrees: np.tan(np.radians(degrees))  # noqa: E731
 SLOPE = {base: sandbox.critical_slope(FRICTION, base) for base in BASES}
-COLOUR = dict(zip(BASES, ("#1b4f72", "#2e86c1", "#229954", "#d68910", "#a93226")))
+COLOUR = dict(zip(BASES, plotting.LINES))
 
 # %% [markdown]
 # ## 1. The forces on a slice
@@ -126,6 +126,7 @@ plotting.finish(fig)
 # on the push that the rest needs. It breaks, and gets thicker, and so the slope grows. If it is
 # steeper, all slices can pass on what they have to, and the wedge rides along undisturbed. The slope
 # in between is called critical, and the angle between surface and base the **critical taper**.
+# [`course/explore.ipynb`](../course/explore.ipynb) has it with sliders.
 #
 # ## 2. A flow solver for sand
 #

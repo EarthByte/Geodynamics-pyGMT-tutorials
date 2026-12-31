@@ -317,8 +317,7 @@ print(f"unit of time {GYR:.0f} Gyr; the runs end after {', '.join(f'{r.result["t
 #   `refine=3`, and plot `u_rms` against time. Do the swings die away? What do the two meshes
 #   agree on, and what can you learn from neither?
 #
-# **Next:** T15 replaces the free surface of the annulus with the plates of the last 250
-# million years.
+# **Next:** T15 lays the plates of the last 250 million years on this mantle.
 #
 # ## References
 #

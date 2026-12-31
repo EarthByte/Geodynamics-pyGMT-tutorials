@@ -8,9 +8,9 @@
 # at the trenches, and by now some of them have reached the core. Where they went down is
 # known from plate reconstructions, and how deep they are from seismology.
 #
-# Here the free surface of T14 is replaced by plates that move as Müller et al. (2022) have
-# reconstructed them. The model starts 250 million years ago with a mantle that has no
-# slabs in it, and what is there today, the plates have put there. Three questions follow. Does
+# On the surface of T14 rock slid wherever the flow took it. Here plates lie on it, and they move as
+# Müller et al. (2022) have reconstructed them. The model starts 250 million years ago with a mantle
+# that has no slabs in it, and what is there today, the plates have put there. Three questions follow. Does
 # the model treat a moving plate correctly? How viscous does the mantle have to be for its
 # slabs to sink as fast as geology says? And do slabs sink straight down?
 #

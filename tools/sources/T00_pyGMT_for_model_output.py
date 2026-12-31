@@ -3,11 +3,13 @@
 #
 # **Part 1, the numerical ladder.** First notebook of the suite.
 #
-# Numerical geodynamics and pyGMT have, as far as we can tell, never been put
-# together before. The community plots model output with ParaView, matplotlib or
-# MATLAB; pyGMT (Tian et al., 2026), the Python interface to the Generic Mapping
-# Tools (Wessel et al., 2019), is used for observational maps. This notebook sets
-# out the vocabulary for doing it: every idiom the rest of the suite depends on.
+# Most model output is plotted with ParaView, matplotlib or MATLAB. The Generic
+# Mapping Tools (Wessel et al., 2019) are known for maps of the real Earth, but
+# what makes a good map makes a good picture of a model too: true proportions,
+# colour maps made for science and lettering that is fit for print. pyGMT (Tian
+# et al., 2026) opens them to Python, the language that the models are written in.
+# This notebook sets out the vocabulary: every idiom the rest of the suite
+# depends on.
 #
 # ## Learning objectives
 #
@@ -284,9 +286,14 @@ print(f"{n_seg} streamline segments, integrated in Python")
 #   the data.
 # * **Lettered panels.** `plotting.letter(ax)` puts **a**, **b**, ... above the
 #   top-left corner of each panel, so the text can refer to them.
+# * **Colours that everybody can tell apart.** About one man in twelve does not tell
+#   red from green as others do. To some of them matplotlib's green is the same as
+#   its red, to others the same as its orange. `geodynkit.plotting` replaces the
+#   colours of its lines by five that stay apart for all readers.
 # * **Checked lettering.** `plotting.finish(fig)` lays the figure out and then
-#   refuses to show it if any lettering is under 7 pt or sits on top of other
-#   lettering. Both faults are easy to produce and easy to miss by eye.
+#   refuses to show it if any lettering is under 7 pt, sits on top of other
+#   lettering or has a curve running through it. All three are easy to produce and
+#   easy to miss by eye.
 
 # %%
 columns = {"through an upwelling": (500.0, "C3"), "horizontal mean": (None, "k"),
@@ -332,7 +339,9 @@ plotting.finish(fig)
 #
 # Loop in Python, save PNG frames, stitch with imageio or ffmpeg. Frame
 # generation parallelises with `multiprocessing`. Use **processes, not
-# threads**: a GMT session belongs to its process.
+# threads**: a GMT session belongs to its process. The film at the top of the
+# [README](../README.md) is made in this way, and
+# [`tools/film.py`](../tools/film.py) is a script that you can copy.
 
 # %%
 import os

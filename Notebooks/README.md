@@ -54,7 +54,8 @@ python3 -m pytest tests/test_sources.py            # the conventions below
    a check that fails is reported, and the notebook goes on ([`geodynkit/checks.py`](../geodynkit/checks.py)).
 4. **Figures without titles.** What a figure shows is said in the text; the artwork has panel letters
    and the names of the data. Line plots pass through `plotting.finish`, which refuses lettering
-   that is too small to print and text that lies on other text.
+   that is too small to print, lies on other text or has a curve running through it. Their colours stay
+   apart for readers who confuse red with green.
 5. **Extend this**, a list of exercises. Each of them has been tried, and
    [`course/ANSWERS.md`](../course/ANSWERS.md) says what came out.
 6. **References**, with a link for each, and a pointer to the next notebook.

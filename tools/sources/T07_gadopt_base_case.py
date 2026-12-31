@@ -286,7 +286,8 @@ fig.show()
 # * **a free surface** that the model's own stresses deform (T11);
 # * **a cylindrical annulus**: the curvature of the mantle without the cost of
 #   3-D (T14), driven at its surface by a plate reconstruction (T15);
-# * **crust that thickens, floats and melts** (T16–T19).
+# * **crust that thickens, floats, melts and breaks along old faults** (T17–T19,
+#   T21).
 #
 # And it can be made fast. The base case takes close to three minutes here, for
 # 1233 steps; T08 finds a way to solve the same equations more than ten times
@@ -303,8 +304,8 @@ fig.show()
 #   minutes. Does the difference keep falling by four, or does it level off?
 #   What would levelling off tell you about the 40×40 finite-element solution?
 #
-# **Next:** T08 makes parallelism the subject: the same case on one, two and
-# four processes, with a scaling plot.
+# **Next:** T08 makes this model fast, first with a better solver and then with more
+# cores.
 #
 # ## References
 #

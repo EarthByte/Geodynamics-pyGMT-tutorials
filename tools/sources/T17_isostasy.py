@@ -319,7 +319,7 @@ assert push < FL.critical_push(D)
 # no root of its own, a mountain range has one. Pushing changes that. The plate of
 # the belt gives way to loads some 250 km across more than twice as much as a plate
 # without any stiffness would, and at a somewhat greater push it would fold without a
-# load.
+# load. In [`course/explore.ipynb`](../course/explore.ipynb) you can bend such a plate with sliders.
 #
 # ## 6. The belt and the rift as bent plates
 #
