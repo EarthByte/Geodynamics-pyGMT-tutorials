@@ -444,21 +444,27 @@ def still_column(geotherm, crust_km=70.0, heat_production=None, time_myr=10.0,
     )
 
 
-def state(m, nx, ny):
-    """The fields of the model on a regular grid, and how high each column would float.
+def floating_height(fields):
+    """Where the surface of each column would stand (km) if the column were on its own.
 
-    ``isostatic_km`` is the topography that the mass deficit of a column would
-    carry if the column floated freely: the integral of rho_ref - rho over depth,
-    divided by the density at the surface. Where the topography of the model
-    equals it, the column is in Airy balance; where it does not, stresses in the
-    plate carry the difference.
+    One that weighs less than the column the model started from rises, and mantle
+    follows from below, until the two weigh the same. It goes up by the mass that it
+    lacks, divided by the density at the base. Where the surface of the model is there
+    already, the column is in Airy balance. Where it is not, stresses in the plate
+    carry the difference.
     """
+    lacks = np.trapezoid(fields["rho_ref"] - fields["density"], fields["depth_km"], axis=0)
+    lacks -= fields["density"][0] * fields["topography_km"]      # the rock above the top of the box
+    return fields["topography_km"] + lacks / fields["density"][-1]
+
+
+def state(m, nx, ny):
+    """The fields of the model on a regular grid, and how high each column would float."""
     rho_ref = m["rho_ref"]
     if isinstance(rho_ref, float):            # rigid base: a single number
         rho_ref = Constant(rho_ref)
     out = R.sample(m, nx, ny, extra={"rho_ref": rho_ref, "pressure": m["p"] * R.STRESS})
-    deficit = np.trapezoid(out["rho_ref"] - out["density"], out["depth_km"], axis=0)
-    out["isostatic_km"] = deficit / out["density"][0]
+    out["isostatic_km"] = floating_height(out)
     return out
 
 

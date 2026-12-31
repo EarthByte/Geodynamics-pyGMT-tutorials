@@ -546,6 +546,7 @@ assert thick["upper crust"][-1] < 0.35 * thick["whole crust"][-1]
 case, case_layers = histories[CASE, FACTOR, "root gone"]
 zc_km, tc_myr, moho_case = case.z / 1e3, case.time / MYR, crust_of(case_layers)
 P_case = LI.lithostatic_pressure(zc_km, case_layers)
+can_melt = zc_km < (moho_case if FERTILE == "crust" else case_layers[0].thickness_km)
 
 fig = plotting.field_panel(
     celsius(case.T).T, tc_myr, zc_km, kind="temperature", label="temperature",
@@ -587,7 +588,7 @@ def viscosity(T, rule="none", strain_rate=1e-15):
         here = (zc_km < bottoms[i]) & (zc_km >= (bottoms[i - 1] if i else 0.0))
         eta[here] = LI.dislocation_creep_viscosity(layer, T[here], strain_rate, P_case[here])
     if rule in ("ramp", "log-ramp"):
-        M = np.where(zc_km < moho_case, melt.fraction(T, P_case), 0.0)
+        M = np.where(can_melt, melt.fraction(T, P_case), 0.0)
         eta = eta * melt.viscosity_factor(M, form=rule)
     elif rule == "window":
         eta = np.where(zc_km < bottoms[0], ME.temperature_window_viscosity(eta, T), eta)
@@ -695,7 +696,7 @@ ax[1].legend(fontsize=9, frameon=False, loc="upper right")
 plotting.letter(ax, ["root kept", "root gone"])
 plotting.finish(fig)
 
-M60 = np.where(zc_km < moho_case, melt.fraction(case.T[at(case, 60)], P_case), 0.0)
+M60 = np.where(can_melt, melt.fraction(case.T[at(case, 60)], P_case), 0.0)
 solid, molten60 = (push(case.T[at(case, 60)], case_layers, case.z, weak)
                    for weak in (1.0, melt.viscosity_factor(M60)))
 print(f"\n{CASE}, root gone, 60 Myr: {solid:.2f} TN/m, and {molten60:.2f} with its melt")
@@ -834,8 +835,8 @@ print(f"runtime of this notebook: {time.perf_counter() - t_start:.0f} s")
 # * Thicken by a thrust: put the crust on top of itself, four crustal layers of 17.5 km
 #   over the mantle, with the geotherm of the top 35 km twice (`CO.evolve_column`). How
 #   long does the kink last?
-# * Let only the upper crust melt and work out the table of section 7 again. How far does
-#   the edge of the plateau get now?
+# * Let only the upper crust melt (`FERTILE = ("upper crust",)`) and work out the table of
+#   section 7 again. How far does the edge of the plateau get now?
 # * Let the weakening start at the solidus and end at a melt fraction of 0.07
 #   (`replace(ME.CRUST, weak_start=0.0, weak_end=0.07)`), as the experiments suggest.
 #   How much earlier does the crust begin to flow?

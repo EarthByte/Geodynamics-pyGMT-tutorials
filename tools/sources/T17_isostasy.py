@@ -220,21 +220,28 @@ plotting.finish(fig)
 #
 # ## 4. Weighing the belt
 #
-# For each column of the model, add up the density and ask at which height it *would*
-# float:
+# At which height *would* each column of the model float? Section 1 has the answer. Of all
+# that a layer has gained, its part is left standing:
 #
-# $$\eta_{\text{float}}(x) = -\frac{1}{\rho_c}\int (\rho - \rho_{\text{ref}})\,dz .$$
+# $$\eta_{\text{float}}(x) = \sum_i \left(1 - \frac{\rho_i}{\rho_m}\right) \Delta h_i(x) .$$
+#
+# The driver goes another way. It adds up the density of a column, compares its weight with
+# that of the column the model started from, and lets it rise or sink until they agree.
 #
 # The walls slide freely and the base is open, so nothing from outside holds the box
-# up. The heights on the left and on the right of that equation need not agree column
-# by column, but their averages must.
+# up. The surface of the model need not be at the floating height column by column, but on
+# average it must.
 
 # %%
-x, surface, floats = f["x_km"], f["topography_km"], f["isostatic_km"]
+x, surface = f["x_km"], f["topography_km"]
+floats = sum((1 - density / RHO_M) * gained for gained, density in FL.thickening(f, COLUMN))
 mean = lambda profile: np.trapezoid(profile, x) / np.ptp(x)
 print(f"mean height of the surface   {mean(surface):.3f} km")
 print(f"mean height of floating      {mean(floats):.3f} km")
 print(f"by hand, from section 1      {by_hand:.3f} km")
+apart = np.abs(floats - f["isostatic_km"]).max()
+print(f"floating by layers and by weight differ by {apart:.3f} km at most")
+assert apart < 0.02
 assert abs(mean(surface) / mean(floats) - 1.0) < 0.05
 assert abs(mean(surface) / by_hand - 1.0) < 0.08
 
@@ -251,8 +258,8 @@ a.legend(fontsize=8, frameon=False, loc="lower left")
 plotting.finish(fig)
 
 carried = surface - floats
-print(f"\nheld up by at most {carried.max():.1f} km and down by at most {-carried.min():.1f} km of rock, "
-      f"{RHO_C * G * max(carried.max(), -carried.min()) * 1e3 / 1e6:.0f} MPa")
+print(f"\nheld up by at most {carried.max():.1f} km and held down by at most {-carried.min():.1f} km, "
+      f"which takes {RHO_M * G * max(carried.max(), -carried.min()) * 1e3 / 1e6:.0f} MPa")
 assert carried.max() > 1.5 and carried.min() < -3.0
 
 # %% [markdown]
@@ -361,7 +368,7 @@ assert plates["rift", "bent plate, with the force"].explained > 0.95
 # middle, and that of the theory is not.)
 #
 # So the riddle is solved. The troughs lie low because the belt weighs on the plate and
-# because the plate is squeezed, and the crest stands a little higher than it would
+# because the plate is squeezed, and the crest stands two kilometres higher than it would
 # float because the plate takes part of its weight.
 #
 # Such troughs exist. They run along the front of nearly every mountain range, filled

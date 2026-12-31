@@ -303,7 +303,7 @@ print(f"unit of time {GYR:.0f} Gyr; the runs end after {', '.join(f'{r.result["t
 # move and vanish at the surface. The pattern of such a mantle is its history. T15 puts that
 # history in.
 #
-# ## 6. Extend this
+# ## Extend this
 #
 # * Start from two bulges, and from eight. How many plumes do you end up with? Do more plumes
 #   always carry more heat?

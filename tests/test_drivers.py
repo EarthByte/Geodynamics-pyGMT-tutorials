@@ -116,6 +116,18 @@ def test_slab_on_an_open_base_settles_to_the_airy_fraction():
     assert result["ratio_by_step"][2] == pytest.approx(600.0 / 2700.0, rel=0.02)
 
 
+def test_the_height_at_which_a_column_floats_does_not_depend_on_where_it_is():
+    """A kilometre of crust leaves 1 - rho_c / rho_m of it standing, before the column has sunk and after."""
+    import gadopt_orogen_case as OC
+
+    z, left = np.linspace(0.0, 100.0, 100001), 1 - 2700.0 / 3300.0
+    surface = np.array([0.0, 1.0, left, -1.0])             # as it was, laid on top, settled, dug away
+    moho = np.array([35.0, 35.0, 36.0 - left, 35.0])
+    crust = lambda depth: np.where(z[:, None] < depth, 2700.0, 3300.0)
+    fields = dict(depth_km=z, topography_km=surface, density=crust(moho), rho_ref=crust(np.full(4, 35.0)))
+    assert OC.floating_height(fields) == pytest.approx([0.0, left, left, -left], abs=1e-3)
+
+
 # ---------------------------------------------------------------------------
 # Rheology and the solution for the flow
 # ---------------------------------------------------------------------------

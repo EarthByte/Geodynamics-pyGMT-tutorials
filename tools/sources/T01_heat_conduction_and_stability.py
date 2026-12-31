@@ -265,8 +265,8 @@ plotting.finish(fig)
 # * Halve `SAFETY` and re-run the convergence table. Does the *spatial* rate change?
 #   Then set it to 1/3, so that $r = 1/6$, and look again: the leading error
 #   terms in space and time cancel.
-# * Set `OVERSHOOT` to 1.02. How many steps until the sawtooth shows, and does
-#   $|1 - 4r|$ still predict its growth?
+# * Set `OVERSHOOT` to 1.02. Nothing seems to happen: raise `n_bad` until it does. How
+#   many steps until the sawtooth shows, and does $|1 - 4r|$ still predict its growth?
 # * Raise `T_END` until the anomaly reaches the walls, and watch the "error"
 #   against the unbounded solution stop converging. Nothing is wrong with the
 #   solver; the two problems are no longer the same.

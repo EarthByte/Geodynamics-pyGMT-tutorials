@@ -254,17 +254,22 @@ assert -0.8 < heights["floating"] < -0.3
 #
 # ## 5. What is isostatic, and what is not
 #
-# Half a kilometre on average: is that right? If every column of the model floated
-# on its own (**Airy isostasy**), its surface would stand where its weight is the
-# weight of the column the model started from:
+# Half a kilometre on average: is that right? Let every column of the model float on
+# its own (**Airy isostasy**). One that weighs less than the column the model started
+# from rises, and mantle follows from below, until the two weigh the same:
 #
-# $$\rho_{\text{top}}\,\eta_{\text{Airy}}(x) = \int \big(\rho_0(z) - \rho(x, z)\big)\,dz$$
+# $$\eta_{\text{Airy}}(x) = \eta(x) + \frac{1}{\rho_m}
+#   \left[\int \big(\rho_0(z) - \rho(x, z)\big)\,dz - \rho_{\text{top}}\,\eta(x)\right]$$
+#
+# In the brackets is what the column lacks. The integral adds up the box, and the last
+# term is the rock that stands above its top, or is missing below it.
 
 # %%
 afloat = runs["floating"].fields
 x, topo = afloat["x_km"], afloat["topography_km"]
 start = np.trapezoid(rest["density"].mean(axis=1), z)
-airy = (start - np.trapezoid(afloat["density"], afloat["depth_km"], axis=0)) / afloat["density"][0]
+lacks = start - np.trapezoid(afloat["density"], afloat["depth_km"], axis=0) - afloat["density"][0] * topo
+airy = topo + lacks / RHO_MANTLE
 
 axis, flank = np.argmin(topo), np.argmax(topo)
 print(f"{'':>24} {'model':>7} {'Airy':>7}")
@@ -272,7 +277,7 @@ print(f"{'mean of the box':>24} {mean(topo, x):7.2f} {mean(airy, x):7.2f} km")
 print(f"{f'basin, x = {x[axis]:.0f} km':>24} {topo[axis]:7.2f} {airy[axis]:7.2f} km")
 print(f"{f'flank, x = {x[flank]:.0f} km':>24} {topo[flank]:7.2f} {airy[flank]:7.2f} km")
 assert abs(mean(topo, x) / mean(airy, x) - 1.0) < 0.1
-assert topo[axis] < 3 * airy[axis] < 0.0 and topo[flank] > 1.0 > 0.0 > airy[flank]
+assert topo[axis] < 2.5 * airy[axis] < 0.0 and topo[flank] > 1.0 > 0.0 > airy[flank]
 
 # %%
 fig, a = plt.subplots(figsize=(8.5, 3.9))
@@ -289,9 +294,9 @@ plotting.finish(fig)
 
 # %% [markdown]
 # On average the model floats where Archimedes says it should. Column by column it
-# does nothing of the kind. The crust under the basin has been thinned, and for that
-# it would sink by less than a kilometre. It is five kilometres down. The flanks
-# have been thinned too and should have sunk a little, and they stand more than a
+# does nothing of the kind. The crust under the basin has lost a third of its thickness,
+# and for that it would sink by a kilometre and a half. It is five kilometres down. The
+# flanks have been thinned too and should have sunk a little, and they stand more than a
 # kilometre and a half high.
 #
 # The difference is stress. The lithosphere is a plate with strength, and the
