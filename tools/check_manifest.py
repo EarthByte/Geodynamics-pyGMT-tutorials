@@ -27,10 +27,11 @@ ROW = re.compile(r"^\| *(\d\d) *\|.*$", re.MULTILINE)
 UNITS = {"seconds": "s", "minute": "min", "minutes": "min"}
 WRITTEN = re.compile(r"(?<=<!-- written by tools/check_manifest.py -->\n).*(?=<!-- to here -->)", re.DOTALL)
 # The boxes of the map and what they say. Notebooks that lead straight from one to the next share a box, so
-# that the drawing is narrow enough for a phone. The order of the boxes keeps the arrows from crossing.
-ON_THE_MAP = {"T00 to T06": "the ladder", "T07": "G-ADOPT", "T14, T15": "the mantle and<br>its plates", "T09": "shear bands",
-              "T08": "speed", "T20": "sand", "T10 to T13": "rifts, a free surface,<br>mountains", "T22": "3-D",
-              "T16": "heat, melt", "T17": "roots", "T21": "old rifts", "T19": "a plateau", "T18": "cold and hot"}
+# that the drawing is narrow enough for a phone. The order of the boxes keeps the arrows from crossing and
+# leaves the corners at the right to GitHub's buttons.
+ON_THE_MAP = {"T00 to T06": "the ladder", "T07": "G-ADOPT", "T09": "shear bands", "T14, T15": "the mantle and<br>its plates",
+              "T08": "speed", "T10 to T13": "rifts and<br>mountains", "T20": "sand", "T22": "3-D", "T16": "heat, melt",
+              "T17": "roots", "T21": "old rifts", "T19": "a plateau", "T18": "cold and hot"}
 
 
 def row(source):

@@ -118,11 +118,11 @@ the middle. The blue ones run in the conda environment, the orange ones in the c
 flowchart TB
     T00["T00 to T06<br>the ladder"]
     T07["T07<br>G-ADOPT"]
-    T14["T14, T15<br>the mantle and<br>its plates"]
     T09["T09<br>shear bands"]
+    T14["T14, T15<br>the mantle and<br>its plates"]
     T08["T08<br>speed"]
+    T10["T10 to T13<br>rifts and<br>mountains"]
     T20["T20<br>sand"]
-    T10["T10 to T13<br>rifts, a free surface,<br>mountains"]
     T22["T22<br>3-D"]
     T16["T16<br>heat, melt"]
     T17["T17<br>roots"]
@@ -130,8 +130,8 @@ flowchart TB
     T19["T19<br>a plateau"]
     T18["T18<br>cold and hot"]
     T00 --> T07
-    T07 --> T14 & T09 & T08
-    T09 --> T20 & T10
+    T07 --> T09 & T14 & T08
+    T09 --> T10 & T20
     T08 --> T22
     T10 --> T16 & T17
     T16 --> T21 & T19
@@ -139,7 +139,7 @@ flowchart TB
     classDef conda fill:#dcebf7,stroke:#2b6ca3,color:#10314f
     classDef container fill:#fbe9d7,stroke:#b8722c,color:#4a2a0a
     class T00,T20,T22,T16 conda
-    class T07,T14,T09,T08,T10,T17,T21,T19,T18 container
+    class T07,T09,T14,T08,T10,T17,T21,T19,T18 container
 ```
 <!-- to here -->
 
