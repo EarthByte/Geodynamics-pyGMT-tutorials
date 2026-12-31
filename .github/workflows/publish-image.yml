@@ -1,6 +1,17 @@
 name: Publish container image
 
-# Builds and publishes ghcr.io/earthbyte/geodyn-pygmt.
+# Builds, checks and publishes ghcr.io/earthbyte/geodyn-pygmt.
+#
+# The order is the point. Each architecture's image is first pushed by digest
+# only -- a digest is not a name anyone pulls. It is then checked on a clean
+# runner of its own architecture (tools/image-checks/check_image.sh: imports,
+# BinderHub readiness, trust store, pinned packages, a session that opens on the
+# notebooks, and a launch behind a real JupyterHub). Only when both architectures pass does the last job give the
+# pair its tag. A failed check leaves every existing tag where it was, so a tag
+# that exists is an image that passed.
+#
+# A pull request that changes the image runs the build and the checks and stops
+# there: the image is proven before a release tag is made.
 #
 # Building in CI rather than on a laptop is deliberate. The image is the thing
 # students and BinderHub pull, so it must be reproducible and must not pick up
@@ -15,12 +26,18 @@ name: Publish container image
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - Dockerfile
+      - image-constraints.txt
+      - tools/image-checks/**
+      - .github/workflows/publish-image.yml
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag to publish (e.g. 0.1.0)"
+        # No default: a default would republish an old tag at one click.
+        description: "Image tag to publish, without the leading v"
         required: true
-        default: "0.1.0"
 
 env:
   REGISTRY: ghcr.io
@@ -29,6 +46,10 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
+    # A pull request from a fork gets a read-only token and cannot push.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -82,10 +103,53 @@ jobs:
           path: /tmp/digests/*
           retention-days: 1
 
+  check:
+    name: Check ${{ matrix.platform }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            suffix: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            suffix: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: digest-${{ matrix.suffix }}
+          path: /tmp/digests
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the image before it is given a tag
+        # The JupyterHub versions are the one the image itself holds and the
+        # newest of the previous major series: the Hub behind a BinderHub is
+        # not ours to choose, and is as likely to be the older one.
+        run: |
+          # The artifact is one empty file named after the digest.
+          DIGEST="sha256:$(ls /tmp/digests)"
+          bash tools/image-checks/check_image.sh \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${DIGEST}" 6.3.0 5.6.0
+
   merge:
     name: Publish multi-arch manifest
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    needs: build
+    needs: [build, check]
     permissions:
       contents: read
       packages: write
@@ -122,37 +186,9 @@ jobs:
             -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest \
             $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
 
-      - name: Smoke test the published image
+      - name: Show what was published
+        # Both architectures were checked by digest before this job started;
+        # this confirms the tag now resolves to that pair.
         run: |
-          docker run --rm ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }} \
-            python3 -c "
-          import pygmt, firedrake, gadopt, numpy, xarray
-          import subprocess
-          gmt = subprocess.run(['gmt','--version'], capture_output=True, text=True).stdout.strip()
-          print('pygmt', pygmt.__version__, '| GMT', gmt)
-          assert tuple(int(p) for p in gmt.split('.')[:2]) >= (6, 5), 'GMT too old for pyGMT 0.19'
-          print('OK: Firedrake + G-ADOPT + pyGMT coexist')
-          "
-
-      - name: Verify the image can actually start on a BinderHub
-        run: |
-          # The hub exec's `jupyterhub-singleuser`. If it is missing, the image
-          # passes every other check here, publishes cleanly, pulls fine, and
-          # then dies on Binder with a message that names the executable but not
-          # the missing package. Assert it exists, and that the notebook user is
-          # UID 1000 as BinderHub requires.
-          docker run --rm ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }} \
-            bash -lc 'command -v jupyterhub-singleuser && command -v jupyter && test "$(id -u)" = "1000" && echo "binder-ready as $(id -un) uid $(id -u)"'
-
-      - name: Verify no stray CA certificates were baked in
-        run: |
-          # A developer behind a TLS-intercepting proxy can accidentally bake
-          # their CA bundle into the image and make every student trust it.
-          # Building in CI should make this impossible; assert it anyway.
-          out=$(docker run --rm ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }} \
-                  env | grep -iE 'REQUESTS_CA_BUNDLE|SSL_CERT_FILE|PIP_CERT' || true)
-          if [ -n "$out" ]; then
-            echo "::error::image overrides the TLS trust store: $out"
-            exit 1
-          fi
-          echo "trust store is clean"
+          docker buildx imagetools inspect \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.value }}

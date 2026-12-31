@@ -1,277 +1,411 @@
 # %% [markdown]
-# # T13 — The other sign: mountains, and why extension is the harder direction
+# # T13 — Push instead of pull: why mountains are harder to make than rifts
 #
-# **Cluster D — Part 3, lithospheric deformation.** Requires the container.
+# **Part 3, the lithosphere.**
 #
-# T09 opened Part 3 with an observation: G-ADOPT's Drucker–Prager benchmark is a
-# lithospheric *shortening* model, and extension is the same model with one sign
-# flipped. That was an instantaneous solve — nothing moved, nothing accumulated.
+# Turn the walls of T11's model round and it builds a mountain belt. One minus sign
+# in the boundary conditions is all it takes. The rock is the same, the weak patch
+# is the same, the floating base is the same.
 #
-# Four notebooks later the model has advected materials, accumulated plastic
-# strain, strain weakening, an evolving geotherm and a free surface. This notebook
-# flips the sign again, with all of that engaged, and the two experiments now
-# differ in ways the instantaneous version could not show:
-#
-# * one builds a **basin**, the other a **mountain**;
-# * one confines deformation to the crust, the other reaches the mantle lithosphere;
-# * and one of them can be pushed nearly twice as far before the model stops being
-#   able to represent itself.
+# What the sign changes is worth a notebook. Pushed rock is three times as strong
+# as pulled rock. A rift gets easier to pull from the first kilometre on, while a
+# mountain belt gets harder to push. And the force it takes says which lithosphere
+# can be made into mountains at all.
 #
 # ## Learning objectives
 #
-# 1. Predict, from mass conservation alone, which way a free surface moves under each sign.
-# 2. Read a doubly-vergent crustal structure and say what sets its depth extent.
-# 3. Explain why a numerical ceiling can be asymmetric in a symmetric-looking pair of experiments.
-# 4. Distinguish a bivergent orogen from a critical-taper wedge, and know what the latter would require.
+# 1. Work out the strength of rock that breaks from nothing but the weight above
+#    it, for pulling and for pushing.
+# 2. Hold a model up against that result before trusting it with anything else.
+# 3. Predict how the force on a plate changes as the plate thins or thickens.
+# 4. Explain why a rift takes over all of the deformation and a mountain belt does
+#    not.
+# 5. Compare the force a model needs with the force that plates can supply.
 #
 # ## Prerequisites and runtime
 #
-# * T09 through T12. **Requires the container.**
-# * **Measured runtime: about 10 minutes.** Two runs, one of which is expected to
-#   stop early.
+# * T11 and T12.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container).
+# * **Runtime: about 5 minutes** on two cores, for four model runs.
 
 # %%
 # === USER CONFIGURATION ===
-NX, NY = 48, 24
-STEPS = 40
-DT_MAX = 4e-3          # 16% strain if all steps complete; see section 4
-CRUST_KM = 35.0
+CRUST_KM = 35.0           # T10's column: half upper, half lower crust
+NX, NY = 128, 32          # cells across and down a box of 400 km by 100 km
+DT = 5e-3                 # longest timestep, in units of H/U0 = 40 Myr
+STEPS = 40                # 8 Myr, in which the walls move by 40 km
 
 # %%
-import json
 import os
-import subprocess
 import sys
+from dataclasses import replace
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
-from geodynkit import plotting
+from geodynkit import launch, lithosphere as LI, plotting
 
-DRIVER = os.path.join("..", "tools", "gadopt_rift_case.py")
-
-
-def run(mode):
-    cmd = [sys.executable, DRIVER, "--nx", str(NX), "--ny", str(NY),
-           "--steps", str(STEPS), "--thermal", "--free-surface",
-           "--mode", mode, "--crust-km", str(CRUST_KM), "--seed-km", "10",
-           "--dt-max", str(DT_MAX), "--out", f"t13_{mode}.npz"]
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    for line in p.stdout.splitlines():
-        if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result:\n{p.stderr[-1500:]}")
-
+DRIVER = os.path.join("..", "tools", "gadopt_orogen_case.py")
+YEAR = 86400 * 365.25
+RATE = 0.5e-2 / YEAR / 400e3          # mean strain rate: 5 mm/yr across 400 km
+DAMPER = 3e21                         # Pa s, the regularisation of T10
+WAYS = {"pulled": ("extension", -1), "pushed": ("shortening", 1)}
+COLOUR = {"pulled": "C0", "pushed": "C3"}
 
 # %% [markdown]
-# ## 1. The sign, and what it commits you to
+# ## 1. The same rock, three times as strong
 #
-# ```python
-# sgn = -1.0 if mode == "extension" else 1.0
-# bcs = {left: {"ux": sgn * 1}, right: {"ux": -sgn * 1}, bottom: {"uy": 0}}
-# ```
+# Rock breaks when the difference between the stresses on it exceeds
 #
-# Everything else is identical: same rheology, same layer structure, same
-# geotherm, same seed, same solver settings.
+# $$\Delta\sigma = 2\,(C\cos\phi + P\sin\phi),$$
 #
-# Before running, the free surface can be predicted from mass conservation alone.
-# The mesh is fixed and the base is no-flux, so whatever crosses the side walls
-# must cross the top. Drive the walls **apart** and material leaves through the
-# sides, so the surface must come down — T11's rift basin. Drive them **together**
-# and material is pushed in, so it has nowhere to go but up.
+# where $P$ is the mean of the two. It is tempting to read $P$ as the weight of the
+# rock above, and the vertical stress is indeed that weight, $W$, whatever happens
+# sideways, because the surface is free. But the horizontal stress is not. Pull, and
+# it drops below $W$ until the rock breaks. Push, and it rises above $W$. The mean
+# moves with it, by half the difference:
 #
-# That is not a subtle prediction, but it is a real one, and it is worth making
-# before looking.
+# $$P = W \mp \tfrac12\Delta\sigma .$$
+#
+# Pulling takes the pressure off the fault that is about to form, and pushing adds
+# to it. Put the second line into the first and solve for the stress:
+#
+# $$\Delta\sigma = \frac{2\,(C\cos\phi + W\sin\phi)}{1 \pm \sin\phi}\qquad
+#   \begin{cases}+ & \text{pulled}\\ - & \text{pushed}\end{cases}$$
+#
+# With 30° of friction the two denominators are 1.5 and 0.5. **The same rock is three
+# times as strong pushed as it is pulled**, as Sibson (1974) worked out for faults.
+# Rock that creeps does not care: its strength depends on temperature and speed.
+#
+# All of this is known before any model runs, which makes it a good test for one.
+# Two of the four models below have no weak patch and no weakening, so that the
+# plate deforms evenly, and their first step can be compared with the formula depth
+# by depth.
 
 # %%
-res = {m: run(m) for m in ("shortening", "extension")}
-print(f"{'':>12} {'steps':>12} {'strain %':>9} {'W50':>7} {'peak':>6} {'topography (km)':>22}")
-for m, r in res.items():
-    done = f"{r['steps_completed']}/{r['steps_requested']}"
-    pct = 100 * r["steps_completed"] * r["dt_max"]
-    lo, hi = r["topography_km"]
-    print(f"{m:>12} {done:>12} {pct:>9.1f} {r['w50']:>7} {r['strain_max_final']:>6.2f} "
-          f"{lo:>+10.1f} to {hi:>+7.1f}")
+MODEL = dict(base="open", width_km=400, ny=NY, crust_km=CRUST_KM, dt_max=DT, steps=STEPS)
+even = dict(nx=NX // 2, seed_mode="random", seed_amp=0, weakest=1, keep=[1])
+patch = dict(nx=NX, seed_mode="centre", seed_km=10)
+runs = launch.launch_all(DRIVER, {
+    "rift": dict(mode="extension", **patch),
+    "mountain belt": dict(mode="shortening", **patch),
+    "evenly pulled": dict(mode="extension", **even),
+    "evenly pushed": dict(mode="shortening", **even),
+}, **MODEL)
+assert all(r.result["failure"] is None for r in runs.values())
+
+z = np.linspace(0.0, 100.0, 2001)
+column = LI.scaled_column(CRUST_KM)
+geotherm = LI.geotherm(z, column,
+                       surface_heat_flow=LI.heat_flow_for_base_temperature(1613.0, column))
+
+
+def strength(way, layers=column, T=geotherm, zone_km=400.0, plastic_strain=0.0):
+    """The strength envelope of a column that is pulled or pushed."""
+    return LI.strength_envelope(z, strain_rate=RATE * 400.0 / zone_km, column=layers,
+                                temperature=T, plastic_strain=plastic_strain,
+                                damper=DAMPER, mode=WAYS[way][0])
+
+
+def force(envelope):
+    """The area under it: force per metre along strike, TN/m."""
+    return np.trapezoid(envelope["strength_MPa"], z) * 1e6 * 1e3 / 1e12
+
 
 # %%
-fig, ax = plt.subplots(figsize=(11, 3.4))
-for m, c in (("shortening", "C3"), ("extension", "C0")):
-    d = np.load(f"t13_{m}.npz")
-    ax.plot(d["x_km"], d["topography_km"], c, lw=2, label=m)
-ax.axhline(0, color="k", lw=0.8)
-ax.axvline(100, color="0.6", ls=":", lw=1)
-ax.set(xlabel="distance (km)", ylabel="surface displacement (km)",
-       title="One sign, two topographies")
-ax.legend(fontsize=9)
-ax.grid(alpha=0.3)
-fig.tight_layout()
-plt.show()
-
-# %% [markdown]
-# A mountain and a basin, from the same model.
-#
-# **Read the relief, not the absolute height** — the same caveat as T11, and for
-# the same reason. $\eta$ is the time-integral of the normal velocity at the top,
-# and the box must take in through its walls whatever the boundary condition
-# dictates, so the *mean* displacement is bookkeeping for material transport. The
-# axis-to-far-field difference is the part the physics sets.
-#
-# Even that is too large: about 18 km of relief where a real orogen manages five.
-# The missing ingredient is **erosion**. A real wedge grows until removal at the
-# surface balances accretion at depth; this one has no removal term at all, so it
-# simply keeps growing.
-#
-# ## 2. Where the deformation goes
-
-# %%
-fig, ax = plt.subplots(1, 2, figsize=(12, 3.6))
-for k, (m, c) in enumerate((("shortening", "C3"), ("extension", "C0"))):
-    d = np.load(f"t13_{m}.npz")
-    col = np.maximum(d["strain"], 0).sum(axis=0)
-    ax[0].plot(d["x_km"], col / col.max(), c, lw=2, label=m)
-    j = int(np.argmin(np.abs(d["x_km"] - 100)))
-    ax[1].plot(d["strain"][:, j], d["depth_km"], c, lw=2, label=m)
-ax[0].set(xlabel="distance (km)", ylabel="column strain (normalised)",
-          title="across the domain")
-ax[1].set(xlabel="plastic strain", ylabel="depth (km)", title="down the axis")
-ax[1].invert_yaxis()
+fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.8), sharey=True)
+print(f"{'':>8} {'stress at 10 km (MPa)':>24} {'force (TN/m)':>22}")
+print(f"{'':>8} {'formula':>13} {'model':>10} {'formula':>13} {'model':>8}")
+at_10, total = {}, {}
+for way, colour in COLOUR.items():
+    first = runs[f"evenly {way}"].states[1]
+    depth = first["depth_km"]
+    stress = (4.0 * first["viscosity"] * first["strain_rate"]).mean(axis=1) / 1e6
+    extra = (first["total_pressure"].mean(axis=1) - LI.lithostatic_pressure(depth, column)) / 1e6
+    env, sign = strength(way), WAYS[way][1]
+    ax[0].plot(env["strength_MPa"], z, colour, lw=1.6, label=way)
+    ax[0].plot(stress[2::4], depth[2::4], "o", color=colour, ms=4, mfc="white")
+    ax[1].plot(sign * env["strength_MPa"] / 2, z, colour, lw=1.6)
+    ax[1].plot(extra[2::4], depth[2::4], "o", color=colour, ms=4, mfc="white")
+    at_10[way] = np.interp(10, z, env["strength_MPa"]), np.interp(10, depth, stress)
+    total[way] = force(env), abs(runs[f"evenly {way}"].steps[0]["force_tn_m"])
+    print(f"{way:>8} {at_10[way][0]:13.0f} {at_10[way][1]:10.0f} "
+          f"{total[way][0]:13.1f} {total[way][1]:8.1f}")
 for a in ax:
-    a.legend(fontsize=9)
+    a.set_ylim(100, 0)
     a.grid(alpha=0.3)
-for b in (CRUST_KM / 2, CRUST_KM):
-    ax[1].axhline(b, color="0.7", lw=0.8)
-fig.tight_layout()
-plt.show()
+    for interface in (CRUST_KM / 2, CRUST_KM):
+        a.axhline(interface, color="0.6", lw=0.8)
+ax[0].set(xlabel="stress (MPa)", ylabel="depth (km)", xlim=(0, None))
+ax[1].set(xlabel="pressure minus weight of the rock above (MPa)")
+ax[0].legend(fontsize=8, frameon=False, loc="lower right")
+plotting.letter(ax, ["strength", "pressure"])
+plotting.finish(fig)
 
-# %%
-for m in ("shortening", "extension"):
-    d = np.load(f"t13_{m}.npz")
-    z, j = d["depth_km"], int(np.argmin(np.abs(d["x_km"] - 100)))
-    prof = d["strain"][:, j]
-    deep = z[np.max(np.nonzero(prof > 0.5)[0])] if (prof > 0.5).any() else float("nan")
-    col = np.maximum(d["strain"], 0).sum(axis=0)
-    print(f"{m:>12}: deformation reaches {deep:5.1f} km depth; "
-          f"column strain at the walls {col[0] / col.max():.3f} / {col[-1] / col.max():.3f}")
+for formula, model in at_10.values():
+    assert abs(model / formula - 1.0) < 0.03
+assert 2.8 < at_10["pushed"][1] / at_10["pulled"][1] < 3.1
+assert all(abs(model / formula - 1.0) < 0.10 for formula, model in total.values())
 
 # %% [markdown]
-# Both localise on the seed, and both fall to a few percent at the walls — neither
-# is diffuse.
+# Lines are the formula, circles the model. They part only at the corners. The model
+# blends one layer into the next over a cell, and the pressure that presses on its
+# faults is an average over 3 km (T10, section 5). In (b) the pressure leaves the
+# weight of the rock by exactly half of the stress in (a), down where the pull is on
+# and up where the push is. Schmalholz et al. (2014) work out
+# what this means for a whole mountain belt.
 #
-# The difference is in depth, and it is real but modest: shortening stops
-# essentially at the Moho (35.4 km, against a 35 km crust) while extension carries
-# deformation about five kilometres into the mantle lithosphere. Do not oversell
-# that gap — it is one or two cells at this resolution — but the sign of it is
-# what the layer geometry predicts. Shortening **thickens** the crust, pushing the
-# strong mantle lithosphere further from the deforming zone; extension **thins**
-# it, drawing the mantle lithosphere up towards it.
+# Added up over depth, the plate as a whole is a little more than twice as strong
+# pushed as pulled. It is not three times, because part of it creeps.
 #
-# The structure at the axis is a **doubly-vergent pop-up**: conjugate thrusts
-# rooted at depth and converging upward, the crustal-scale version of what
-# a bivergent orogen produces when convergence is symmetric and there is no
-# preferred subduction polarity.
+# ## 2. A plate that thickens, a plate that thins
+#
+# The two even models went on for eight million years. Nothing weakens in them and
+# nothing localises, so one might expect the force to stay as it is. But pulling
+# thins the plate, and pushing thickens it. More cold rock stands in the way then,
+# and it is stronger too, because it lies deeper. For the layers that break, twice
+# the thickness means four times the force.
+#
+# This can be worked out from the envelope as well. Stretch or squeeze the column
+# evenly, carry the temperatures along with the rock, and take the area again.
 
 # %%
-d = np.load("t13_shortening.npz")
-fig = plotting.field_panel(
-    d["strain"], d["x_km"], d["depth_km"], kind="strain_rate",
-    title="Shortening: accumulated plastic strain",
-    label="plastic strain", vx=d["vx"], vz=d["vz"], every=40, width_cm=17.0,
-)
+def deformed(way, myr):
+    """The column and its temperature after `myr` of even deformation, without conduction."""
+    thicker = np.exp(WAYS[way][1] * RATE * myr * 1e6 * YEAR)
+    layers = tuple(replace(layer, thickness_km=layer.thickness_km * thicker) for layer in column)
+    return layers, np.interp(z / thicker, z, geotherm)
+
+
+time = np.array([s["time_myr"] for s in runs["rift"].steps])
+pull = {name: np.array([abs(s["force_tn_m"]) for s in r.steps]) for name, r in runs.items()}
+print(f"force after {time[-1]:.0f} Myr, compared with the start")
+for way in WAYS:
+    estimate = force(strength(way, *deformed(way, time[-1]))) / force(strength(way))
+    model = pull[f"evenly {way}"][-1] / pull[f"evenly {way}"][0]
+    print(f"  {way}: {100 * (estimate - 1):+5.0f} % from the thickness alone, "
+          f"{100 * (model - 1):+5.0f} % in the model")
+    assert 0.0 < (model - 1.0) / (estimate - 1.0) <= 1.0        # conduction gives some of it back
+    assert abs(model - estimate) < 0.05
+
+# %% [markdown]
+# The model gives nearly the same numbers, a little closer to zero. That is
+# conduction at work. Pushing carries cold rock down, where it warms up again and
+# loses some of its strength, and pulling brings warm rock up, where it cools.
+#
+# So geometry alone makes a stretched plate easier to stretch and a squeezed plate
+# harder to squeeze. Now for the other thing that changes the force.
+#
+# ## 3. A rift runs away, a mountain belt does not
+#
+# The other two models have T11's weak patch in the middle and rock that weakens as
+# it strains.
+
+# %%
+panels = [(runs["rift"].fields, "a  pulled, 8 Myr"), (runs["mountain belt"].fields, "b  pushed, 8 Myr")]
+
+
+def interfaces(fig, i):
+    """Draw the base of the upper crust and the Moho on panel i."""
+    s = panels[i][0]
+    for key in ("upper_km", "moho_km"):
+        fig.plot(x=s["x_km"], y=s[key], pen="0.8p,white")
+
+
+x, depth = panels[0][0]["x_km"], panels[0][0]["depth_km"]
+fig = plotting.field_stack(
+    [np.log10(s["strain_rate"]) for s, _ in panels], x, depth,
+    stamps=[t for _, t in panels], kind="strain_rate", series=[-16.5, -14.3, 0.05],
+    each=interfaces, label="log@-10@- strain rate", unit="1/s", width_cm=16.0)
 fig.show()
 
+# %%
+fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
+for name, way in (("rift", "pulled"), ("mountain belt", "pushed")):
+    ax[0].plot(time, pull[name], COLOUR[way], lw=1.8, label=name)
+    ax[0].plot(time, pull[f"evenly {way}"], COLOUR[way], lw=1.4, ls="--", label=f"evenly {way}")
+    ax[1].plot(time, [s["half_width_km"] for s in runs[name].steps], COLOUR[way], lw=1.8)
+ax[0].set(xlabel="time (Myr)", ylabel="force (TN/m)", xlim=(0, time[-1]), ylim=(0, 82))
+ax[1].set(xlabel="time (Myr)", ylabel="width that takes up half\nof the deformation (km)",
+          xlim=(0, time[-1]), ylim=(0, 40))
+ax[0].legend(fontsize=8, frameon=False, ncols=2, loc="upper left")
+for a in ax:
+    a.grid(alpha=0.3)
+plotting.letter(ax)
+plotting.finish(fig)
+
+
+def share(name, whole_depth):
+    """Part of the deformation (%) that the 100 km in the middle take up."""
+    f = runs[name].fields
+    v = np.trapezoid(f["vx"], f["depth_km"], axis=0) if whole_depth else f["vx"][0]
+    left, right = np.interp([150.0, 250.0], f["x_km"], v)
+    return 100.0 * (right - left) / (v[-1] - v[0])
+
+
+print(f"{'':>14} {'force (TN/m)':>18} {'':>8} {'taken up by the middle 100 km':>32}")
+print(f"{'':>14} {'first step':>10} {'8 Myr':>7} {'change':>8} {'at the surface':>18} {'whole depth':>13}")
+for name, r in runs.items():
+    print(f"{name:>14} {pull[name][0]:10.1f} {pull[name][-1]:7.1f} "
+          f"{100 * (pull[name][-1] / pull[name][0] - 1):+6.0f} % "
+          f"{share(name, False):16.0f} % {share(name, True):11.0f} %")
+assert pull["rift"][-1] < 0.6 * pull["rift"][0]
+assert pull["mountain belt"][-1] > 1.05 * pull["mountain belt"][0]
+assert share("rift", True) > 80 and share("mountain belt", True) < 45
+
 # %% [markdown]
-# ## 3. Extension is the harder direction, and now it is quantitative
+# Both plates break in the middle, along shear zones that dip towards each other. In
+# both of them the broken rock weakens to a quarter of its strength. From there they
+# go separate ways.
 #
-# T09 measured this as an iteration count: 34 Picard iterations for extension
-# against 18 for shortening, at identical resolution and tolerance, because in
-# shortening rising pressure raises the yield stress and pushes material back
-# towards the ductile branch, while in extension the feedback runs the other way.
+# In the rift, weakening and thinning pull in the same direction. The plate is weaker
+# there and thinner there, both make the next kilometre cheaper, and after eight
+# million years the force has fallen to little more than half. The rift takes over
+# everything: at the surface, the plate outside the middle hundred kilometres has
+# stopped deforming.
 #
-# With the full machinery the same asymmetry shows up as something harder than a
-# cost — **a limit on how far the experiment can go at all.** Look at the steps
-# column in section 1: shortening completes all forty, extension stops at
-# twenty-three.
+# In the mountain belt the two are opposed. The rock weakens and there is more and
+# more of it, with a growing weight of mountains on top. The force is lower than
+# in the evenly pushed plate, so the patch does make a difference, but it goes *up*,
+# through all of the 40 km that the walls move. The belt takes most of the
+# shortening at the surface and only a third of it over the whole depth. The rest of
+# the plate goes on being shortened.
+#
+# That is a general rule. **Deformation stays where it is as long as the force it
+# needs keeps falling, and looks for another place when the force rises.** Buck (1991)
+# used it to tell narrow rifts from wide ones, and Molnar & Lyon-Caen (1988) to
+# explain plateaux: a mountain range grows higher until going higher costs more than
+# going wider, and then it goes wider. It is one reason why continents come apart
+# along lines and come together over regions.
+#
+# ## 4. What the belt looks like
 
 # %%
-for m, r in res.items():
-    print(f"{m:>12}: {r['steps_completed']:>2}/{r['steps_requested']} steps, "
-          f"{100 * r['steps_completed'] * r['dt_max']:>4.1f}% strain, "
-          f"psi excursion {r['level_set_excursion']:.4f}")
-    if r["failure"]:
-        print(f"{'':>14}{r['failure'][:96]}")
+fig, ax = plt.subplots(2, 1, figsize=(8.5, 5.4), sharex=True)
+for name, way in (("rift", "pulled"), ("mountain belt", "pushed")):
+    f = runs[name].fields
+    ax[0].plot(f["x_km"], f["topography_km"], COLOUR[way], lw=1.7, label=name)
+    ax[1].plot(f["x_km"], f["moho_km"], COLOUR[way], lw=1.7)
+ax[0].axhline(0.0, color="k", lw=0.6)
+ax[1].axhline(CRUST_KM, color="k", lw=0.6)
+ax[0].set(ylabel="surface (km)", xlim=(0, 400))
+ax[1].set(xlabel="distance (km)", ylabel="depth of the Moho (km)", ylim=(56, 18))
+ax[0].legend(fontsize=8, frameon=False, loc="lower left")
+for a in ax:
+    a.grid(alpha=0.3)
+plotting.letter(ax)
+plotting.finish(fig)
+
+belt, rift = runs["mountain belt"].fields, runs["rift"].fields
+crest = belt["topography_km"].max()
+root = belt["moho_km"].max() - CRUST_KM
+print(f"mountain belt: crest {crest:.1f} km, deepest trough {belt['topography_km'].min():.1f} km, "
+      f"root {root:.0f} km below the old Moho")
+print(f"         rift: basin {rift['topography_km'].min():.1f} km, shoulders {rift['topography_km'].max():.1f} km, "
+      f"Moho {CRUST_KM - rift['moho_km'].min():.0f} km above the old one")
+trough = np.argmin(belt["topography_km"])
+print(f"crust under that trough: {belt['moho_km'][trough] + belt['topography_km'][trough]:.0f} km thick")
+assert crest > 3.0 and root > 2.5 * crest
+assert belt["moho_km"][trough] + belt["topography_km"][trough] > CRUST_KM + 2.0
 
 # %% [markdown]
-# Extension trips the conservative-level-set invariant from T10; shortening never
-# comes close.
+# The belt has a crest, and under it a root three times as deep. That is what a crust
+# does that floats: most of the new thickness goes down. Beside the crest lie two
+# troughs, and they are odd: the crust under them has got thicker, and the surface
+# is kilometres lower than it was. The plate is bent there by the load in its middle,
+# and beyond the troughs it rises in two broad swells. T17 takes that apart.
 #
-# The reason is geometric, and once seen it is obvious. T10 established that the
-# level-set description fails when a layer thins to about three or four cells.
-# **Extension thins layers — it walks towards that limit. Shortening thickens
-# them — it walks away from it.** The two experiments differ by a sign, and that
-# sign decides whether the numerics get harder or easier as the model runs.
+# ## 5. Who can pay for this?
 #
-# This is worth carrying beyond rifting. When a method has a resolution floor tied
-# to a feature size, the *direction* of the deformation determines whether time
-# improves your situation or degrades it, and a symmetric-looking pair of
-# experiments can have wildly asymmetric cost.
+# The walls of a model push as hard as it takes. Plates cannot. The largest load they
+# carry today is Tibet, and the force between that plateau and the lowlands around it
+# is about 7 TN/m (Schmalholz et al., 2014). The belt of this notebook needs eight
+# times as much.
+#
+# T12 found that the temperature of the Moho decides about the style of a rift. It
+# decides about the price as well. Work it out for 35 km of crust at different Moho
+# temperatures, once for a plate that is shortened evenly and once for a belt 20 km
+# wide whose rock has weakened as far as it can.
+
+# %%
+AVAILABLE = 7.0                                     # TN/m, what holds up Tibet
+moho_c = np.arange(450, 901, 25)
+price = {}
+for way in WAYS:
+    for name, zone, strain in (("evenly", 400.0, 0.0), ("in one zone", 20.0, 1.5)):
+        price[way, name] = np.array([
+            force(strength(way, T=LI.plate_geotherm(z, t + 273.15, column)[0],
+                           zone_km=zone, plastic_strain=strain)) for t in moho_c])
+
+fig, a = plt.subplots(figsize=(7.8, 4.4))
+for (way, name), f in price.items():
+    a.semilogy(moho_c, f, COLOUR[way], ls="--" if name == "evenly" else "-", lw=1.7,
+               label=f"{way} {name}")
+a.axhline(AVAILABLE, color="k", lw=1.2, ls=":")
+a.text(455, AVAILABLE * 0.9, "around Tibet", fontsize=9, va="top")
+a.set(xlabel="temperature at the Moho (°C)", ylabel="force (TN/m)", xlim=(450, 900), ylim=(2, 130))
+a.set_yticks([2, 5, 10, 20, 50, 100], labels=["2", "5", "10", "20", "50", "100"])
+a.grid(alpha=0.3, which="both")
+a.legend(fontsize=8, frameon=False, loc="upper right")
+plotting.finish(fig)
+
+print(f"{'Moho':>8} {'pushed evenly':>15} {'pushed in one zone':>20}   (TN/m)")
+for t in (450, 550, 650, 750, 850):
+    i = int(np.where(moho_c == t)[0][0])
+    print(f"{t:5d} °C {price['pushed', 'evenly'][i]:15.1f} {price['pushed', 'in one zone'][i]:20.1f}")
+enough = np.interp(-AVAILABLE, -price["pushed", "in one zone"], moho_c)
+print(f"\n{AVAILABLE:.0f} TN/m shortens a plate whose Moho is hotter than about {enough:.0f} °C")
+assert 700 < enough < 820
+assert price["pushed", "in one zone"][0] > 4 * AVAILABLE
 
 # %% [markdown]
-# ## 4. What this is not: a critical-taper wedge
+# A craton, with its Moho near 450 °C, is out of reach by a factor of four even if it
+# has a ready-made weak zone, and by a factor of fourteen if it has none. That is why
+# cratons are old. What plates can shorten is hot lithosphere. Hyndman (2019) puts the
+# Moho of the regions behind subduction zones at 800 to 850 °C, against about 450 °C
+# in stable continents, and argues that most mountain belts are made out of the
+# former. When two continents collide, one of them usually brings such a region with
+# it, because a subduction zone is what closed the ocean between them.
 #
-# The obvious next thing to ask of a shortening model is **critical taper** — the
-# Davis, Suppe & Dahlen result that a Coulomb wedge self-organises to a surface
-# slope set by the ratio of basal to internal friction, and that the whole wedge
-# fails when it is subcritical.
+# So the last word goes to temperature again. T18 builds mountains on lithosphere
+# from cold to hot and looks at what comes out.
 #
-# This model does not produce one, and the reason is the setup rather than the
-# physics. A taper needs three things it does not have:
-#
-# 1. a **basal décollement** — a weak layer the wedge slides along, rather than a
-#    free-slip boundary with the same friction as everything else;
-# 2. a **backstop** — a rigid buttress at one end;
-# 3. a **one-sided feed** — material delivered from one side onto a stationary
-#    plate, rather than symmetric convergence from both.
-#
-# Symmetric convergence with a seed at the centre gives a bivergent pop-up, which
-# is a real structure and a different one. The measured surface profile confirms
-# it: a narrow high at the axis inside a broad depression, with the far field
-# elevated by the material being fed in — not a wedge tapering away from a
-# backstop.
-#
-# Building the taper case is a change of geometry rather than of physics, and all
-# three ingredients are expressible in what this driver already does: a
-# low-friction layer through `material_field`, a velocity boundary condition on
-# part of the base for the conveyor, and a strong-viscosity region for the
-# backstop. It is a good next project and is deliberately not attempted here.
-
-# %% [markdown]
-# ## 5. Where Part 3 ends up
-#
-# | | T09 | T10 | T11 | T12 | T13 |
-# |---|---|---|---|---|---|
-# | visco-plastic rheology | yes | yes | yes | yes | yes |
-# | time-dependent, strain weakening | — | yes | yes | yes | yes |
-# | evolving topography | — | — | yes | yes | yes |
-# | evolving temperature | — | — | — | yes | yes |
-# | both signs, fully coupled | — | — | — | — | **yes** |
-#
-# The suite now runs a lithospheric deformation model with advected layered
-# materials, accumulated plastic strain, strain weakening, a solved geotherm and a
-# deformable surface, in extension and in shortening, with invariants that stop it
-# when the material description stops meaning anything.
-#
-# What it does not do is reach the large finite strains at which the interesting
-# classification problems live — rifting modes (T12), critical taper (this
-# notebook). Both are blocked by the same thing: the level-set representational
-# ceiling at 15–25% strain on a 2 km mesh. That is the honest edge of this suite,
-# and it is a resolution problem rather than a physics one.
-
-# %% [markdown]
 # ## Extend this
 #
-# * Add an erosion term — remove material above a threshold elevation each step — and see whether the relief settles instead of growing without bound.
-# * Build the critical-taper setup from section 4 and measure the surface slope against the Davis–Suppe–Dahlen prediction. Start with a basal friction angle well below the internal one.
-# * Push shortening past 16%. How far does it get before *its* invariant fires, and does the failure look like extension's?
-# * Compare the depth extent of deformation as a function of crustal thickness in shortening. Does a thick, hot crust decouple in shortening the way T12 expected it to in extension?
-# * Run shortening with distributed noise instead of a centred seed (T12's `--seed-mode random`). Does it select a single pop-up, or several?
+# * Hold the temperatures where they are in the two even models (`no_thermal=True`).
+#   Does the plate still get harder to push as it thickens? What brings the extra
+#   strength, the rock or the cold it carries down?
+# * Let the belt run for 80 steps. Its force passes through a maximum. Compare the
+#   fields before and after: what has taken the place of strong mantle?
+# * Halve the friction of every layer in the formula
+#   (`replace(layer, friction_deg=15.0)`). How much stronger is pushed rock than pulled
+#   rock then, and where does the curve of section 5 meet the line?
+# * Repeat section 3 with a hot plate (`moho_c=750`), whose forces are ones that plates
+#   can supply. Is the rift still one rift, and the belt one belt?
+#
+# **Next:** Part 4 leaves the lithosphere for the mantle under it. Mountains come back
+# in Part 5.
+#
+# ## References
+#
+# Buck, W. R. (1991). Modes of continental lithospheric extension. *Journal of
+# Geophysical Research*, 96(B12), 20161–20178. https://doi.org/10.1029/91JB01485
+#
+# Hyndman, R. D. (2019). Mountain building orogeny in precollision hot backarcs: North
+# American Cordillera, India-Tibet, and Grenville Province. *Journal of Geophysical
+# Research: Solid Earth*, 124(2), 2057–2079. https://doi.org/10.1029/2018JB016697
+#
+# Molnar, P., & Lyon-Caen, H. (1988). Some simple physical aspects of the support,
+# structure, and evolution of mountain belts. In *Processes in Continental Lithospheric
+# Deformation* (Geological Society of America Special Paper 218, pp. 179–208).
+# https://doi.org/10.1130/SPE218-p179
+#
+# Schmalholz, S. M., Medvedev, S., Lechmann, S. M., & Podladchikov, Y. (2014).
+# Relationship between tectonic overpressure, deviatoric stress, driving force,
+# isostasy and gravitational potential energy. *Geophysical Journal International*,
+# 197(2), 680–696. https://doi.org/10.1093/gji/ggu040
+#
+# Sibson, R. H. (1974). Frictional constraints on thrust, wrench and normal faults.
+# *Nature*, 249, 542–544. https://doi.org/10.1038/249542a0

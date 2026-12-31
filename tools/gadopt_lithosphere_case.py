@@ -4,8 +4,8 @@ Lithospheric shortening and extension, after Spiegelman, May & Wilson (2016).
 
 This is G-ADOPT's `Drucker_Prager` demo with one thing changed: the sign of the
 horizontal boundary velocity. That single flip turns the canonical shear-band
-*shortening* benchmark into a *rifting* model, which is the point notebooks T13
-and T14 are built on.
+*shortening* benchmark into a *rifting* model, which is what notebook T09 is
+built on.
 
     left  ux = +1, right ux = -1   ->  material driven inward   ->  SHORTENING
     left  ux = -1, right ux = +1   ->  material driven outward  ->  EXTENSION
@@ -21,41 +21,53 @@ Physics, unchanged from the benchmark:
 The problem is *instantaneous*: one nonlinear Stokes solve, no timestepping.
 That is what makes it cheap enough to teach with.
 
-Solve strategy is the benchmark's, and is the reason the demo exists: Newton
-alone does not converge from a cold start, so we do an isoviscous Picard warm-up
-(the strain-rate invariant is zero at u=0, which would divide by zero), then
-Picard iterations, then Newton to polish.
+The solve is the benchmark's three-stage one: an isoviscous solve, because at
+u = 0 the strain-rate invariant is zero and the plastic viscosity divides by it;
+then Picard iterations, which converge slowly from anywhere; then Newton, which
+converges fast from nearby.
 
-Usage:
-    python3 gadopt_lithosphere_case.py --mode extension --nx 128 --ny 64
+    python3 tools/gadopt_lithosphere_case.py --mode extension --nx 128
 """
 
 import argparse
 import json
+import os
+import sys
 import time
 
 import numpy as np
-from gadopt import *
+
+# PETSc reads `sys.argv` when it is imported and complains about flags it does
+# not know, so ours are hidden from it meanwhile. G-ADOPT announces every solve
+# at its default log level.
+_ARGV = sys.argv[:]
+sys.argv = sys.argv[:1]
+os.environ.setdefault("GADOPT_LOGLEVEL", "WARNING")
+from gadopt import *  # noqa: E402,F403
+from pyop2 import op2  # noqa: E402
+sys.argv = _ARGV
 
 
-def build(mode, nx, ny, visc_floor=1e21, notch_km=5.0):
+def build(mode, nx, ny, visc_floor=1e21, notch_km=5.0, dynamic_pressure=1.0,
+          strong_viscosity=1e23):
     H = 30e3
     year = 86400 * 365
     U0 = Constant(5e-3 / year)
     mu0 = 1e22
-    mu1 = Constant(1e23 / mu0)          # strong upper layer
+    mu1 = Constant(strong_viscosity / mu0)    # strong upper layer
     mu2 = Constant(1e21 / mu0)          # weak substrate
     # Floor on the yielded viscosity inside the strong layer. The benchmark
-    # sets this equal to the substrate viscosity; it is exposed here because it
-    # is the model's only regularisation, and therefore the only thing setting
-    # the width of a shear band. See the `--visc-floor` experiment in T09.
+    # sets this equal to the substrate viscosity. It is exposed so that T09 can
+    # lower it and show that it never binds.
     mu_floor = Constant(visc_floor / mu0)
 
     g = Constant(9.81)
     rho0 = Constant(2700)
     phi = Constant(30 / 180 * pi)       # friction angle
     C = Constant(1e8 / (mu0 * U0 / H))  # cohesion
-    A, B, alpha = Constant(C * cos(phi)), Constant(sin(phi)), Constant(1)
+    # alpha weights the dynamic pressure in the yield stress: 1 is
+    # Drucker-Prager, 0 leaves a yield stress that depends on depth alone.
+    A, B, alpha = Constant(C * cos(phi)), Constant(sin(phi)), Constant(dynamic_pressure)
 
     mesh = RectangleMesh(nx, ny, 4, 1, quadrilateral=True)
     mesh.cartesian = True
@@ -122,8 +134,14 @@ def build(mode, nx, ny, visc_floor=1e21, notch_km=5.0):
 
 
 def solve(m, picard_iters=50, tol=1e-5):
+    """Isoviscous solve, up to ``picard_iters`` Picard steps, then Newton.
+
+    The Picard loop stops early once the velocity changes by less than ``tol``
+    in the L2 norm. T09 measures how many of its steps are worth taking. Returns
+    a summary, and the change of the velocity in each Picard step.
+    """
     z, zp, switch = m["z"], m["z_picard"], m["switch"]
-    u, p = m["u"], m["p"]
+    u = m["u"]
 
     t0 = time.perf_counter()
     switch.assign(0.0)          # isoviscous warm-up: epsii = 0 at u = 0
@@ -150,37 +168,31 @@ def solve(m, picard_iters=50, tol=1e-5):
 
     return dict(picard_iterations=len(hist), picard_seconds=round(picard_time, 2),
                 newton_converged=converged, newton_seconds=round(newton_time, 2),
-                final_du=float(hist[-1]) if hist else None)
+                newton_iterations=int(m["newton"].solver.snes.getIterationNumber()),
+                ), [dict(step=i, change=float(du)) for i, du in enumerate(hist)]
 
 
 def sample(m, n=None):
     """Sample onto a regular grid for pyGMT. Returns non-dimensional fields.
 
-    Three things here are not incidental.
-
-    **The sampling grid follows the mesh.** A fixed export grid is a trap in a
-    localisation problem: refine the mesh, the band narrows, and a grid that
-    does not refine with it starts stepping over the peak. Measured on a fixed
-    321x81 grid, the peak strain-rate invariant of this benchmark went 2.93 ->
-    3.41 -> 4.92 -> 3.78 for nx = 64, 128, 192, 256 -- the fall at the end is
-    the sampler missing the ridge, not the model relaxing. The grid below is
-    tied to the mesh, and `strain_rate_max_nodal` in the RESULT line is taken
-    from the finite-element nodes directly, with no sampling grid at all.
+    **The sampling grid follows the mesh**, two points to an element along each
+    axis. A shear band narrows as the mesh is refined, and a grid that did not
+    refine with it would step over the band's crest.
 
     **Export through CG1, not CG2.** The strain-rate invariant and the effective
     viscosity both have ridges a couple of elements wide, and a quadratic
     interpolant through a ridge overshoots on one side and undershoots on the
-    other. Sampled from CG2 this run reported a minimum strain-rate invariant of
-    -0.385 against a maximum of 4.2 -- a quantity that is a square root, and so
-    cannot be negative -- and a minimum viscosity of 0.084 where the substrate
-    floor is exactly 0.1. Neither is a modelling error; both are the export
-    lying about the solution. CG1 cannot overshoot a monotone ridge in the same
-    way, and the residual clipping below is reported rather than silent.
+    other: it can return a negative strain-rate invariant, which is a square
+    root, and a viscosity below its own floor. A linear interpolant cannot
+    leave the range of the values at its nodes.
 
-    **One PointEvaluator for all three fields.** `Function.at` is deprecated,
-    and it also re-does the point location for every call. Locating 26,001
-    points once and reusing the map is both current API and several times
-    faster.
+    **At a corner, the mean over the cells that meet there.** Strain rate and
+    viscosity jump from one cell to the next, so a corner has as many values as
+    it has cells, and interpolation alone would keep the one written last. Both
+    vary by orders of magnitude, so it is their logarithms that are averaged.
+
+    **One PointEvaluator for all three fields**, so the points are located in
+    the mesh once.
     """
     if n is None:                       # two sample points per element, per axis
         n = (2 * m["nx"] + 1, 2 * m["ny"] + 1)
@@ -191,8 +203,14 @@ def sample(m, n=None):
     pts = np.column_stack([X.ravel(), Y.ravel()])
 
     Q = FunctionSpace(m["mesh"], "CG", 1)
-    eii = Function(Q).interpolate(m["epsii"])
-    visc = Function(Q).interpolate(m["eta"](m["epsii"], m["p"]))
+    cells = assemble(interpolate(Constant(1.0), Q, access=op2.INC))
+
+    def at_corners(expr):
+        total = assemble(interpolate(ln(max_value(expr, 1e-12)), Q, access=op2.INC))
+        return Function(Q).interpolate(exp(total / cells))
+
+    eii = at_corners(m["epsii"])
+    visc = at_corners(m["eta"](m["epsii"], m["p"]))
     uvec = m["z"].subfunctions[0]
 
     ev = PointEvaluator(m["mesh"], pts, tolerance=1e-8)
@@ -200,119 +218,124 @@ def sample(m, n=None):
     M = np.asarray(ev.evaluate(visc)).reshape(ny, nx)
     U = np.asarray(ev.evaluate(uvec)).reshape(ny, nx, 2)
 
-    # Report, then clip. A diagnostic that quietly repairs itself teaches the
-    # wrong lesson about how much to trust an exported field.
-    neg = int((E < 0).sum()) + int((M <= 0).sum())
-    if neg:
-        print(f"NOTE {neg} non-physical values from interpolation, clipped "
-              f"(eps_min={E.min():.3g}, eta_min={M.min():.3g})", flush=True)
-    E = np.maximum(E, 0.0)
-    M = np.maximum(M, 1e-6)
-
     return dict(x_km=xs * m["H"] / 1e3, depth_km=(1.0 - ys[::-1]) * m["H"] / 1e3,
                 strain_rate=E[::-1], viscosity=M[::-1],
-                vx=U[::-1, :, 0], vz=-U[::-1, :, 1],
-                strain_rate_max_nodal=float(eii.dat.data_ro.max()))
+                vx=U[::-1, :, 0], vz=-U[::-1, :, 1])
 
 
-def band_dip_deg(flds, zmin=2.0, zmax=7.5):
-    """Dip of the strain-rate ridge on the left side of the notch, in degrees.
+def band_crest(flds, zmin=4.0, zmax=16.0):
+    """The crest of the band left of the notch: ``(x_km, depth_km)`` arrays.
 
-    This is the quantity the Spiegelman, May & Wilson (2016) benchmark is
-    really about. Classical soil mechanics offers three candidate angles for a
-    Drucker-Prager band with friction angle phi and dilatancy angle psi:
-
-        Coulomb  45 - phi/2      = 30.0 deg   (phi = 30, the stress-based answer)
-        Roscoe   45 - psi/2      = 45.0 deg   (psi = 0, the kinematic answer)
-        Arthur   45 - (phi+psi)/4 = 37.5 deg  (the compromise)
-
-    A non-dilatant model has no reason to pick the Coulomb angle, and measuring
-    which one it does pick is a check on the *solution*, not on the code that
-    printed it. Unlike a max/median ratio, this number cannot be flattered by a
-    run in which nothing deforms.
+    In each row of the grid between two depths, the largest strain rate in the
+    left half of the box, placed between grid points by a parabola through the
+    three samples around it. With the default depths the crest is followed
+    through the strong layer, clear of the free surface and of the notch.
     """
     E, x, z = flds["strain_rate"], flds["x_km"], flds["depth_km"]
-    rows = np.where((z > zmin) & (z < zmax))[0]
-    if rows.size < 3:
+    left = x < 0.5 * (x[0] + x[-1])
+    xs, zs = [], []
+    for i in np.where((z >= zmin) & (z <= zmax))[0]:
+        j = int(np.argmax(np.where(left, E[i], -np.inf)))
+        shift = 0.0
+        if 0 < j < x.size - 1:
+            a, b, c = E[i, j - 1 : j + 2]
+            if a - 2.0 * b + c < 0:
+                shift = 0.5 * (a - c) / (a - 2.0 * b + c)
+        xs.append(x[j] + np.clip(shift, -1.0, 1.0) * (x[1] - x[0]))
+        zs.append(z[i])
+    return np.array(xs), np.array(zs)
+
+
+def band_dip_deg(flds, zmin=4.0, zmax=16.0):
+    """Mean dip of the left-hand band between two depths, in degrees.
+
+    From a straight line through the band's crest, fitted as distance against
+    depth, because the rows of the grid are what is sampled.
+    """
+    xs, zs = band_crest(flds, zmin, zmax)
+    if zs.size < 3:
         return None
-    # Restrict to the left half so the two conjugate bands are not mixed.
-    mask = x < 0.5 * (x[0] + x[-1])
-    pts = [(x[np.nanargmax(np.where(mask, E[i], -np.inf))], z[i]) for i in rows]
-    pts = np.asarray(pts)
-    slope = np.polyfit(pts[:, 0], pts[:, 1], 1)[0]
-    return round(float(np.degrees(np.arctan(abs(slope)))), 1)
+    slope = np.polyfit(zs, xs, 1)[0]                     # km sideways per km of depth
+    return round(float(np.degrees(np.arctan2(1.0, abs(slope)))), 1)
 
 
-def band_width_km(flds, depth_km=5.0):
-    """Full width at half maximum of the strain-rate ridge, in km.
+def band_profile(flds, depth_km=10.0):
+    """``(largest strain rate, full width at half maximum in km)`` of the band.
 
-    Taken across a horizontal profile through the strong layer.
-
-    It is worth being clear about what this number does and does not measure,
-    because the obvious expectation is wrong. Drucker-Prager plasticity is
-    usually described as having no length scale, so one expects the band to
-    thin towards the cell size. It does not: for nx = 64, 128, 192, 256 the
-    extension case gives 10.31, 9.38, 9.38, 9.38 km while the cell width falls
-    from 1.875 to 0.469 km. Nor is it the viscosity floor holding it open --
-    dropping the floor from 1e21 to 3e19 Pa s changes the answer not at all,
-    because the floor never binds.
-
-    What sets it is the *seed*. Widening the notch from 2.5 to 20 km widens the
-    band from 8.9 to 13.6 km and drops the peak strain rate from 5.31 to 3.45.
-    The reason is that this solve is instantaneous and the rheology has no
-    memory: nothing rewards a band for having formed, so there is no positive
-    feedback to drive it to collapse. Strain weakening -- which needs a
-    *time-dependent* model to accumulate anything to weaken on -- is what
-    supplies that feedback, and is where localisation stops being easy.
+    Both from the row of the grid at ``depth_km``, half way down the strong
+    layer. The half height is taken above the median strain rate of that row,
+    and the width is interpolated between grid points.
     """
     E, x, z = flds["strain_rate"], flds["x_km"], flds["depth_km"]
-    i = int(np.argmin(np.abs(z - depth_km)))
-    row = E[i]
-    half = x < 0.5 * (x[0] + x[-1])
-    j = int(np.nanargmax(np.where(half, row, -np.inf)))
-    peak, base = row[j], np.nanmedian(row)
-    if not np.isfinite(peak) or peak <= base:
-        return None
-    thr = base + 0.5 * (peak - base)
-    a = j
-    while a > 0 and row[a] > thr:
+    row = E[int(np.argmin(np.abs(z - depth_km)))]
+    left = x < 0.5 * (x[0] + x[-1])
+    j = int(np.argmax(np.where(left, row, -np.inf)))
+    base = float(np.median(row))
+    half = base + 0.5 * (row[j] - base)
+    a, b = j, j
+    while a > 0 and row[a] > half:
         a -= 1
-    b = j
-    while b < row.size - 1 and row[b] > thr:
+    while b < row.size - 1 and row[b] > half:
         b += 1
-    return round(float(x[b] - x[a]), 3)
+    if row[j] <= base or row[a] > half or row[b] > half:
+        return float(row[j]), None
+    xa = np.interp(half, [row[a], row[a + 1]], [x[a], x[a + 1]])
+    xb = np.interp(half, [row[b], row[b - 1]], [x[b], x[b - 1]])
+    return float(row[j]), float(xb - xa)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mode", choices=["shortening", "extension"], required=True)
-    ap.add_argument("--nx", type=int, default=128)
-    ap.add_argument("--ny", type=int, default=64)
+    ap.add_argument("--nx", type=int, default=128, help="cells across the box")
+    ap.add_argument("--ny", type=int, help="cells from top to bottom; by default half as many")
     ap.add_argument("--notch-km", type=float, default=5.0,
                     help="width of the seeding notch in km (benchmark value 5)")
     ap.add_argument("--visc-floor", type=float, default=1e21,
                     help="lower bound on yielded viscosity in the strong layer (Pa s)")
-    ap.add_argument("--out", default=None)
+    ap.add_argument("--picard-iters", type=int, default=50,
+                    help="most Picard steps to take before handing over to "
+                         "Newton; the loop stops sooner once it has converged")
+    ap.add_argument("--strong-viscosity", type=float, default=1e23,
+                    help="ductile viscosity of the strong layer, Pa s (the "
+                         "benchmark uses 1e23, 1e24 and 5e24)")
+    ap.add_argument("--dynamic-pressure", type=float, default=1.0,
+                    help="weight of the dynamic pressure in the yield stress "
+                         "(1: Drucker-Prager; 0: yield stress set by depth alone)")
+    ap.add_argument("--out", default="lithosphere.npz",
+                    help="where the fields go, sampled on a regular grid")
+    ap.add_argument("--history", help="write the record of the Picard steps to this JSON file")
     args = ap.parse_args()
+    args.ny = args.ny or args.nx // 2
 
     m = build(args.mode, args.nx, args.ny, visc_floor=args.visc_floor,
-              notch_km=args.notch_km)
-    res = solve(m)
+              notch_km=args.notch_km, dynamic_pressure=args.dynamic_pressure,
+              strong_viscosity=args.strong_viscosity)
+    res, steps = solve(m, picard_iters=args.picard_iters)
     res["mode"], res["nx"], res["ny"] = args.mode, args.nx, args.ny
 
     flds = sample(m)
-    out = args.out or f"lithosphere_{args.mode}.npz"
-    np.savez(out, **flds)
-    res["output"] = out
-    res["strain_rate_max"] = round(float(np.nanmax(flds["strain_rate"])), 4)
-    res["strain_rate_median"] = round(float(np.nanmedian(flds["strain_rate"])), 4)
-    res["peak_over_background"] = round(
-        float(np.nanmax(flds["strain_rate"]) / np.nanmedian(flds["strain_rate"])), 2)
-    res["strain_rate_max_nodal"] = round(float(flds["strain_rate_max_nodal"]), 4)
+    np.savez(args.out, **flds)
+    res["output"] = args.out
+    if args.history:
+        with open(args.history, "w", encoding="utf-8") as f:
+            json.dump(steps, f, indent=1)
+
+    E = flds["strain_rate"]
+    i, j = np.unravel_index(E.argmax(), E.shape)
+    band_max, band_width = band_profile(flds)
+    res["strain_rate_max"] = round(float(E.max()), 4)
+    res["strain_rate_max_at_km"] = [round(float(flds["x_km"][j]), 1),      # distance, depth
+                                    round(float(flds["depth_km"][i]), 1)]
+    res["strain_rate_median"] = round(float(np.median(E)), 4)
+    res["band_strain_rate"] = round(band_max, 4)
+    res["band_width_km"] = None if band_width is None else round(band_width, 2)
     res["band_dip_deg"] = band_dip_deg(flds)
-    res["band_width_km"] = band_width_km(flds)
     res["cell_width_km"] = round(120.0 / args.nx, 3)
     res["visc_floor"] = args.visc_floor
     res["notch_km"] = args.notch_km
+    res["dynamic_pressure"] = args.dynamic_pressure
+    res["strong_viscosity"] = args.strong_viscosity
 
     print("RESULT " + json.dumps(res), flush=True)

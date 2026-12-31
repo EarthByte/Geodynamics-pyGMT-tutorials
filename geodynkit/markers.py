@@ -43,12 +43,12 @@ class MarkerSet:
 
     @classmethod
     def regular(cls, lx, lz, nx_cells, nz_cells, per_cell=4, jitter=0.5, seed=0):
-        """Fill a box with ``per_cell**? `` markers per cell, randomly jittered.
+        """Fill a box with ``per_cell**2`` markers per cell, randomly jittered.
 
         ``per_cell`` is markers per cell **per direction**, so ``per_cell=4``
-        gives 16 markers per cell — a common choice. Jitter breaks the regular
-        lattice, which otherwise produces visible artefacts in the projection
-        back to the grid.
+        gives 16 markers per cell. ``jitter`` displaces each marker by up to
+        that fraction of half the lattice spacing, so that the regular lattice
+        does not line up with the regular grid.
         """
         rng = np.random.default_rng(seed)
         dx, dz = lx / nx_cells, lz / nz_cells

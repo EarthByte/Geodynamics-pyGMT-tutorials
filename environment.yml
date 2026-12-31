@@ -14,6 +14,9 @@ dependencies:
   - imageio               # animation frames
   - imageio-ffmpeg        # MP4 encoding
   - jupyterlab
+  - ipykernel !=7.0.*,!=7.1.*,!=7.2.*,!=7.3.*   # these releases can leave a new
+                         # kernel idle with its first cell unread; 7.4 and the
+                         # 6 series do not
   - ipywidgets
   - pytest
   - nbmake                # notebook CI with per-notebook runtime budgets

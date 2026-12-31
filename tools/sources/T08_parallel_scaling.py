@@ -1,266 +1,278 @@
 # %% [markdown]
-# # T08 — Parallelism, measured rather than assumed
+# # T08 — Faster models: the solver first, the cores second
 #
-# **Cluster C — Part 2, research-grade tools.**
+# **Part 2, research tools.**
 #
-# Everything so far has run on one core, and that was a deliberate choice: at the
-# sizes in this suite, one core is enough. Which raises the question this
-# notebook exists to answer — *when is it not?*
+# A laptop has several cores, and most of the models in this suite use one. Is that a
+# waste? This notebook measures it. It takes the convecting box of T07, times the solution of
+# the Stokes equations, and tries two ways of making it faster: a better algorithm, and
+# more cores.
 #
-# The honest answer turns out to be more interesting than "use more cores and it
-# goes faster". We will measure the same fixed amount of work on different
-# numbers of processes and find that doubling the cores buys nothing like double
-# the speed — and that **how much it buys depends on the size of the problem, not
-# on the number of cores**. Along the way we will find that a single timing is
-# not a measurement at all.
+# The algorithm wins by a wide margin. The right solver saves a factor of ten and more, a
+# second core about a factor of two at best, and on small models nothing. The cores are still
+# good for something, but it is not the first thing that comes to mind.
 #
 # ## Learning objectives
 #
-# 1. Explain what MPI actually does to a finite-element problem.
-# 2. Design a fair scaling experiment, and say why running to steady state ruins one.
-# 3. Measure speed-up and parallel efficiency, and read them honestly.
-# 4. Predict, from problem size, whether parallelism will help *before* you spend a grant on cores.
+# 1. Say what direct and iterative solvers do, and which of them suits a model in two or in
+#    three dimensions.
+# 2. Recognise when a matrix can be factorised once for a whole run.
+# 3. Design a timing experiment that measures the solver and nothing else.
+# 4. Predict from the number of unknowns whether MPI will help.
+# 5. Use several cores for several models.
 #
 # ## Prerequisites and runtime
 #
-# * T07. Requires the container (Firedrake + MPI).
-# * **Runtime: about 1 minute** at the default sizes.
+# * T07.
+# * Runs in
+#   [the container](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials#the-container). Close other programs: they are measured too.
+# * **Runtime: about 6 minutes** on two cores.
 
 # %%
 # === USER CONFIGURATION ===
-GRIDS = (32, 64)          # cells per side; the smaller is deliberately too small
-STEPS = 15                # fixed timestep count — the constant "amount of work"
-MAX_PROCS = 4             # capped further by the cores actually available
-REPEATS = 3               # a single timing is not a measurement; see section 4
+SQUARES = (16, 32, 64, 128)     # cells a side of the box in two dimensions ...
+CUBES = (4, 6, 8, 10, 12)       # ... and in three
+SECONDS = 1.0                   # each configuration is timed for this long, five steps at least
+MOST = 4                        # processes to try at most, if there are as many cores
 
 # %%
 import json
-import multiprocessing
 import os
 import subprocess
 import sys
-import time
 
 import numpy as np
 import matplotlib.pyplot as plt
+import psutil
 
 sys.path.insert(0, "..")
+from geodynkit import plotting
 
-CORES = multiprocessing.cpu_count()
-PROCS = [n for n in (1, 2, 4, 8) if n <= min(MAX_PROCS, CORES)]
-print(f"this machine reports {CORES} cores -> testing {PROCS} process counts")
-if CORES < 4:
-    print("NOTE: with fewer than 4 cores the high-process runs are omitted rather")
-    print("      than oversubscribed. Oversubscribed timings measure the operating")
-    print("      system's scheduler, not your code.")
-
-# %% [markdown]
-# ## 1. What MPI does to a finite-element problem
-#
-# Firedrake partitions the **mesh** across processes. Each rank owns a chunk of
-# elements, assembles its own part of the matrix, and solves cooperatively
-# through PETSc. Where a rank's chunk touches its neighbour's, values have to be
-# exchanged every iteration — the *halo*.
-#
-# That gives the shape of the whole problem:
-#
-# * **computation** scales with a rank's *volume* of elements — it falls as $1/N$;
-# * **communication** scales with its *surface* — it falls much more slowly.
-#
-# So as you add processes, each one does less work but spends a larger fraction
-# of its time talking. There is a problem size below which the talking wins, and
-# adding cores makes things *slower*. That is not a defect; it is geometry.
-
-# %% [markdown]
-# ## 2. Designing a fair experiment
-#
-# Here is a trap worth naming. T07 ran G-ADOPT's base case **to steady state**,
-# which is right for physics and wrong for a scaling measurement: the number of
-# timesteps varies slightly between runs, so a "speed-up" would partly be a
-# different amount of work.
-#
-# So `tools/gadopt_scaling_case.py` takes a **fixed** number of timesteps and
-# times only the time loop. Setup, mesh generation, JIT compilation of the
-# generated kernels and I/O are excluded — they are largely serial, and folding
-# them in would flatten the result for reasons that have nothing to do with the
-# solver.
-#
-# One Stokes solve happens *before* the timer starts, for the same reason: the
-# first solve pays one-off costs that would otherwise be charged to the parallel
-# part.
-
-# %%
 DRIVER = os.path.join("..", "tools", "gadopt_scaling_case.py")
+# Cores, not threads: two threads of one core share the part of it that calculates.
+CORES = min(psutil.cpu_count(logical=False) or 1, len(os.sched_getaffinity(0)))
+MANY = [n for n in (2, 4, 8) if n <= min(MOST, CORES)]
+WAYS = {"direct": "direct", "iterative": "iterative", "once": "direct, factorised once"}
+print(f"{CORES} cores")
 
 
-def run(nx, nprocs, steps=STEPS):
-    """Run the fixed-cost case and return its JSON result line."""
-    cmd = ([] if nprocs == 1 else ["mpiexec", "--allow-run-as-root", "-n", str(nprocs)])
-    cmd += [sys.executable, DRIVER, "--nx", str(nx), "--steps", str(steps)]
-    out = subprocess.run(cmd, capture_output=True, text=True)
-    for line in out.stdout.splitlines():
+def start(processes, **options):
+    """Start the timing script on some processes."""
+    command = ["mpiexec", "--allow-run-as-root", "-n", str(processes)] if processes > 1 else []
+    command += [sys.executable, DRIVER, "--seconds", str(SECONDS)]
+    for name, value in options.items():
+        command += [f"--{name}", *map(str, value if isinstance(value, (tuple, list)) else [value])]
+    return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def finish(process):
+    """Wait for it, and return what it measured by grid and by way of solving."""
+    out, err = process.communicate()
+    for line in out.splitlines():
         if line.startswith("RESULT "):
-            return json.loads(line[len("RESULT "):])
-    raise RuntimeError(f"no result from {' '.join(cmd)}:\n{out.stderr[-800:]}")
+            return {(r["nx"], r["stokes"]): r for r in json.loads(line[len("RESULT "):])}
+    raise RuntimeError(f"no result:\n{err[-1500:]}")
 
-
-# Repeat each configuration. Wall-clock on a shared machine is noisy — other
-# tenants, turbo clocks, cache state — and the difference between a 0.99x and a
-# 1.17x speed-up can be pure noise. We take the MEDIAN, which is robust to the
-# occasional run that collides with something else on the host.
-results, spread = {}, {}
-t0 = time.time()
-for nx in GRIDS:
-    for n in PROCS:
-        runs = [run(nx, n) for _ in range(REPEATS)]
-        times = sorted(r["seconds"] for r in runs)
-        best = dict(runs[0])
-        best["seconds"] = times[len(times) // 2]          # median
-        results[(nx, n)] = best
-        spread[(nx, n)] = (times[0], times[-1])
-        print(f"  {nx:3d}x{nx:<3d} {best['total_dofs']:>7,d} dofs  {n} proc  "
-              f"median {best['seconds']:7.3f} s   "
-              f"(range {times[0]:.3f}-{times[-1]:.3f}, "
-              f"{100 * (times[-1] - times[0]) / times[len(times) // 2]:.0f}% spread)")
-print(f"\ntotal measurement time {time.time() - t0:.1f} s")
 
 # %% [markdown]
-# ## 3. Speed-up and efficiency
+# ## 1. Three ways to solve the same equations
 #
-# Two numbers describe a strong-scaling experiment — the same problem spread over
-# more processes:
+# Every timestep of a convection model ends in a system of linear equations, with one
+# unknown for each velocity component and each pressure on the mesh. There are two families of
+# methods for it.
 #
-# $$S(N) = \frac{T(1)}{T(N)} \qquad\qquad E(N) = \frac{S(N)}{N}$$
+# A **direct** solver factorises the matrix into two triangular ones, as you would by hand,
+# and then substitutes twice. The factorisation costs nearly everything. An **iterative**
+# solver never factorises. It improves a guess until the error is small enough, and how
+# many rounds that takes depends on the problem. G-ADOPT uses a direct solver in two
+# dimensions and an iterative one in three.
 #
-# Speed-up $S$ is how much faster it got. Efficiency $E$ is what fraction of each
-# added core you actually got to use. $E = 1$ is perfect; $E = 0.5$ means half of
-# every core you added was wasted.
+# The third way is a direct solver that notices something. If the viscosity is constant, the
+# matrix is the same at every step. Only the right-hand side changes, with the temperature. So
+# it can be factorised once, and all other steps only substitute. In G-ADOPT that takes one
+# argument:
+#
+# ```python
+# StokesSolver(z, approximation, T, solver_parameters="direct", constant_jacobian=True, ...)
+# ```
+#
+# Timing needs some care. A model that runs until it is steady, as in T07, takes a different
+# number of steps on different meshes, so `tools/gadopt_scaling_case.py` times single solves.
+# The first two are left out, because they pay for things that happen once, such as the
+# compilation of kernels. Of the others the script reports the fastest. They are all the same
+# work, and another program on the machine can slow one down but not speed it up.
 
 # %%
-print(f"{'grid':>8} {'dofs':>9} {'procs':>6} {'time (s)':>9} {'speed-up':>9} {'efficiency':>11}")
-speedups = {nx: [] for nx in GRIDS}
-for nx in GRIDS:
-    t1 = results[(nx, 1)]["seconds"]
-    for n in PROCS:
-        t = results[(nx, n)]["seconds"]
-        s = t1 / t
-        speedups[nx].append(s)
-        print(f"{nx:>4}x{nx:<3} {results[(nx, n)]['total_dofs']:>9,d} {n:>6} "
-              f"{t:>9.3f} {s:>9.2f} {s / n:>10.0%}")
+flat = finish(start(1, nx=SQUARES))
+solid = finish(start(1, nx=CUBES, dim=3))
+
+
+def exponent(rows, way):
+    """How the time grows with the number of unknowns, over the three largest models."""
+    last = [r for (_, w), r in rows.items() if w == way][-3:]
+    return np.polyfit(np.log([r["unknowns"] for r in last]), np.log([r["seconds_stokes"] for r in last]), 1)[0]
+
+
+fig, ax = plt.subplots(1, 2, figsize=(10.5, 4.2), sharey=True)
+for a, rows in zip(ax, (flat, solid)):
+    for (way, label), mark in zip(WAYS.items(), ("o-", "s-", "^-")):
+        r = [row for (_, w), row in rows.items() if w == way]
+        a.loglog([q["unknowns"] for q in r], [q["seconds_stokes"] for q in r], mark, label=label)
+    a.set_xlabel("unknowns")
+    a.grid(alpha=0.3, which="both")
+ax[0].set_ylabel("time for one Stokes solution (s)")
+ax[0].legend(fontsize=9, frameon=False, loc="upper left")
+plotting.letter(ax, ["two dimensions", "three dimensions"])
+plotting.finish(fig)
+
+for name, rows in (("two dimensions", flat), ("three dimensions", solid)):
+    print(f"\n{name}\n{'cells a side':>13} {'unknowns':>9} " + " ".join(f"{w:>10}" for w in WAYS) + "   (s)")
+    for n in sorted({nx for nx, _ in rows}):
+        print(f"{n:13d} {rows[n, 'direct']['unknowns']:9,d} "
+              + " ".join(f"{rows[n, way]['seconds_stokes']:10.4f}" for way in WAYS))
+    print(f"{'time grows with the unknowns to the power':>23} " + ", ".join(
+        f"{exponent(rows, way):.1f} ({way})" for way in WAYS))
+assert all(flat[n, "direct"]["seconds_stokes"] < flat[n, "iterative"]["seconds_stokes"] for n in SQUARES)
+assert all(rows[n, "direct"]["seconds_stokes"] > 3 * rows[n, "once"]["seconds_stokes"]
+           for rows in (flat, solid) for n, _ in rows)
+
+# %% [markdown]
+# In two dimensions the direct solver is the faster of the two at every size here. In three it
+# starts out ahead and has lost its lead at some 50 000 unknowns, a box of only twelve cells a
+# side. The reason is geometry. A direct solver cuts the mesh in halves again and again and
+# has to deal with the cuts. In a square they are lines, in a cube they are planes, and planes
+# hold many more unknowns. For $N$ unknowns in all, the work grows as $N^{3/2}$ on a square
+# (George, 1973) and as $N^2$ in a cube, once $N$ is large. The exponents above are on their
+# way there. The memory grows as well, and that is what stops a direct solver in three
+# dimensions in the end.
+#
+# **Factorising once beats both, on all but the smallest models by a factor of ten to fifty.** It
+# works as long as the matrix does not change: with a constant viscosity, on a mesh that
+# stays as it is. The mantle models of Part 4 do it this way. With a viscosity that depends on
+# temperature or strain rate, as from T09 on, it is not an option.
+#
+# ## 2. One model on two cores, or two models on one each
+#
+# Now the cores. The usual way to use several of them is **MPI**. The mesh is cut into as
+# many pieces as there are processes, each process looks after one piece, and they send each
+# other what the neighbours need. The other way needs no parallel code at all: run several
+# models side by side, one on each core.
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 4))
-p = np.array(PROCS, dtype=float)
-for nx in GRIDS:
-    s = np.array(speedups[nx])
-    lbl = f"{nx}x{nx} ({results[(nx, 1)]['total_dofs']:,} dofs)"
-    ax[0].plot(p, s, "o-", label=lbl)
-    ax[1].plot(p, s / p, "o-", label=lbl)
-ax[0].plot(p, p, "k--", lw=1, label="ideal")
-ax[0].set(xlabel="processes", ylabel="speed-up", title="Strong scaling")
-ax[1].axhline(1.0, color="k", ls="--", lw=1)
-ax[1].set(xlabel="processes", ylabel="parallel efficiency",
-          title="How much of each core you actually used", ylim=(0, 1.15))
-for a in ax:
-    a.legend(fontsize=8)
-    a.grid(alpha=0.3)
-fig.tight_layout()
-plt.show()
+split = {n: finish(start(n, nx=SQUARES)) for n in MANY}
+beside = {}
+for n in MANY:
+    crowd = [start(1, nx=SQUARES) for _ in range(n)]
+    crowd = [finish(p) for p in crowd]
+    beside[n] = {key: np.mean([c[key]["seconds_stokes"] for c in crowd]) for key in flat}
+
+gain = {}
+for n in MANY:
+    print(f"{n} cores: how many times faster than one core\n"
+          f"{'':>22} {'one model divided':^32} {f'{n} models side by side':^32}\n"
+          f"{'cells':>9} {'unknowns':>11}  " + 2 * (" ".join(f"{w:>10}" for w in WAYS) + "  "))
+    for nx in SQUARES:
+        line = f"{nx:>4}x{nx:<4} {flat[nx, 'direct']['unknowns']:>11,d}  "
+        for how in ("divided", "beside"):
+            for way in WAYS:
+                one = flat[nx, way]["seconds_stokes"]
+                many = split[n][nx, way]["seconds_stokes"] if how == "divided" else beside[n][nx, way] / n
+                gain[n, how, nx, way] = one / many
+                line += f"{one / many:10.2f} "
+            line += " "
+        print(line)
+    print()
 
 # %% [markdown]
-# ## 4. Reading the result honestly — and the noise
+# On the small meshes a second process brings next to nothing. The pieces are so small that
+# the processes spend their time waiting for each other. As the model grows, so does the gain.
+# The iterative solver gains most. If it gets more than the number of processes, that is no mistake:
+# a piece can fit into the cache of its core where the whole model does not.
 #
-# Look at the spread column above before believing any single number. On a
-# shared machine, repeated runs of *identical* work differ by tens of percent.
-# The first time this notebook was written, one set of runs gave a speed-up of
-# **0.99x** at 32x32 and a second gave **1.17x** — same code, same machine,
-# minutes apart. Neither was wrong; quoting either alone would have been.
+# Side by side, models of every size gain nearly the full number of cores. They have nothing to
+# say to each other. What they share is the way to the memory, and with many cores that can
+# become too narrow.
 #
-# That is why the cell above takes a median of `REPEATS` runs, and why a scaling
-# plot without error bars should be read sceptically.
+# ## 3. How many unknowns does a process need?
 #
-# What survives the noise is the **qualitative** result, and it is robust:
-#
-# * efficiency is well below 100% even at two processes;
-# * the larger grid scales better than the smaller one, every time.
-#
-# All the time saved on computation is partly handed back as halo exchange, and
-# the smaller the problem, the worse that trade. The rule of thumb this points
-# at: parallel efficiency depends on **work per process**, not on process count.
-# For 2-D Stokes you want of order $10^4$-$10^5$ degrees of freedom per rank
-# before MPI earns its keep. Below that you are buying communication.
-#
-# This is why "use more cores" is not a strategy, and why every scaling claim in
-# a paper should carry the problem size — and ideally the run-to-run spread —
-# alongside it.
+# The useful measure is the number of unknowns that each process is left with. The
+# **efficiency** is the share of the added cores that you really get: the gain divided by the
+# number of processes.
 
 # %%
-best = max(((nx, s[-1]) for nx, s in speedups.items()), key=lambda t: t[1])
-print(f"largest speed-up seen: {best[1]:.2f}x on the {best[0]}x{best[0]} grid "
-      f"with {PROCS[-1]} processes")
-print(f"per-process work at that size: "
-      f"{results[(best[0], PROCS[-1])]['total_dofs'] // PROCS[-1]:,} dofs/rank")
-print("\nrule of thumb: below ~10,000 dofs per rank, expect little or no gain.")
+fig, a = plt.subplots(figsize=(7.5, 4.2))
+for n, fill in zip(MANY, ("full", "none", "none")):
+    for (way, label), (mark, colour) in zip(WAYS.items(), (("o", "C0"), ("s", "C1"), ("^", "C2"))):
+        each = [flat[nx, way]["unknowns"] / n for nx in SQUARES]
+        a.semilogx(each, [gain[n, "divided", nx, way] / n for nx in SQUARES], mark + "-", color=colour,
+                   fillstyle=fill, label=f"{label}, {n} processes")
+a.axhline(1.0, color="0.5", ls="--", lw=1)
+a.axvline(5e4, color="0.5", ls=":", lw=1.2)
+a.annotate("Firedrake's advice", (5e4, 0.08), xytext=(-4, 0), textcoords="offset points", ha="right",
+           fontsize=9, color="0.4")
+most = max(gain[n, "divided", nx, way] / n for n in MANY for nx in SQUARES for way in WAYS)
+a.set(xlabel="unknowns for each process", ylabel="efficiency", ylim=(0, max(1.2, 1.1 * most)))
+a.legend(fontsize=8, frameon=False, loc="upper left", ncol=1)
+a.grid(alpha=0.3, which="both")
+plotting.finish(fig)
+
+n, top = MANY[-1], SQUARES[-1]
+s = gain[n, "divided", top, "direct"]
+serial = (n / s - 1) / (n - 1)
+print(f"direct solver, {top} by {top} cells: {s:.2f} times faster on {n} processes. If waiting cost nothing, "
+      f"{100 * serial:.0f} % of the work\nwould be serial, and no number of cores could make it more than "
+      f"{1 / serial:.1f} times faster")
+assert gain[2, "divided", SQUARES[-1], "direct"] > gain[2, "divided", SQUARES[0], "direct"]
+assert gain[2, "beside", SQUARES[0], "direct"] > gain[2, "divided", SQUARES[0], "direct"] + 0.2
 
 # %% [markdown]
-# ## 5. Amdahl's law, and why it is the optimistic version
+# The efficiency climbs with the size of the pieces. The authors of Firedrake advise at least
+# 50 000 unknowns for each process (see their page on parallelism), and the measurements say
+# why. With a tenth of that, much of the second core is wasted.
 #
-# If a fraction $f$ of your runtime is inherently serial, the best speed-up you
-# can ever reach is
+# The last line is **Amdahl's law** (1967). If a share $f$ of the work cannot be divided, $N$
+# processes make a program faster by
 #
-# $$S_{\max} = \frac{1}{f + (1-f)/N} \;\xrightarrow[N\to\infty]{}\; \frac{1}{f}$$
+# $$S = \frac{1}{f + (1 - f)/N},$$
 #
-# With 5% serial you can never exceed 20x, however many cores you buy.
+# which never gets beyond $1/f$. In a direct solver such a share exists: the last cut through
+# the mesh involves all processes at once.
 #
-# And Amdahl is *optimistic*, because it assumes the parallel part parallelises
-# perfectly — no communication. Our 32x32 case has a speed-up below 1, which
-# Amdahl cannot produce at all. Real codes are limited by communication first and
-# by Amdahl second.
+# ## 4. In this order
 #
-# Fit the observed numbers and see what serial fraction they imply:
-
-# %%
-for nx in GRIDS:
-    s = np.array(speedups[nx])
-    if len(PROCS) > 1 and s[-1] > 1.01:
-        N = PROCS[-1]
-        f = (N / s[-1] - 1) / (N - 1)
-        print(f"{nx}x{nx}: implied serial fraction f = {f:.0%} "
-              f"-> ceiling {1/max(f,1e-9):.1f}x however many cores")
-    else:
-        print(f"{nx}x{nx}: no speed-up — communication-bound, Amdahl does not apply")
-
-# %% [markdown]
-# ## 6. So when does this suite actually need MPI?
+# When a model takes too long, ask these questions, and in this order.
 #
-# T07's base case took 2 min 41 s serial. Nothing in Part 1 or Part 2 needs
-# parallelism to fit the suite's runtime budget — which is exactly why
-# parallelism is a *topic here* rather than an invisible requirement everywhere.
+# 1. **Does it need the resolution?** In T06 two coarser runs and an extrapolation came closer
+#    than the finest run.
+# 2. **Is it the right solver?** That can be worth a factor of ten or more, on the machine
+#    that you have.
+# 3. **Is there more than one model to run?** A study usually has many: two viscosities, three
+#    meshes, five temperatures. Run them side by side. `geodynkit.launch` does it for the
+#    notebooks from T10 on, one model on each core.
+# 4. **Is it one model with more than some 50 000 unknowns for each process?** Then use
+#    `mpiexec`. The scripts in `tools/` all run under it.
 #
-# The rung that does need it is the **cylindrical annulus** (T14). At G-ADOPT's
-# default settings it exceeded 50 minutes serial on two slow cores and projects
-# to roughly 100 minutes. That is a real problem, at a size where MPI genuinely
-# pays — and the fix is either a coarser steady-state tolerance or `mpiexec`.
-#
-# Before reaching for cores on any model, ask in this order:
-#
-# 1. **Is the problem big enough?** Below ~10⁴ dofs per rank, no.
-# 2. **Is the algorithm right?** A better preconditioner routinely beats 4x the cores, and costs nothing to run.
-# 3. **Is it the resolution you actually need?** T06 showed two coarse runs plus Richardson extrapolation beating a single fine one.
-#
-# Only when all three are settled is "more cores" the answer.
-
-# %% [markdown]
 # ## Extend this
 #
-# * Run this on a machine with more cores and see where efficiency falls off a cliff.
-# * Try **weak** scaling instead: raise `nx` with `nprocs` to hold dofs-per-rank
-#   fixed. Efficiency should stay far flatter — that is the regime HPC codes are
-#   designed for.
-# * Time the *setup* phase separately. How large does the model have to be before
-#   setup stops dominating?
-# * Swap the solver options in `gadopt_scaling_case.py` for a different
-#   preconditioner and re-measure. Did the algorithm beat the cores?
+# * On a machine with more cores, raise `MOST`. Where does the efficiency fall below one half? Do
+#   four models side by side still run as fast as two?
+# * Hold the unknowns for each process fixed instead of the model: 64 by 64 cells on one
+#   process, 90 by 90 on two, 128 by 128 on four. How does the time for one solution change?
+#   This is *weak* scaling, and large machines are built for it.
+# * How many cells a side can a cube have on your machine if a thousand steps may take ten
+#   minutes and the matrix is factorised once? Extrapolate from the table before you try.
 #
-# **Next:** T09 turns to rheology — visco-plastic flow and strain localisation,
-# which is where Part 3's lithospheric deformation begins.
+# **Next:** T09 turns to rock that yields. Its viscosity changes with every step, so
+# the matrix cannot be kept.
+#
+# ## References
+#
+# Amdahl, G. M. (1967). Validity of the single processor approach to achieving large scale
+# computing capabilities. *AFIPS Conference Proceedings*, 30, 483–485.
+# https://doi.org/10.1145/1465482.1465560
+#
+# George, A. (1973). Nested dissection of a regular finite element mesh. *SIAM Journal on
+# Numerical Analysis*, 10(2), 345–363. https://doi.org/10.1137/0710032
+#
+# Firedrake project (n.d.). *Parallelism in Firedrake*.
+# https://www.firedrakeproject.org/parallelism.html
