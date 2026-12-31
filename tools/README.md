@@ -18,11 +18,11 @@ many. They need the container; everything below is typed in the root of the repo
 ## One run
 
 ```bash
-docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.1.3 \
+docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.9.0 \
   python3 tools/gadopt_orogen_case.py --mode extension --width-km 400 --nx 128 --ny 32 \
     --dt-max 5e-3 --steps 200 --time-myr 8 --out rift.npz --history rift.json
 
-docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.1.3 \
+docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.9.0 \
   python3 tools/plot_model.py rift.npz --show strain_rate
 ```
 

@@ -207,7 +207,7 @@ Everything runs in one image, `ghcr.io/earthbyte/geodyn-pygmt`, for Intel and AR
 
 ```bash
 docker run --rm -p 8888:8888 -v "$PWD":/work -w /work \
-  ghcr.io/earthbyte/geodyn-pygmt:0.1.3 jupyter lab --ip=0.0.0.0
+  ghcr.io/earthbyte/geodyn-pygmt:0.9.0 jupyter lab --ip=0.0.0.0
 ```
 
 and open the link that it prints, the one that starts with `http://127.0.0.1:8888`. The first start

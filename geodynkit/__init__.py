@@ -36,7 +36,7 @@ Conventions used throughout:
     * velocities ``(vx, vz)`` share that frame, so ``vz > 0`` is downwards
 """
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.9.0"
 
 from . import checks  # noqa: F401
 from . import plotting  # noqa: F401

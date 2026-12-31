@@ -18,9 +18,10 @@ version of it is made, checked and published. Changing a notebook does not need 
 
 ## A release
 
-1. **Open a pull request** with the change, and move the tag in every file that names it:
-   `.binder/Dockerfile`, `README.md` and `tools/README.md`. `tests/test_image.py` fails while
-   they disagree. The pull request builds the image for both architectures and runs the checks
+1. **Open a pull request** with the change, and give the new number to every file that names it:
+   `.binder/Dockerfile`, `README.md`, `tools/README.md` and `geodynkit/__init__.py`. T00 prints
+   it, so build that notebook again. `tests/test_image.py` fails while they disagree. If the
+   image changes, the pull request also builds it for both architectures and runs the checks
    below, without publishing a tag.
 2. **Merge it, and publish a release** on GitHub with the tag `vX.Y.Z` on `main`. From the
    command line `git tag vX.Y.Z && git push origin vX.Y.Z` does the same.
