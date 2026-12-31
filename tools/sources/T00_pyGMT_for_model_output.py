@@ -299,7 +299,7 @@ print(f"{n_seg} streamline segments, integrated in Python")
 columns = {"through an upwelling": (500.0, "C3"), "horizontal mean": (None, "k"),
            "through a downwelling": (250.0, "C0")}
 
-fig, ax = plt.subplots(1, 2, figsize=(9.0, 3.6), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.9), sharey=True)
 for name, (where, colour) in columns.items():
     profile = T.mean(axis=1) if where is None else T[:, np.argmin(np.abs(x - where))]
     viscosity = np.minimum(1e21 * 10.0 ** (-(profile - 1573.0) / 150.0), 1e25)
@@ -308,7 +308,7 @@ for name, (where, colour) in columns.items():
 ax[0].invert_yaxis()
 ax[0].set(xlabel="temperature (K)", ylabel="depth (km)")
 ax[1].set(xlabel="viscosity (Pa s)")
-ax[0].legend(fontsize=9, frameon=False)
+ax[0].legend(frameon=False)
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax)

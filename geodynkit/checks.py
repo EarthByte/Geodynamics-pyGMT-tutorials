@@ -5,7 +5,8 @@ What the text of a notebook says is checked by its code, in lines that start wit
 wrong, and Python stops there.
 
 It is different for a reader who has changed a number to see what happens. Then a check that
-fails is a part of the answer. It is reported below the cell, and the notebook goes on. The
+fails is a part of the answer. It is reported below the cell, and the notebook goes on. So is a
+check that can no longer be worked out, because it asks for a model that is not there any more. The
 same holds for the lettering of the figures, which other numbers can make crowded.
 
 Importing ``geodynkit`` in a notebook is enough to switch this on. In a script, and for a
@@ -62,27 +63,38 @@ def as_published():
     return all(_bare(cell) in _published()[0] for cell in shell.user_ns.get("In", []) if cell.strip())
 
 
-def _report(check):
+def _report(check, says="does not hold"):
     """Say that a check of the suite has failed after a change. False if it has to stop the notebook."""
     if check not in _published()[1] or as_published():
         return False
-    print("does not hold with your changes: " + textwrap.shorten(check, 150, placeholder=" ..."))
+    print(f"{says} with your changes: " + textwrap.shorten(check, 150, placeholder=" ..."))
     return True
 
 
 class _Reported(ast.NodeTransformer):
-    """Turns ``assert test, message`` into: if not test, report it, or else raise as before."""
+    """Turns ``assert test, message`` into: work the test out. If that fails, or if it does not hold, report it, or else raise as before."""
 
     def visit_Assert(self, node):
-        report = "__import__('geodynkit.checks').checks._report"
-        new = ast.parse(f"if not test and not {report}({ast.unparse(node.test)!r}): raise AssertionError").body[0]
-        new.test.values[0].operand = node.test
+        report = f"__import__('geodynkit.checks').checks._report({ast.unparse(node.test)!r}"
+        new = ast.parse(f"""
+try:
+    _it_holds = bool(test)
+except Exception:
+    if not {report}, "cannot be worked out"):
+        raise
+    _it_holds = True
+if not _it_holds and not {report}):
+    raise AssertionError
+""")
+        attempt, verdict = new.body
+        attempt.body[0].value.args[0] = node.test
         if node.msg is not None:
-            new.body[0].exc = ast.Call(ast.Name("AssertionError", ast.Load()), [node.msg], [])
-        for part in ast.walk(new):
-            if not hasattr(part, "lineno") or part in (new, *ast.walk(new.body[0])):
+            verdict.body[0].exc = ast.Call(ast.Name("AssertionError", ast.Load()), [node.msg], [])
+        theirs = {id(part) for given in (node.test, node.msg) if given is not None for part in ast.walk(given)}
+        for part in ast.walk(new):                  # an error points to the line of the check
+            if id(part) not in theirs:
                 ast.copy_location(part, node)
-        return ast.fix_missing_locations(ast.copy_location(new, node))
+        return [ast.fix_missing_locations(statement) for statement in new.body]
 
 
 def watch(shell=None):

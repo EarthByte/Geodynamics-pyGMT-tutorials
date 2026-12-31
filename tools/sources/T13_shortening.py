@@ -115,7 +115,7 @@ def force(envelope):
 
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.8), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.7), sharey=True)
 print(f"{'':>8} {'stress at 10 km (MPa)':>24} {'force (TN/m)':>22}")
 print(f"{'':>8} {'formula':>13} {'model':>10} {'formula':>13} {'model':>8}")
 at_10, total = {}, {}
@@ -140,7 +140,7 @@ for a in ax:
         a.axhline(interface, color="0.6", lw=0.8)
 ax[0].set(xlabel="stress (MPa)", ylabel="depth (km)", xlim=(0, None))
 ax[1].set(xlabel="pressure minus weight of the rock above (MPa)")
-ax[0].legend(fontsize=8, frameon=False, loc="lower right")
+ax[0].legend(frameon=False, loc="lower right")
 plotting.letter(ax, ["strength", "pressure"])
 plotting.finish(fig)
 
@@ -204,7 +204,8 @@ for way in WAYS:
 # it strains.
 
 # %%
-panels = [(runs["rift"].fields, "a  pulled, 8 Myr"), (runs["mountain belt"].fields, "b  pushed, 8 Myr")]
+end = f"{runs['rift'].steps[-1]['time_myr']:.0f} Myr"
+panels = [(runs["rift"].fields, f"a  pulled, {end}"), (runs["mountain belt"].fields, f"b  pushed, {end}")]
 
 
 def interfaces(fig, i):
@@ -222,7 +223,7 @@ fig = plotting.field_stack(
 fig.show()
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6))
 for name, way in (("rift", "pulled"), ("mountain belt", "pushed")):
     ax[0].plot(time, pull[name], COLOUR[way], lw=1.8, label=name)
     ax[0].plot(time, pull[f"evenly {way}"], COLOUR[way], lw=1.4, ls="--", label=f"evenly {way}")
@@ -230,7 +231,7 @@ for name, way in (("rift", "pulled"), ("mountain belt", "pushed")):
 ax[0].set(xlabel="time (Myr)", ylabel="force (TN/m)", xlim=(0, time[-1]), ylim=(0, 82))
 ax[1].set(xlabel="time (Myr)", ylabel="width that takes up half\nof the deformation (km)",
           xlim=(0, time[-1]), ylim=(0, 40))
-ax[0].legend(fontsize=8, frameon=False, ncols=2, loc="upper left")
+ax[0].legend(frameon=False, ncols=2, loc="upper left")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax)
@@ -246,7 +247,7 @@ def share(name, whole_depth):
 
 
 print(f"{'':>14} {'force (TN/m)':>18} {'':>8} {'taken up by the middle 100 km':>32}")
-print(f"{'':>14} {'first step':>10} {'8 Myr':>7} {'change':>8} {'at the surface':>18} {'whole depth':>13}")
+print(f"{'':>14} {'first step':>10} {end:>7} {'change':>8} {'at the surface':>18} {'whole depth':>13}")
 for name, r in runs.items():
     print(f"{name:>14} {pull[name][0]:10.1f} {pull[name][-1]:7.1f} "
           f"{100 * (pull[name][-1] / pull[name][0] - 1):+6.0f} % "
@@ -283,7 +284,7 @@ assert share("rift", True) > 80 and share("mountain belt", True) < 45
 # ## 4. What the belt looks like
 
 # %%
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 5.4), sharex=True)
+fig, ax = plt.subplots(2, 1, figsize=(4.9, 3.3), sharex=True)
 for name, way in (("rift", "pulled"), ("mountain belt", "pushed")):
     f = runs[name].fields
     ax[0].plot(f["x_km"], f["topography_km"], COLOUR[way], lw=1.7, label=name)
@@ -292,7 +293,7 @@ ax[0].axhline(0.0, color="k", lw=0.6)
 ax[1].axhline(CRUST_KM, color="k", lw=0.6)
 ax[0].set(ylabel="surface (km)", xlim=(0, 400))
 ax[1].set(xlabel="distance (km)", ylabel="depth of the Moho (km)", ylim=(56, 18))
-ax[0].legend(fontsize=8, frameon=False, loc="lower left")
+ax[0].legend(frameon=False, loc="lower left")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax)
@@ -339,16 +340,16 @@ for way in WAYS:
             force(strength(way, T=LI.plate_geotherm(z, t + 273.15, column)[0],
                            zone_km=zone, plastic_strain=strain)) for t in moho_c])
 
-fig, a = plt.subplots(figsize=(7.8, 4.4))
+fig, a = plt.subplots(figsize=(4.9, 2.9))
 for (way, name), f in price.items():
     a.semilogy(moho_c, f, COLOUR[way], ls="--" if name == "evenly" else "-", lw=1.7,
                label=f"{way} {name}")
 a.axhline(AVAILABLE, color="k", lw=1.2, ls=":")
-a.text(455, AVAILABLE * 0.9, "around Tibet", fontsize=9, va="top")
+a.text(455, AVAILABLE * 0.9, "around Tibet", va="top")
 a.set(xlabel="temperature at the Moho (°C)", ylabel="force (TN/m)", xlim=(450, 900), ylim=(2, 130))
 a.set_yticks([2, 5, 10, 20, 50, 100], labels=["2", "5", "10", "20", "50", "100"])
 a.grid(alpha=0.3, which="both")
-a.legend(fontsize=8, frameon=False, loc="upper right")
+a.legend(frameon=False, loc="upper right")
 plotting.finish(fig)
 
 print(f"{'Moho':>8} {'pushed evenly':>15} {'pushed in one zone':>20}   (TN/m)")

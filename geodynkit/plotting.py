@@ -32,6 +32,7 @@ __all__ = [
     "quiver",
     "streamlines",
     "annulus_panels",
+    "bar_fonts",
     "name_the_format",
     "set_headless",
     "check_text",
@@ -107,8 +108,16 @@ def set_headless():
 
 
 # --------------------------------------------------------------------------
-# Line plots: colours that everybody can tell apart
+# Line plots: the size at which they are read, and colours that everybody can tell apart
 # --------------------------------------------------------------------------
+# A page of a paper or of the tutorial book is 17 cm wide. The figures are drawn at the size they have
+# there, PAGE inches wide at most, so that letters of 7.5 and 8 points are as large as those of a journal.
+PAGE = 6.7
+SIZES = {"font.size": 8, "axes.labelsize": 8, "xtick.labelsize": 7.5, "ytick.labelsize": 7.5, "legend.fontsize": 7.5,
+         "legend.title_fontsize": 7.5, "legend.handlelength": 1.7, "legend.labelspacing": 0.35, "axes.linewidth": 0.6,
+         "xtick.major.width": 0.6, "ytick.major.width": 0.6, "xtick.major.size": 3, "ytick.major.size": 3,
+         "lines.linewidth": 1.2, "lines.markersize": 4, "figure.dpi": 150}
+
 # Blue, orange, green, red and violet, which matplotlib hands out as C0 to C4. About one man in
 # twelve cannot tell red from green as others do. To them two of matplotlib's own five colours look
 # the same: green and red, or green and orange, or blue and violet. These five stay apart for all
@@ -116,16 +125,21 @@ def set_headless():
 LINES = ("#1b4e8c", "#ee9a1a", "#0b7a63", "#b81c14", "#cc55ee")
 
 
-def _use_colours():
+def _use_style():
     try:
         import matplotlib
         from cycler import cycler
     except ImportError:            # only the figures need matplotlib
         return
+    matplotlib.rcParams.update(SIZES)
     matplotlib.rcParams["axes.prop_cycle"] = cycler(color=LINES)
+    if "ipykernel" in sys.modules:                     # in a notebook, with twice the pixels
+        from matplotlib_inline.backend_inline import set_matplotlib_formats
+
+        set_matplotlib_formats("retina")
 
 
-_use_colours()
+_use_style()
 
 
 # --------------------------------------------------------------------------
@@ -159,14 +173,17 @@ def _lettering(fig):
         add(ax.title, "title")
         add(getattr(ax, "_left_title", None), "panel label")
         add(getattr(ax, "_right_title", None), "panel label")
-        for axis, name in ((ax.xaxis, "x"), (ax.yaxis, "y")):
+        for axis, name in ((ax.xaxis, "x"), (ax.yaxis, "y")) if ax.axison else ():
             add(axis.label, f"{name}-axis label")
             add(axis.get_offset_text(), f"{name}-axis offset")
-            lo, hi = sorted(axis.get_view_interval())
-            slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
-            for tick in list(axis.get_major_ticks()) + list(axis.get_minor_ticks()):
+            ticks = list(axis.get_major_ticks()) + list(axis.get_minor_ticks())
+            with np.errstate(all="ignore"):              # a logarithmic axis has no place for zero
+                lo, hi, *places = axis.get_transform().transform(np.array(
+                    [*sorted(axis.get_view_interval()), *(tick.get_loc() for tick in ticks)], dtype=float))
+            slack = 1e-6 * (hi - lo)
+            for tick, place in zip(ticks, places):
                 # A tick outside the view keeps its label object but is not drawn.
-                if lo - slack <= tick.get_loc() <= hi + slack:
+                if lo - slack <= place <= hi + slack:
                     add(tick.label1, f"{name} tick label")
                     add(tick.label2, f"{name} tick label")
         for text in ax.texts:
@@ -181,7 +198,9 @@ def _with_its_key(text, box):
 
     legend = text.axes.get_legend()
     keys = [key for key, entry in zip(legend.legend_handles, legend.get_texts()) if entry is text and key is not None]
-    sides = [side for key in keys for side in (key.get_window_extent().x0, key.get_window_extent().x1)]
+    frame = legend.get_window_extent()                   # the key of a scatter plot claims more room than it has
+    sides = [np.clip(side, frame.x0, frame.x1) for key in keys
+             for side in (key.get_window_extent().x0, key.get_window_extent().x1)]
     return Bbox.from_extents(min([box.x0, *sides]), box.y0, max([box.x1, *sides]), box.y1)
 
 
@@ -195,7 +214,8 @@ def _crossed(ax, text, box, inset_px=1.5):
     plate = text.get_bbox_patch()
     if text.get_path_effects() or (plate is not None and (plate.get_facecolor()[3] * (plate.get_alpha() or 1)) > 0.6):
         return False
-    inner = Bbox.from_extents(box.x0 + inset_px, box.y0 + 0.2 * box.height, box.x1 - inset_px, box.y1 - 0.2 * box.height)
+    # Few letters go down to the foot of the box, but nearly every word has one that goes up to its head.
+    inner = Bbox.from_extents(box.x0 + inset_px, box.y0 + 0.2 * box.height, box.x1 - inset_px, box.y1 - 0.04 * box.height)
     inner = Bbox.intersection(inner, ax.bbox)            # what leaves the panel is not drawn
     if inner is None or inner.width <= 0 or inner.height <= 0:
         return False
@@ -222,9 +242,9 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
                allow_title=False):
     """Check the lettering of a matplotlib figure, and raise if it is not legible.
 
-    Three things make a figure unreadable however good the data are: text set on
-    top of other text, text with a curve through it, and text too small to read at
-    the size it is printed. All are easy to produce and easy to miss by eye, so
+    Four things make a figure unreadable however good the data are: text set on
+    top of other text, text with a curve through it, text that runs out of the figure, and
+    text too small to read at the size it is printed. All are easy to produce and easy to miss by eye, so
     this looks for them after the figure is laid out. It walks every piece of text
     matplotlib will draw (tick labels, axis labels, legend entries, annotations,
     panel letters) and raises :class:`FigureTextError` naming the offenders if
@@ -232,6 +252,7 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
     * the bounding boxes of any two overlap,
     * a curve or a point runs through an annotation, or through the words or the key of an
       entry of a legend,
+    * any reaches beyond the edge of the figure, where it is cut off,
     * any is smaller than ``min_points``, or
     * a panel or the figure carries a title (unless ``allow_title``): what a
       figure shows belongs in the text beside it. Panel letters, set with
@@ -264,6 +285,9 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
         size = text.get_fontsize() * scale
         if size < min_points - 1e-9:
             problems.append(f"{what} '{label}' is {size:.1f} pt, below {min_points:g} pt")
+        if (box.x0 < fig.bbox.x0 - tolerance_px or box.x1 > fig.bbox.x1 + tolerance_px
+                or box.y0 < fig.bbox.y0 - tolerance_px or box.y1 > fig.bbox.y1 + tolerance_px):
+            problems.append(f"{what} '{label}' runs out of the figure")
         boxes.append((what, label, box))
         if what in ("annotation", "legend entry", "legend title") and text.axes is not None:
             if _crossed(text.axes, text, _with_its_key(text, box) if what == "legend entry" else box):
@@ -296,7 +320,7 @@ def letter(axes, notes=None, start="a"):
         raise ValueError(f"{len(axes)} panels and {len(notes)} notes")
     for k, (ax, note) in enumerate(zip(axes, notes)):
         tag = rf"$\mathbf{{{chr(ord(start) + k)}}}$"
-        ax.set_title(f"{tag}  {note}" if note else tag, loc="left", fontsize=10)
+        ax.set_title(f"{tag}  {note}" if note else tag, loc="left", fontsize=8.5)
 
 
 def finish(fig, **check):
@@ -308,6 +332,8 @@ def finish(fig, **check):
     """
     import matplotlib.pyplot as plt
 
+    if fig.get_figwidth() > PAGE + 0.01:
+        raise ValueError(f"a figure of {fig.get_figwidth():.1f} inches is wider than a page, which has {PAGE}")
     fig.tight_layout()
     try:
         check_text(fig, **check)
@@ -327,6 +353,16 @@ def _stamp(fig, x, y, text, points, colour):
     plate = "black@45" if colour == "white" else "white@25"
     fig.text(x=x, y=y, text=text, justify="LT", font=f"{points}p,Helvetica-Bold,{colour}",
              fill=plate, clearance="0.1c/0.1c", no_clip=True)
+
+
+def bar_fonts(length_cm, numbers=8, label=9):
+    """Fonts, for ``pygmt.config``, that a colour bar of this length needs to have letters of these sizes in points.
+
+    GMT makes the letters of a bar smaller the shorter it is, by the square root of
+    its length over 15 cm. On a bar of 6 cm a font of 8 points comes out with 5.
+    """
+    grow = (15.0 / length_cm) ** 0.5
+    return dict(FONT_ANNOT_PRIMARY=f"{grow * numbers:.1f}p", FONT_LABEL=f"{grow * label:.1f}p")
 
 
 def _fits(text, points, room_cm, what):

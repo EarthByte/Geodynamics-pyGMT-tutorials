@@ -314,16 +314,16 @@ for m in MODES:
     assert all(sweep[m, n]["strain_rate_max_at_km"][1] > 19.0 for n in SWEEP)
 
 # %%
-fig, ax = plt.subplots(1, 3, figsize=(12.5, 3.7))
+fig, ax = plt.subplots(1, 3, figsize=(6.7, 2.1))
 for m, colour, mk in zip(MODES, ("C0", "C3"), "os"):
     rows = [sweep[m, n] for n in SWEEP]
-    ax[0].plot(SWEEP, [r["strain_rate_max"] for r in rows], mk + "-", color=colour,
-               label=f"{m}, largest anywhere")
-    ax[0].plot(SWEEP, [r["band_strain_rate"] for r in rows], mk + "--", color=colour, mfc="w",
-               label=f"{m}, in the band")
+    ax[0].plot(SWEEP, [r["strain_rate_max"] for r in rows], mk + "-", color=colour)
+    ax[0].plot(SWEEP, [r["band_strain_rate"] for r in rows], mk + "--", color=colour, mfc="w")
     ax[1].plot(SWEEP, [r["band_width_km"] for r in rows], mk + "--", color=colour, mfc="w", label=m)
     ax[2].plot(SWEEP, [r["band_dip_deg"] for r in rows], mk + "--", color=colour, mfc="w", label=m)
-ax[0].set(ylabel="strain-rate invariant", ylim=(0, None))
+ax[0].plot([], [], "k-", label="largest anywhere")
+ax[0].plot([], [], "k--", label="in the band")
+ax[0].set(ylabel="strain-rate invariant", ylim=(0, 8.8))
 ax[1].set(ylabel="km", ylim=(0, 14))
 ax[2].set(ylabel="degrees", ylim=(25, 65))
 ax[2].axhline(45, color="k", lw=0.8, ls=":")
@@ -331,8 +331,8 @@ for a in ax:
     a.set_xlabel("cells across the box")
     a.set_xticks(SWEEP)
     a.grid(alpha=0.3)
-ax[0].legend(fontsize=7.5, frameon=False, loc="upper left")
-ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+ax[0].legend(frameon=False, loc="upper left")
+ax[1].legend(frameon=False, loc="lower right")
 plotting.letter(ax, ["strain rate", "band width", "band dip"])
 plotting.finish(fig)
 
@@ -429,18 +429,18 @@ assert widths[0] > 1.3 * widths[1] and widths[1] > 3 * widths[2]
 assert seeds[0] < seeds[1] < seeds[2] < 2.5 * seeds[0]
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.7))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.4))
 for (v, run), ls in zip(by_visc.items(), ("C0", "k", "C3")):
     mantissa, exponent = f"{v:.0e}".split("e+")
     ax[0].plot(x, run.fields["strain_rate"][ten_km], ls, lw=1.4,
-               label=rf"${mantissa}\times10^{{{exponent}}}$ Pa s")
+               label=rf"${mantissa}\times10^{{{exponent}}}$")
 for (w, run), ls in zip(by_notch.items(), ("C0", "k", "C3")):
     ax[1].plot(x, run.fields["strain_rate"][ten_km], ls, lw=1.4, label=f"{w:g} km")
 for a in ax:
     a.set(xlabel="distance (km)", ylabel="strain-rate invariant", xlim=(20, 100), ylim=(0, None))
     a.grid(alpha=0.3)
-ax[0].legend(fontsize=8, frameon=False, title="strong layer", title_fontsize=8, loc="upper left")
-ax[1].legend(fontsize=8, frameon=False, title="notch", title_fontsize=8, loc="upper right")
+ax[0].legend(frameon=False, title="Pa s", loc="upper right")
+ax[1].legend(frameon=False, title="notch", loc="lower right")
 plotting.letter(ax, ["viscosity of the strong layer", "width of the seed"])
 plotting.finish(fig)
 

@@ -119,11 +119,11 @@ n_bad = 250
 hist_bad = solve_1d_explicit(T0, KAPPA, dx, dt_bad, n_bad, bc=WALLS,
                              check_stability=False)   # deliberately crossing the limit
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.5))
 for k in (0, nsteps // 4, nsteps // 2, nsteps):
     ax[0].plot(x / 1e3, hist_ok[k], label=f"{k * dt_ok / SECONDS_PER_MYR:.2f} Myr")
 ax[0].set(xlabel="x (km)", ylabel="T anomaly (K)")
-ax[0].legend(fontsize=8, frameon=False)
+ax[0].legend(frameon=False)
 
 ax[1].plot(x / 1e3, hist_bad[-1], "C3", lw=0.6)
 ax[1].set(xlabel="x (km)", ylabel="T anomaly (K)")
@@ -234,13 +234,13 @@ first_order = np.log(implicit[50][1] / implicit[10][1]) / np.log(5.0)
 assert 0.9 < first_order < 1.1, f"backward Euler converges in time at order {first_order:.2f}"
 assert implicit[SAFETY][1] > 5 * err, "at the same timestep the implicit run should be the less accurate"
 
-fig, ax = plt.subplots(figsize=(7, 3.6))
+fig, ax = plt.subplots(figsize=(4.9, 2.6))
 ax.plot(x / 1e3, T0, "k--", lw=1, label="initial")
 ax.plot(x / 1e3, exact, "k", lw=1.2, label="analytic")
-ax.plot(x / 1e3, implicit[50][0], "C3", lw=1.5, label="implicit, 50 x the limit (3 steps)")
-ax.plot(x / 1e3, implicit[2][0], "C0:", lw=2, label="implicit, 2 x the limit")
+ax.plot(x / 1e3, implicit[50][0], "C3", lw=1.5, label="3 steps, 50 x the limit")
+ax.plot(x / 1e3, implicit[2][0], "C0:", lw=2, label="75 steps, 2 x the limit")
 ax.set(xlabel="x (km)", ylabel="T anomaly (K)", xlim=(-35, 35))
-ax.legend(fontsize=9, frameon=False)
+ax.legend(frameon=False)
 plotting.finish(fig)
 
 # %% [markdown]
