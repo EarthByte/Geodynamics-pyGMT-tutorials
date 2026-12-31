@@ -114,40 +114,32 @@ the middle. The blue ones run in the conda environment, the orange ones in the c
 
 <!-- written by tools/check_manifest.py -->
 ```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
-flowchart LR
+%%{init: {"flowchart": {"nodeSpacing": 26, "rankSpacing": 28, "padding": 9}}}%%
+flowchart TB
     T00["T00 to T06<br>the ladder"]
     T07["T07<br>G-ADOPT"]
+    T14["T14, T15<br>the mantle and<br>its plates"]
     T09["T09<br>shear bands"]
-    T10["T10<br>a rift"]
-    T20["T20<br>sand"]
-    T14["T14<br>the annulus"]
-    T15["T15<br>plates"]
     T08["T08<br>speed"]
+    T20["T20<br>sand"]
+    T10["T10 to T13<br>rifts, a free surface,<br>mountains"]
     T22["T22<br>3-D"]
-    T11["T11<br>free surface"]
-    T12["T12<br>many rifts"]
-    T13["T13<br>mountains"]
     T16["T16<br>heat, melt"]
     T17["T17<br>roots"]
     T21["T21<br>old rifts"]
     T19["T19<br>a plateau"]
     T18["T18<br>cold and hot"]
     T00 --> T07
-    T07 --> T09 & T14 & T08
-    T09 --> T10 & T20
-    T10 --> T11
-    T14 --> T15
+    T07 --> T14 & T09 & T08
+    T09 --> T20 & T10
     T08 --> T22
-    T11 --> T12
-    T12 --> T13
-    T13 --> T16 & T17
+    T10 --> T16 & T17
     T16 --> T21 & T19
     T17 --> T19 & T18
     classDef conda fill:#dcebf7,stroke:#2b6ca3,color:#10314f
     classDef container fill:#fbe9d7,stroke:#b8722c,color:#4a2a0a
-    class T00,T16,T20,T22 conda
-    class T07,T08,T09,T10,T11,T12,T13,T14,T15,T17,T18,T19,T21 container
+    class T00,T20,T22,T16 conda
+    class T07,T14,T09,T08,T10,T17,T21,T19,T18 container
 ```
 <!-- to here -->
 

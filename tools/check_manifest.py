@@ -26,10 +26,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROW = re.compile(r"^\| *(\d\d) *\|.*$", re.MULTILINE)
 UNITS = {"seconds": "s", "minute": "min", "minutes": "min"}
 WRITTEN = re.compile(r"(?<=<!-- written by tools/check_manifest.py -->\n).*(?=<!-- to here -->)", re.DOTALL)
-# What the boxes of the map say. Their order here keeps its arrows from crossing.
-ON_THE_MAP = {"T07": "G-ADOPT", "T09": "shear bands", "T10": "a rift", "T20": "sand", "T14": "the annulus", "T15": "plates",
-              "T08": "speed", "T22": "3-D", "T11": "free surface", "T12": "many rifts", "T13": "mountains", "T16": "heat, melt",
-              "T17": "roots", "T21": "old rifts", "T19": "a plateau", "T18": "cold and hot"}
+# The boxes of the map and what they say. Notebooks that lead straight from one to the next share a box, so
+# that the drawing is narrow enough for a phone. The order of the boxes keeps the arrows from crossing.
+ON_THE_MAP = {"T00 to T06": "the ladder", "T07": "G-ADOPT", "T14, T15": "the mantle and<br>its plates", "T09": "shear bands",
+              "T08": "speed", "T20": "sand", "T10 to T13": "rifts, a free surface,<br>mountains", "T22": "3-D",
+              "T16": "heat, melt", "T17": "roots", "T21": "old rifts", "T19": "a plateau", "T18": "cold and hot"}
 
 
 def row(source):
@@ -46,32 +47,39 @@ def row(source):
 
 def map_of(sources):
     """What builds on what, as a drawing that GitHub makes from these lines (https://mermaid.js.org)."""
-    needs, above, conda = {}, {}, []
-    for path in sorted(sources):
-        name, text = path.stem[:3], path.read_text(encoding="utf-8")
-        if "**Part 1, " in text:
-            first = "T00"                    # the notebooks of Part 1 follow one another: one box for all
-            above[name], last = {first}, name
-            continue
-        head = text.split("# ## Prerequisites and runtime")[1].split("# * Runs in")[0].replace("All of Part 1", "T00")
-        said = {first if n in above and first in above[n] and n <= last else n for n in re.findall(r"T\d\d", head)} - {name}
+    boxes = {}                       # the first notebook of a box: (its label, all of its notebooks)
+    for label in ON_THE_MAP:
+        numbers = [int(n) for n in re.findall(r"T(\d\d)", label)]
+        members = range(numbers[0], numbers[-1] + 1) if " to " in label else numbers
+        boxes[f"T{numbers[0]:02d}"] = label, [f"T{n:02d}" for n in members]
+    box_of = {name: first for first, (_, members) in boxes.items() for name in members}
+    heads = {path.stem[:3]: path.read_text(encoding="utf-8") for path in sorted(sources)}
+    if set(heads) != set(box_of):
+        raise SystemExit(f"ON_THE_MAP and the notebooks disagree about {sorted(set(heads) ^ set(box_of))}")
+
+    needs, above, conda = {}, {}, {name for name, text in heads.items() if "#the-conda-environment" in text}
+    for name, text in heads.items():
+        head = text.split("# ## Prerequisites and runtime")[1].split("# * Runs in")[0].replace("All of Part 1", "T06")
+        said = {n for n in re.findall(r"T\d\d", head)} - {name}
         above[name] = said.union(*(above[n] for n in said))
         # An arrow only where no other one leads there already.
-        needs[name] = sorted(n for n in said if not any(n in above[other] - {other} for other in said))
-        if "#the-conda-environment" in text:
-            conda.append(name)
-    if set(needs) != set(ON_THE_MAP):
-        raise SystemExit(f"ON_THE_MAP and the notebooks disagree about {sorted(set(needs) ^ set(ON_THE_MAP))}")
-    lines = ["```mermaid", '%%{init: {"flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%', "flowchart LR"]
-    lines += [f'    {first}["{first} to {last}<br>the ladder"]']
-    lines += [f'    {name}["{name}<br>{words}"]' for name, words in ON_THE_MAP.items()]
-    for source in [first, *ON_THE_MAP]:
-        onwards = [name for name in ON_THE_MAP if source in needs[name]]
+        needs[name] = {n for n in said if not any(n in above[other] for other in said)}
+    for first, (label, members) in boxes.items():
+        if first == "T00":
+            continue                 # the ladder is climbed step by step, whatever each notebook asks for
+        for before, name in zip(members, members[1:]):
+            if needs[name] != {before} or (name in conda) != (before in conda):
+                raise SystemExit(f"{name} does not lead on from {before} alone: they cannot share the box '{label}'")
+
+    lines = ["```mermaid", '%%{init: {"flowchart": {"nodeSpacing": 26, "rankSpacing": 28, "padding": 9}}}%%', "flowchart TB"]
+    lines += [f'    {first}["{label}<br>{words}"]' for (first, (label, _)), words in zip(boxes.items(), ON_THE_MAP.values())]
+    for source in boxes:
+        onwards = [first for first in boxes if source in {box_of[n] for n in needs[first]} - {first}]
         lines += [f"    {source} --> {' & '.join(onwards)}"] if onwards else []
     lines += ["    classDef conda fill:#dcebf7,stroke:#2b6ca3,color:#10314f",
               "    classDef container fill:#fbe9d7,stroke:#b8722c,color:#4a2a0a",
-              f"    class {','.join([first, *conda])} conda",
-              f"    class {','.join(n for n in needs if n not in conda)} container", "```"]
+              f"    class {','.join(first for first in boxes if first in conda)} conda",
+              f"    class {','.join(first for first in boxes if first not in conda)} container", "```"]
     return "\n".join(lines) + "\n"
 
 
