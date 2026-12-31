@@ -16,10 +16,11 @@ By the end you will be able to
 
 ## Before the course
 
-Set up your computer at home, a few days before. It takes about twenty minutes, most of them downloading.
+Set up your computer at home, a few days before. It takes about twenty minutes, and the download is most of that.
 
 1. Follow [SETUP.md](SETUP.md).
 2. Run `python course/setup_check.py`. It ends with `READY` when all is well.
+3. Look through [WORDS.md](WORDS.md). It explains the words that geologists and modellers use, and the units.
 
 A room full of people cannot download 0.8 GB each over one network, so please do this in time. If the check says `NOT READY`,
 send its output to whoever teaches the course.

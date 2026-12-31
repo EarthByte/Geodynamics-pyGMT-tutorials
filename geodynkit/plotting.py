@@ -434,7 +434,7 @@ def quiver(fig, x, z, vx, vz, every=10, target_cm=0.7, size="0.2c",
 
 
 def streamlines(fig, x, z, vx, vz, density=1.5, pen="0.5p,gray30"):
-    """Overlay streamlines.
+    """Draw streamlines on a panel.
 
     GMT has no streamline module at all — the only suggestion in the community
     is contouring a ``grdgradient`` aspect angle, which contours a scalar where
@@ -469,7 +469,7 @@ def field_panel(field, x, z, kind="temperature", label=None,
                 xlabel="distance (km)", ylabel="depth (km)",
                 depth_down=True, interpolation="n", cmap=None, reverse=None,
                 height_cm=None):
-    """Build one publication-grade panel: raster + contours + arrows + colourbar.
+    """One panel of a field: colours, contours, arrows and a colour bar.
 
     ``kind`` picks a sensible Crameri colour map from :data:`SCM`; override
     with ``cmap``/``reverse`` if you want something else.

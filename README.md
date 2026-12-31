@@ -41,7 +41,7 @@ machine, which a laptop should beat.
 ### Part 1: the numerical ladder
 
 One process at a time, with solvers written in NumPy and short enough to read:
-[`geodynkit`](geodynkit/) holds them all.
+[`geodynkit`](geodynkit/README.md) holds them all.
 
 | | Notebook | Runtime |
 |---|---|---|
@@ -121,8 +121,8 @@ What a slice cannot show: which currents are sheets and which are columns. It ne
 ### In a class
 
 [`course/README.md`](course/README.md) is a course of two hours that you can take over as it is, with a guide to the installation
-and notes for every step. It also has a plan for a semester. [`course/ANSWERS.md`](course/ANSWERS.md) says what comes out of the exercises
-at the end of the notebooks.
+and notes for every step. It also has a plan for a semester. [`course/WORDS.md`](course/WORDS.md) explains the words that geologists
+and modellers use, and [`course/ANSWERS.md`](course/ANSWERS.md) says what comes out of the exercises at the end of the notebooks.
 
 If you make your own: the notebooks are stored with their output, so a lecture can show any figure without running
 anything. For a practical, let everybody run the notebook as it is, then change one number in the cell called
@@ -214,8 +214,8 @@ notebooks that use it.
 | | |
 |---|---|
 | [`Notebooks/`](Notebooks/) | the notebooks, executed |
-| [`course/`](course/README.md) | a course of two hours, a plan for a semester, and the answers to the exercises |
-| [`geodynkit/`](geodynkit/) | solvers, rheology, exact solutions and the pyGMT panels |
+| [`course/`](course/README.md) | a course of two hours, a plan for a semester, words and units explained, and the answers to the exercises |
+| [`geodynkit/`](geodynkit/README.md) | solvers, rheology, exact solutions and the pyGMT panels, and how to use them for work of your own |
 | [`tools/`](tools/README.md) | the finite-element models as scripts, and what builds the notebooks |
 | [`tools/sources/`](tools/sources/) | the notebooks as plain Python: edit these, not the `.ipynb` files |
 | [`tests/`](tests/) | the checks |

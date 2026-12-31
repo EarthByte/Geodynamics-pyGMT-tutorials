@@ -2,7 +2,7 @@
 
 These go with the [course](README.md). For each notebook they say what it is about, what to look at, which number to
 change, and what to think about. You do not have to write code. If you fall behind, go to where the group is, since every
-notebook runs by itself.
+notebook runs by itself. Words that are new to you are in [WORDS.md](WORDS.md).
 
 ## Running a notebook
 

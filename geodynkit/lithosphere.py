@@ -1,5 +1,5 @@
 """
-Rheological and thermal scaffolding for lithospheric extension and shortening.
+A lithosphere made of layers: how hot it is, and how strong.
 
 What the lithosphere models of Parts 3 and 5 are made of: layer structure,
 dislocation creep, Drucker-Prager yielding with strain weakening, and

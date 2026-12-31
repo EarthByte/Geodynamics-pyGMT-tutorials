@@ -27,7 +27,8 @@ def anchors(page):
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_links_lead_somewhere(page):
-    for target in re.findall(r"\]\(([^)\s]+)\)", read(page)):
+    for target in re.findall(r"\]\(([^)\s]+)\)|^\[[^\]]+\]: (\S+)", read(page), flags=re.M):
+        target = target[0] or target[1]
         if target.startswith(("http", "mailto:")):
             continue
         name, _, anchor = target.partition("#")

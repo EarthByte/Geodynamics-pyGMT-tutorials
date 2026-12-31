@@ -72,7 +72,7 @@ def solve_1d_explicit(T0, kappa, dx, dt, nsteps, bc=("dirichlet", "dirichlet"),
 
 
 def solve_1d_implicit(T0, kappa, dx, dt, nsteps, bc=("dirichlet", "dirichlet")):
-    """Backward-Euler solution of the same equation — unconditionally stable.
+    """Backward-Euler solution of the same equation, stable at any timestep.
 
     The point of this rung is that the matrix is built once and factorised
     once; only the right-hand side changes each step.
@@ -128,7 +128,7 @@ def _apply_bc_1d(Tnew, Told, bc):
 
 
 def gaussian_analytic_1d(x, t, kappa, amplitude=1.0, width=1.0, x0=0.0):
-    """Analytic diffusion of a Gaussian — the verification target for rung 01.
+    """How a Gaussian spreads by diffusion: the exact answer for T01.
 
     A Gaussian of initial half-width ``width`` spreads as
     ``sqrt(width^2 + 4*kappa*t)`` while conserving its integral. Comparing the

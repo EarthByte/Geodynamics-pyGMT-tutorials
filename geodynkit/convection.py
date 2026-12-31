@@ -196,6 +196,7 @@ class ConvectionModel:
         return nusselt_number(self.T, self.grid.dz, where=where)
 
     def v_rms(self):
+        """Root-mean-square velocity over the box."""
         return rms_velocity(self.vx, self.vz)
 
 

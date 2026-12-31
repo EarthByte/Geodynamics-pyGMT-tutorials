@@ -275,6 +275,7 @@ class ConvectionModel3D:
         self.solve_flow()
 
     def solve_flow(self):
+        """The velocity that belongs to the temperature of this moment."""
         self.vx, self.vy, self.vz = self.flow.solve(self.Ra * self.T)
         return self.vx, self.vy, self.vz
 
