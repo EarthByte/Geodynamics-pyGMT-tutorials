@@ -29,11 +29,15 @@ reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
   notebook stops if one fails.
 * **It has a book.** [*Modelling the Solid Earth*](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf) has a
   chapter for each notebook, for readers who have never seen a geodynamic model: the question, the ideas behind the model, one at a
-  time and with drawings, and what to try.
+  time and with drawings, and what to try. A last chapter shows how to make a model of your own.
 * **It is ready for a class.** The folder [`course`](course/README.md) has a course of two hours, a plan for a semester, a
   script that tells you whether a laptop is ready, and the answers to all exercises.
 * **It can be read without installing anything.** The notebooks are stored with their output, so
   GitHub shows every figure.
+
+<p align="center">
+  <a href="https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf"><img src="images/book.png" width="715" alt="Three pages of the book: the cover with a convecting box, the beginning of the chapter on mountain fronts, and a map and a diagram of the plates that drive a mantle"></a>
+</p>
 
 ## The notebooks
 
