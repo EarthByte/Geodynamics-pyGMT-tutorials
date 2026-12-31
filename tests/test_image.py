@@ -18,6 +18,7 @@ unrelated edit can remove without anything else noticing:
 The checks that do need Docker are in ``tools/image-checks/``.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -204,6 +205,16 @@ def test_one_image_tag_everywhere():
     assert not stale, (
         f".binder/Dockerfile runs {IMAGE}:{current}, but other files name "
         f"another tag: {stale}. The places that name the image move together")
+
+
+def test_the_library_has_the_version_of_the_release():
+    """The image, the library and what T00 prints carry one number."""
+    current = [t for k, t in instructions(ROOT / ".binder" / "Dockerfile") if k == "FROM"][0].split(":", 1)[1]
+    found = re.search(r'^__version__ = "(.*)"$', (ROOT / "geodynkit" / "__init__.py").read_text(encoding="utf-8"), re.M)
+    assert found and found[1] == current, "geodynkit/__init__.py and .binder/Dockerfile name different versions"
+    notebook = json.loads((ROOT / "Notebooks" / "T00_pyGMT_for_model_output.ipynb").read_text(encoding="utf-8"))
+    printed = "".join("".join(o.get("text", "")) for c in notebook["cells"] for o in c.get("outputs", []))
+    assert f"geodynkit {current}\n" in printed, "build T00 again: it prints the version of the library"
 
 
 def test_a_binder_session_has_the_notebooks():
