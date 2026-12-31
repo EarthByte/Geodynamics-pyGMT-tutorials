@@ -105,6 +105,19 @@ def test_reference_links_are_dois_or_pages(path):
             assert re.match(r"https://doi\.org/10\.\d{4,}/\S+$", link), link
 
 
+def test_the_map_refuses_boxes_that_hide_an_arrow(monkeypatch):
+    import check_manifest
+
+    boxes = {label: words for label, words in check_manifest.ON_THE_MAP.items() if label not in ("T18", "T19")}
+    monkeypatch.setattr(check_manifest, "ON_THE_MAP", boxes)
+    with pytest.raises(SystemExit, match=r"disagree about \['T18', 'T19'\]"):
+        check_manifest.map_of(SOURCES)
+    # T19 builds on T16 and T17, and not on T18.
+    monkeypatch.setattr(check_manifest, "ON_THE_MAP", {**boxes, "T18, T19": "cold, hot and high"})
+    with pytest.raises(SystemExit, match="T19 does not lead on from T18 alone"):
+        check_manifest.map_of(SOURCES)
+
+
 def test_ci_executes_every_notebook():
     """The conda environment runs the notebooks that need no container, the image the others."""
     workflows = ROOT / ".github" / "workflows"
