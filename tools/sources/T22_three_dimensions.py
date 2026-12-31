@@ -293,7 +293,7 @@ fig.show()
 warm = max(box[case].T.max() for case in ("within", "layered"))
 fig = plotting.blocks([box[case].T for case in ("within", "layered")], x, y, box["within"].z, lid=0.1,
                       series=[0, warm, 0.02 * warm], stamps=["a  one viscosity", "b  stiff lower mantle"],
-                      columns=2, width_cm=7.6)
+                      columns=2, width_cm=5.0, gap_cm=0.4)
 fig.show()
 
 # %% [markdown]
@@ -314,7 +314,7 @@ fig.show()
 # wavelength, which the cosine transform of section 1 gives for nothing.
 
 # %%
-fig, a = plt.subplots(figsize=(7.5, 4.0))
+fig, a = plt.subplots(figsize=(4.9, 2.7))
 peak = {}
 for case, label, colour in (("within", "one viscosity", "C3"), ("layered", "stiff lower mantle", "C0")):
     b = box[case]
@@ -327,7 +327,7 @@ a.set(xlabel="wavelength (depths of the box)", ylabel="variation of temperature\
 a.set_xticks([0.1, 0.2, 0.5, 1, 2, 5], labels=["0.1", "0.2", "0.5", "1", "2", "5"])
 a.minorticks_off()
 a.grid(alpha=0.3)
-a.legend(fontsize=9, frameon=False, loc="upper left")
+a.legend(frameon=False, loc="upper left")
 plotting.finish(fig)
 assert peak["layered"] > 2.5 * peak["within"]
 assert found["within", 0.1][0][0] > 10 and found["layered", 0.1][0][1] > 0.9 * corner_to_corner

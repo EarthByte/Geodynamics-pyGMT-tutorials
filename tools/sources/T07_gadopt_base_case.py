@@ -112,11 +112,11 @@ print(f"Nu, top         {gadopt_nu:.4f}")
 print(f"Nu, base        {log['nu_base'][-1]:.4f}")
 assert abs(log["nu_base"][-1] / gadopt_nu - 1) < 1e-6      # heat in equals heat out
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.2))
 ax[0].plot(log["time"], log["nu_top"])
 ax[0].set(xlabel="time", ylabel="Nu")
 ax[1].semilogy(log["time"], log["maxchange"])
-ax[1].set(xlabel="time", ylabel="change in temperature over a step")
+ax[1].set(xlabel="time", ylabel="change in T over a step")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax, ["Nusselt number", "approach to steady state"])

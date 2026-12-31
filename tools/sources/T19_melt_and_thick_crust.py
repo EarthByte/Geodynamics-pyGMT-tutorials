@@ -199,7 +199,7 @@ away = {name: r.fields["temperature"] - np.interp(zd, zc / 1e3, solver[name]) fo
 held = off.fields["temperature"] - on.fields["temperature"]
 warmed = off.fields["temperature"] - off.fields["start_temperature"]
 
-fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.4), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.4), sharey=True)
 ax[0].plot(celsius(on.fields["start_temperature"]), zd, color="0.6", lw=1.5, label="start")
 for name, colour in zip(still, ("C3", "C0")):
     ax[0].plot(celsius(solver[name]), zc / 1e3, colour, lw=1.6, label=name.removeprefix("still, "))
@@ -211,8 +211,8 @@ for a in ax:
     a.grid(alpha=0.3)
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(600, 1200), ylim=(80, 20))
 ax[1].set(xlabel="flow model minus column solver (K)")
-ax[0].legend(fontsize=9, frameon=False, loc=(0.01, 0.19))          # above the Moho
-ax[1].legend(fontsize=9, frameon=False, loc="lower left")
+ax[0].legend(frameon=False, loc=(0.01, 0.19))          # above the Moho
+ax[1].legend(frameon=False, loc="lower left")
 plotting.letter(ax, [f"after {STILL_MYR:.0f} Myr", "difference"])
 plotting.finish(fig)
 
@@ -243,9 +243,9 @@ assert held.max() > 10.0
 # Density and latent heat answer to melt in all of them, viscosity where the name says so.
 
 # %%
-CASES = {"600 °C, no weakening": (COLD, False), "600 °C, melt weakens": (COLD, True),
-         "700 °C, melt weakens": (WARM, True), "800 °C, melt weakens": (HOT, True),
-         "800 °C, no weakening": (HOT, False)}
+CASES = {f"{COLD} °C, no weakening": (COLD, False), f"{COLD} °C, melt weakens": (COLD, True),
+         f"{WARM} °C, melt weakens": (WARM, True), f"{HOT} °C, melt weakens": (HOT, True),
+         f"{HOT} °C, no weakening": (HOT, False)}
 COLOUR = dict(zip(CASES, ("C0", "C0", "C2", "C3", "C3")))
 STYLE = {name: "-" if melts else "--" for name, (_, melts) in CASES.items()}
 
@@ -259,7 +259,7 @@ runs = launch.launch_all(DRIVER, {
    dt_max=DT_MAX, dt_first=DT_MAX / 10, dt_growth=1.3, snapshots=1)
 runs = {name: runs[name.replace(" °C", "")] for name in CASES}
 assert all(r.result["failure"] is None and r.result["steps_not_converged"] == 0 for r in runs.values())
-x, z = runs["600 °C, melt weakens"].fields["x_km"], runs["600 °C, melt weakens"].fields["depth_km"]
+x, z = runs[f"{COLD} °C, melt weakens"].fields["x_km"], runs[f"{COLD} °C, melt weakens"].fields["depth_km"]
 
 
 # %%
@@ -298,8 +298,8 @@ def margin(at, height):
     return crossing(at, height, foot + 0.25 * rise) - crossing(at, height, foot + 0.75 * rise)
 
 
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 6.0), sharex=True)
-start = runs["800 °C, melt weakens"].fields
+fig, ax = plt.subplots(2, 1, figsize=(6.7, 4.2), sharex=True)
+start = runs[f"{HOT} °C, melt weakens"].fields
 h_start = float(start["start_topography_km"][0])
 for a, key in zip(ax, ("topography_km", "moho_km")):
     a.plot(x, start["start_" + key], "k:", lw=1.2, label="start")
@@ -308,7 +308,7 @@ for a, key in zip(ax, ("topography_km", "moho_km")):
     a.grid(alpha=0.3)
 ax[0].set(ylabel="surface (km)", ylim=(-0.5, 7.5))
 ax[1].set(xlabel="distance (km)", ylabel="depth of the Moho (km)", xlim=(0, 400), ylim=(68, 30))
-ax[0].legend(fontsize=9, frameon=False, loc="upper right")
+ax[0].legend(frameon=False, loc="upper right")
 plotting.letter(ax)
 plotting.finish(fig)
 
@@ -329,7 +329,7 @@ for name, r in runs.items():
     assert abs(np.trapezoid(f["topography_km"] - f["isostatic_km"], x) / 400) < 0.02     # and afloat
 assert max(width[n] for n in width if n.startswith("600")) < 25
 assert min(width[n] for n in width if n.startswith("800")) > 50
-assert front["800 °C, melt weakens"] > front["800 °C, no weakening"] + 20
+assert front[f"{HOT} °C, melt weakens"] > front[f"{HOT} °C, no weakening"] + 20
 
 # %% [markdown]
 # The margin is measured between the points where the surface has come down by a quarter and
@@ -384,11 +384,11 @@ def through_the_crust(f, x_km, rate_cm_yr):
 
 
 SECTION_KM = 100.0
-fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.2), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.2), sharey=True)
 print(f"{SECTION_KM:.0f} km from the wall, after {TIME_MYR:.0f} Myr (cm/yr)")
 print(f"{'':>22} {'top':>6} {'Moho':>6} {'fastest':>8} {'bow, model':>11} {'bow, theory':>12}")
 bow = {}
-for a, name in zip(ax, ("800 °C, no weakening", "800 °C, melt weakens")):
+for a, name in zip(ax, (f"{HOT} °C, no weakening", f"{HOT} °C, melt weakens")):
     zz, u, theory = through_the_crust(runs[name].fields, SECTION_KM, runs[name].result["rate_cm_yr"])
     a.plot(theory, zz, COLOUR[name], lw=1.8, label="lubrication theory")
     a.plot(u, zz, "ko", ms=3.5, label="the model")
@@ -399,11 +399,11 @@ for a, name in zip(ax, ("800 °C, no weakening", "800 °C, melt weakens")):
     bow[name] = (u - line).max(), (theory - line).max()
     print(f"{name:>22} {u[0]:6.2f} {u[-1]:6.2f} {u.max():8.2f} {bow[name][0]:11.2f} {bow[name][1]:12.2f}")
 ax[0].set(ylabel="depth (km)", ylim=(56, 26))
-ax[0].legend(fontsize=9, frameon=False, loc="lower left")
+ax[0].legend(frameon=False, loc="lower left")
 plotting.letter(ax, ["no weakening", "melt weakens"])
 plotting.finish(fig)
-assert bow["800 °C, melt weakens"][0] > 5 * bow["800 °C, no weakening"][0]
-assert 0.5 < bow["800 °C, melt weakens"][1] / bow["800 °C, melt weakens"][0] < 1.5
+assert bow[f"{HOT} °C, melt weakens"][0] > 5 * bow[f"{HOT} °C, no weakening"][0]
+assert 0.5 < bow[f"{HOT} °C, melt weakens"][1] / bow[f"{HOT} °C, melt weakens"][0] < 1.5
 
 # %% [markdown]
 # With the weakening (b) the lower crust is a channel. It outruns the rock above it and
@@ -446,11 +446,11 @@ def diffusivity(f, i):
     return rho_c * G * (rho_m - rho_c) / rho_m * CO.channel(z[crust] * 1e3, eta)
 
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.0), sharey=True)
-print(f"{'lowland':>22} {'diffusivity (m2/s)':^24} {'height of the plateau after 4 Myr (km)':>42}")
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6), sharey=True)
+print(f"{'lowland':>22} {'diffusivity (m2/s)':^24} {f'height of the plateau after {TIME_MYR:g} Myr (km)':>42}")
 print(f"{'':>22} {'plateau':>11} {'lowland':>11}  {'model':>9} {'it goes on':>13} {'it ends':>10}")
 law = {}
-for a, name in zip(ax, ("600 °C, melt weakens", "800 °C, melt weakens")):
+for a, name in zip(ax, (f"{COLD} °C, melt weakens", f"{HOT} °C, melt weakens")):
     f = runs[name].fields
     kappa = np.array([diffusivity(f, i) for i in range(x.size)])
     law[name] = [spread(f["start_topography_km"], k, TIME_MYR) for k in (np.full(x.size, kappa[8]), kappa)]
@@ -458,18 +458,18 @@ for a, name in zip(ax, ("600 °C, melt weakens", "800 °C, melt weakens")):
     a.plot(x, f["topography_km"], "k-", lw=2, label="the model")
     a.plot(x, law[name][0], "C1--", lw=1.6, label="law, the channel goes on")
     a.plot(x, law[name][1], "C4-", lw=1.6, label="law, every column its own")
-    a.set(xlabel="distance (km)", xlim=(0, 400), ylim=(-0.5, 7.5))
+    a.set(xlabel="distance (km)", xlim=(0, 400), ylim=(-0.5, 9.8))
     a.grid(alpha=0.3)
     heights = [np.interp(25, x, h) for h in (f["topography_km"], *law[name])]
     print(f"{name:>22} {kappa[8]:11.1e} {kappa[-8]:11.1e}  {heights[0]:9.1f} {heights[1]:13.1f} {heights[2]:10.1f}")
 ax[0].set(ylabel="surface (km)")
-ax[1].legend(fontsize=9, frameon=False, loc="upper right")
-plotting.letter(ax, ["lowland with its Moho at 600 °C", "lowland with its Moho at 800 °C"])
+ax[1].legend(frameon=False, loc="upper right")
+plotting.letter(ax, [f"lowland with its Moho at {COLD} °C", f"lowland with its Moho at {HOT} °C"])
 plotting.finish(fig)
 far = {name: [np.sqrt(np.mean((h - runs[name].fields["topography_km"]) ** 2)) for h in law[name]] for name in law}
 print("\naway from the model (km, root mean square): " + "; ".join(
     f"{name} {a:.1f} and {b:.1f}" for name, (a, b) in far.items()))
-assert far["600 °C, melt weakens"][1] < 0.3 * far["600 °C, melt weakens"][0]
+assert far[f"{COLD} °C, melt weakens"][1] < 0.3 * far[f"{COLD} °C, melt weakens"][0]
 
 # %% [markdown]
 # A channel that goes on for ever would drain the plateau in front of either lowland and
@@ -513,23 +513,24 @@ def across(ends, length_km):
 tibet = {name: across(*line) for name, line in LINES.items()}
 surfaces = {name: (at, height) for name, (_, _, at, height) in tibet.items()}
 surfaces |= {f"model {name[:6]}": (x, runs[name].fields["topography_km"])
-             for name in ("600 °C, melt weakens", "800 °C, melt weakens")}
+             for name in (f"{COLD} °C, melt weakens", f"{HOT} °C, melt weakens")}
 
 fig = pygmt.Figure()
 with pygmt.config(FONT_ANNOT_PRIMARY="8p", FONT_LABEL="9p", MAP_FRAME_TYPE="plain",
                   MAP_FRAME_PEN="1p", MAP_TICK_LENGTH_PRIMARY="3p", MAP_GRID_PEN_PRIMARY="0.25p,gray80"):
     pygmt.makecpt(cmap="SCM/oleron", series=[-6, 6, 0.1])
-    fig.grdimage(relief, region=[88, 111, 18.5, 37], projection="M8.4c", frame=["WSne", "xa5f1", "ya5f1"])
+    fig.grdimage(relief, region=[88, 111, 18.5, 37], projection="M7.3c", frame=["WSne", "xa5f1", "ya5f1"])
     for name, (ends, _) in LINES.items():
         fig.plot(x=tibet[name][0], y=tibet[name][1], style="p0.6p", fill="black")
         for pen in ("2.5p,white", "1.5p,red3"):
             fig.plot(data=np.array(ends), pen=pen)
-    fig.text(x=[92.5, 106.2, 101.3], y=[33.5, 30.0, 23.0], text=["Tibet", "Sichuan Basin", "Yunnan"],
+    fig.text(x=[92.5, 107.0, 101.3], y=[33.5, 30.2, 22.7], text=["Tibet", "Sichuan Basin", "Yunnan"],
              font="8p,Helvetica-Bold", fill="white@35")
     fig.text(position="TL", text="a", font="11p,Helvetica-Bold", offset="0.15c/-0.15c", fill="white@35")
-    fig.colorbar(position="JBC+w6c/0.25c+h+o0c/0.9c", frame="xa2f1+lheight (km)", truncate=[0, 6])
-    fig.shift_origin(xshift="10.3c")
-    fig.basemap(region=[-620, 720, -0.6, 7.4], projection="X8.6c/8.9c",
+    with pygmt.config(**plotting.bar_fonts(5.4)):
+        fig.colorbar(position="JBC+w5.4c/0.25c+h+o0c/0.9c", frame="xa2f1+lheight (km)", truncate=[0, 6])
+    fig.shift_origin(xshift="8.9c")
+    fig.basemap(region=[-620, 720, -0.6, 7.4], projection="X7.4c/6.65c",
                 frame=["WSne", "xa200f100g200+ldistance from half height (km)", "ya1g1+lheight (km)"])
     for (name, (at, height)), pen in zip(surfaces.items(), ("1.6p,black", "1.6p,black,4_2:0", "1.6p,royalblue", "1.6p,red3")):
         half = crossing(at, height, height.min() + 0.5 * np.ptp(height))

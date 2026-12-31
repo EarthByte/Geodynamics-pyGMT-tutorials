@@ -24,7 +24,7 @@ reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
 * **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
   of an hour on two cores, and nineteen of the twenty-three take six minutes or less, the one in three
   dimensions among them.
-* **It is checked.** Every notebook holds its model against something from outside: an exact
+* **It is checked.** Every notebook tests its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
 * **It is ready for a class.** The folder [`course`](course/README.md) has a course of two hours, a plan for a semester, a
@@ -224,9 +224,9 @@ installation. Australian researchers and students can use the one of the
 The models of the container notebooks are scripts, which also run on their own, finer, longer and on
 several processors. [`tools/README.md`](tools/README.md) says how.
 
-## What the models are held against
+## What the models are tested against
 
-| Model | Held against | How well they agree | |
+| Model | Tested against | How well they agree | |
 |---|---|---|---|
 | Heat conduction | the spreading of a Gaussian | error falls with the square of the cell size | T01 |
 | Stokes flow | manufactured solutions, with constant viscosity and with one that varies a millionfold | velocity and pressure: the same | T04 |

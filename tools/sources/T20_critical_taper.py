@@ -14,7 +14,7 @@
 # viscosity, no speed and no size. A box on a table can therefore stand for a mountain front, and
 # geologists have shovelled sand in such boxes for more than a century. This notebook has
 # a box of its own. It is a small finite-element code, fast enough to build a dozen
-# wedges in a few minutes, and what they do can be held against an exact solution.
+# wedges in a few minutes, and what they do can be tested against an exact solution.
 #
 # ## Learning objectives
 #
@@ -92,7 +92,7 @@ published = sandbox.critical_slope(31, 14)
 print(f"friction angles of 31 and 14 degrees: {published:.1f}. Buiter et al. (2016) give 4.8")
 assert abs(published - 4.8) < 0.1
 
-fig, (a, b) = plt.subplots(1, 2, figsize=(9.2, 3.5), width_ratios=(1.25, 1))
+fig, (a, b) = plt.subplots(1, 2, figsize=(6.7, 2.8), width_ratios=(1.25, 1))
 a.fill([0, 10, 0], [0, 0, 3.4], color="#ecd19c", ec="k", lw=1)
 a.fill([4, 5.4, 5.4, 4], [0, 0, 3.4 * 0.46, 3.4 * 0.6], color="#aa7042", ec="k", lw=1)
 a.plot([0, 0], [0, 4.2], "k", lw=4)
@@ -102,10 +102,10 @@ a.annotate("", (4.0, 0.95), (2.3, 0.95), arrowprops=arrow)
 a.annotate("", (5.4, 0.45), (6.7, 0.45), arrowprops=arrow)
 a.annotate("", (3.6, -0.42), (5.8, -0.42), arrowprops=arrow)
 a.annotate("", (8.0, -0.95), (11.0, -0.95), arrowprops=dict(arrow, color="0.45"))
-for x, y, word in ((2.15, 1.2, "$F$"), (6.0, 0.7, "$F + dF$"), (3.3, -0.5, "$\\mu_b h$"), (8.5, 0.12, "$\\alpha$"),
+for x, y, word in ((2.15, 1.2, "$F$"), (6.75, 0.14, "$F + dF$"), (3.3, -0.5, "$\\mu_b h$"), (8.75, 0.1, "$\\alpha$"),
                    (0.3, 3.75, "wall"), (4.45, 0.9, "$h$")):
-    a.text(x, y, word, fontsize=11, ha="right" if word == "$\\mu_b h$" else "left")
-a.text(7.8, -1.05, "pull", fontsize=11, ha="right", color="0.45")
+    a.text(x, y, word, fontsize=9, ha="right" if word == "$\\mu_b h$" else "left")
+a.text(7.8, -1.05, "pull", ha="right", color="0.45")
 a.set(xlim=(-0.6, 11.8), ylim=(-1.4, 4.4), aspect="equal")
 a.axis("off")
 base = np.linspace(0, FRICTION - 0.5, 200)
@@ -113,7 +113,7 @@ for dip, style in ((0, "-"), (3, "--"), (6, ":")):
     b.plot(base, [sandbox.critical_slope(FRICTION, value, dip) for value in base], "k" + style, label=f"{dip}°")
 b.axhline(0, color="0.7", lw=0.8)
 b.set(xlabel="friction angle of the base (degrees)", ylabel="slope of the surface (degrees)", xlim=(0, 30), ylim=(-7, 16))
-b.legend(title="dip of the base", fontsize=9, frameon=False)
+b.legend(title="dip of the base", frameon=False)
 plotting.letter([a, b])
 plotting.finish(fig)
 
@@ -164,7 +164,7 @@ with launch.workers() as pool:                             # several at a time, 
     tries = {base: pool.map(sandbox.rides, near * SLOPE[base], [FRICTION] * 6, [base] * 6) for base in BASES}
     arrives = {base: np.array(list(found)) for base, found in tries.items()}
 
-fig, a = plt.subplots(figsize=(6.4, 3.6))
+fig, a = plt.subplots(figsize=(4.5, 2.7))
 by_hand = {}
 print(f"{'base':>5} {'half of the push arrives at':>28} {'theory':>7}")
 for base in BASES:
@@ -176,7 +176,7 @@ for base in BASES:
     assert arrives[base][2] < 0.5 < arrives[base][3], "it breaks at 0.98 of the critical slope and rides at 1.02"
 a.axvline(1, color="k", lw=0.8)
 a.set(xlabel="slope of the wedge / critical slope", ylabel="share of the push that arrives at the toe", ylim=(-0.03, 1.03))
-a.legend(title="base", fontsize=9, frameon=False, loc="upper left")
+a.legend(title="base", frameon=False, loc="upper left")
 plotting.finish(fig)
 
 # %% [markdown]
@@ -257,7 +257,7 @@ fig.show()
 # time, $L = \sqrt{2t/\tan\alpha}$.
 
 # %%
-fig, (a, b, c) = plt.subplots(1, 3, figsize=(10.5, 3.5), width_ratios=(1.35, 1, 1))
+fig, (a, b, c) = plt.subplots(1, 3, figsize=(6.7, 2.4), width_ratios=(1.35, 1, 1))
 print(f"{'base':>5} {'theory':>7} {'by hand':>8} {'built itself':>13} {'steeper by':>11} {'length grows as time to the':>28}")
 for base, run in dry.items():
     late = run.time > UNTIL / 2
@@ -278,11 +278,11 @@ angle = np.linspace(0, FRICTION - 1, 100)
 b.plot(angle, [sandbox.critical_slope(FRICTION, value) for value in angle], "k", lw=0.8)
 a.set(xlabel="distance from the wall", ylabel="height above the plain", xlim=(0, 40), ylim=(0, 3.4))
 b.set(xlabel="friction angle of the base (degrees)", ylabel="slope (degrees)", xlim=(0, 29), ylim=(0, 16))
-c.set(xlabel="time", ylabel="length", xlim=(0.5, UNTIL), ylim=(2, 60))
+c.set(xlabel="time", ylabel="length", xlim=(0.5, UNTIL), ylim=(0.7, 60))
 c.set_xticks([1, 3, 10], labels=["1", "3", "10"])
-c.set_yticks([3, 10, 30], labels=["3", "10", "30"])
+c.set_yticks([1, 3, 10, 30], labels=["1", "3", "10", "30"])
 c.minorticks_off()
-c.legend(title="base", fontsize=8, frameon=False, loc="upper left", ncols=2)
+c.legend(title="base", frameon=False, loc="lower right", ncols=2)
 plotting.letter([a, b, c])
 plotting.finish(fig)
 
@@ -313,7 +313,7 @@ budget = (1 - np.exp(-RAIN * wet.time[-1])) / RAIN
 print(f"area of the relief {relief:.2f}, from the budget {budget:.2f}; {wet.eroded:.1f} of {wet.time[-1]:.0f} washed away")
 assert abs(relief + wet.eroded - wet.time[-1]) < 1e-6 and abs(relief / budget - 1) < 0.02
 
-fig, (a, b) = plt.subplots(1, 2, figsize=(9.2, 3.4))
+fig, (a, b) = plt.subplots(1, 2, figsize=(6.7, 2.7))
 for run, colour, label in ((dry[RAINY], "0.45", "dry"), (wet, "#2e86c1", "rain")):
     a.plot(run.time, run.length, color=colour, lw=1.8, label=label)
     b.plot(run.time[10:], run.slope[10:], color=colour, lw=1.4)
@@ -323,7 +323,7 @@ a.plot(t, np.sqrt(2 * (1 - np.exp(-RAIN * t)) / RAIN / tan(SLOPE[RAINY])), "k--"
 b.axhline(SLOPE[RAINY], color="k", ls="--", lw=0.8)
 a.set(xlabel="time", ylabel="length", xlim=(0, 2 * UNTIL), ylim=(0, 32))
 b.set(xlabel="time", ylabel="slope (degrees)", xlim=(0, 2 * UNTIL), ylim=(0, 9))
-a.legend(fontsize=9, frameon=False, loc="upper left")
+a.legend(frameon=False, loc="upper left")
 plotting.letter([a, b])
 plotting.finish(fig)
 steady = wet.time > UNTIL

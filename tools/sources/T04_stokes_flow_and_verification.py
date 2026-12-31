@@ -173,7 +173,7 @@ for name, problem in PROBLEMS.items():
 
 # %%
 ns = np.array(RESOLUTIONS, float)
-fig, ax = plt.subplots(figsize=(6.2, 4.8))
+fig, ax = plt.subplots(figsize=(4.3, 3.5))
 for (name, e), colour in zip(study.items(), ("C0", "C3")):
     ax.loglog(ns, e[:, 0], "o-", color=colour, label=f"velocity, {name}")
     ax.loglog(ns, e[:, 1], "s--", color=colour, label=f"pressure, {name}")
@@ -183,7 +183,7 @@ ax.set(xlabel="cells down the box", ylabel="relative RMS error")
 ax.set_xticks(ns, [f"{n:g}" for n in ns])
 ax.minorticks_off()
 ax.grid(True, alpha=0.3)
-ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16))
+ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16))
 plotting.finish(fig)
 
 # %% [markdown]

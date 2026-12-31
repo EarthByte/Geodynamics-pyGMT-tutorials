@@ -96,16 +96,16 @@ assert all(12 < clock[b].even < 20 for b in (1.2, 1.5, 2.0))
 assert all(clock[b].sound[-1] > 1.9 * plate and clock[b].broken[-1] < 0.6 * plate for b in (1.2, 1.5, 2.0))
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(10.5, 4.4))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.0))
 for beta, colour in ((1.2, "C0"), (1.5, "C1"), (2.0, "C3")):
     c = clock[beta]
     ax[0].plot(c.time, c.sound, colour, lw=1.8, label=f"stretched {beta:g} times")
     ax[0].plot(c.time, c.broken, colour, lw=1.8, ls="--")
 ax[0].axhline(plate, color="0.4", lw=1)
-ax[0].text(99, plate + 0.8, "the plate as it was", ha="right", va="bottom", fontsize=9)
+ax[0].text(99, plate + 0.8, "the plate as it was", ha="right", va="bottom")
 ax[0].plot([], [], "0.4", lw=1.8, ls="--", label="with weak faults")
 ax[0].set(xlabel="time since the stretching (Myr)", ylabel="push (TN/m)", xlim=(0, 100), ylim=(0, 65))
-ax[0].legend(fontsize=9, frameon=False, loc="upper left")
+ax[0].legend(frameon=False, loc="upper left")
 c = clock[1.5]
 before = push_to_shorten(clock[1.0].T[0], clock[1.0].z, clock[1.0].layers)[0]
 ax[1].plot(before, clock[1.0].z / 1e3, "0.4", lw=1.4, label="the plate as it was")
@@ -116,7 +116,7 @@ for t, colour in ((0, "#b2182b"), (15, "#ef8a62"), (100, "#2166ac")):
 ax[1].axhline(CRUST_KM / 1.5, color="0.4", lw=0.8, ls="--")
 ax[1].axhline(CRUST_KM, color="0.4", lw=0.8, ls=":")
 ax[1].set(xlabel="strength when pushed (MPa)", ylabel="depth (km)", xlim=(0, None), ylim=(70, 0))
-ax[1].legend(fontsize=9, frameon=False, loc="lower right", title="stretched 1.5 times")
+ax[1].legend(frameon=False, loc="lower right", title="stretched 1.5 times")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax)
@@ -309,7 +309,7 @@ for name in place_2:
     print(f"{name:>34} {place_2[name]:+14.0f} % {force_2[name]:+15.1f} TN/m")
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(10.5, 4.2))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.9))
 for a, value, name in ((ax[0], where, "shortening taken up in the old rift (%)"), (ax[1], push, "push at the start (TN/m)")):
     for valley, faults in itertools.product(VALLEY, FAULTS):
         a.plot([0, 1], [value[valley, wait, faults] for wait in WAIT], "o-" if valley == "empty" else "s--",
@@ -319,9 +319,9 @@ for a, value, name in ((ax[0], where, "shortening taken up in the old rift (%)")
     a.set_xticks([0, 1], ["at once", f"after {WAIT_MYR:.0f} Myr"])
     a.grid(alpha=0.3)
 ax[0].axhline(30, color="0.4", lw=1, ls=":")
-ax[0].text(1.23, 31, "spread evenly", ha="right", va="bottom", fontsize=9)
+ax[0].text(1.23, 31, "spread evenly", ha="right", va="bottom")
 ax[0].set(ylim=(0, 100))
-ax[1].legend(fontsize=9, frameon=False, loc="upper left")
+ax[1].legend(frameon=False, loc="upper left")
 ax[1].set(ylim=(0, 55))
 plotting.letter(ax)
 plotting.finish(fig)
@@ -378,7 +378,7 @@ for name, value in (("row", row_share), ("model", model_share)):
     print(f"on average, {name:>5}: waiting {effects(value)[0]['waiting']:+.0f} points, "
           f"healing {effects(value)[0]['healing']:+.0f}")
 
-fig, ax = plt.subplots(1, 2, figsize=(10.0, 4.7))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.4))
 for a, guess, model, top, what in ((ax[0], row_push, push, 42, "push (TN/m)"),
                                    (ax[1], row_share, model_share, 100, "share of the old rift (%)")):
     a.plot([0, top], [0, top], "0.6", lw=1)
@@ -391,10 +391,10 @@ for a, guess, model, top, what in ((ax[0], row_push, push, 42, "push (TN/m)"),
           aspect="equal")
     a.grid(alpha=0.3)
 for marker, colour, face, name in (("o", "C3", "C3", "weak faults"), ("o", "C0", "C0", "healed"),
-                                   ("o", "0.3", "white", "at once"), ("o", "0.3", "0.3", "after 100 Myr"),
+                                   ("o", "0.3", "white", "at once"), ("o", "0.3", "0.3", f"after {WAIT_MYR:.0f} Myr"),
                                    ("s", "0.3", "0.3", "filled")):
     ax[0].plot([], [], marker, color=colour, mfc=face, mew=1.6, ms=8, label=name)
-ax[0].legend(fontsize=9, frameon=False, loc="upper left")
+ax[0].legend(frameon=False, loc="upper left")
 plotting.letter(ax)
 plotting.finish(fig)
 
@@ -457,14 +457,14 @@ print(f"under a blanket that conducts 1.5 W/m/K: {warmer:.0f} °C more at the Mo
       f"under {even:.0f} km, {under[1.5][-1, 1]:.0f} TN/m under 10 km")
 assert 5 < even < 7 and 28 < warmer < 38 and under[1.5][-1, 1] < 0.3 * plate
 
-fig, a = plt.subplots(figsize=(7.0, 4.2))
+fig, a = plt.subplots(figsize=(4.9, 3.1))
 a.plot(thick, under[2.5][:, 1], "0.4", lw=1.8, label="sediment that conducts like the crust, 2.5 W/m/K")
 a.plot(thick, under[1.5][:, 1], "C1", lw=1.8, label="mud and shale, 1.5 W/m/K")
 a.axhline(plate, color="0.4", lw=1, ls=":")
-a.text(0.15, plate - 1.2, "the plate as it was", va="top", fontsize=9)
+a.text(0.15, plate - 1.2, "the plate as it was", va="top")
 a.set(xlabel="sediment on the old rift (km)", ylabel="push (TN/m)", xlim=(0, 10), ylim=(0, 72))
 a.grid(alpha=0.3)
-a.legend(fontsize=9, frameon=False, loc="upper right")
+a.legend(frameon=False, loc="upper right")
 plotting.finish(fig)
 
 # %% [markdown]

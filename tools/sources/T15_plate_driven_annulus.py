@@ -69,12 +69,14 @@ model = PL.load(PLATE_DIR)
 print("root-mean-square plate velocity since "
       f"{START} Ma (cm/yr)\n{'circle around':>16} {'along':>7} {'across':>7} {'share of the motion':>20}")
 share = {}
-for name, pole in (("the North Pole", (90.0, 0.0)), ("30° N, 60° W", POLE)):
+east = (POLE[1] + 180) % 360 - 180
+ours = f"{abs(POLE[0]):g}° {'NS'[POLE[0] < 0]}, {abs(east):g}° {'EW'[east < 0]}"
+for name, pole in (("the North Pole", (90.0, 0.0)), (ours, POLE)):
     look = PL.section(model, np.arange(0, START + 1, 10), np.arange(0.0, 360.0, 5.0), pole)
     along, across = (look.along ** 2).mean(), (look.across ** 2).mean()
     share[name] = along / (along + across)
     print(f"{name:>16} {np.sqrt(along):7.1f} {np.sqrt(across):7.1f} {100 * share[name]:19.0f}%")
-assert share["30° N, 60° W"] > 0.8 > 0.5 > share["the North Pole"]
+assert share[ours] > 0.8 > 0.5 > share["the North Pole"]
 
 # %% [markdown]
 # The share is that of the squared velocity. The equator is the obvious slice, and it holds less
@@ -110,11 +112,13 @@ with pygmt.config(FONT_ANNOT_PRIMARY="8p", FONT_LABEL="9p", MAP_FRAME_TYPE="plai
                  frame=["WSne", "xa30f10+langle along the slice (°)", "ya50f10+lage (Ma)"])
     for here, colour in ((edge.rate < 0, "black"), (edge.rate > 0, "white")):
         fig.plot(x=edge.theta_deg[here], y=edge.age[here], style="c0.07c", fill=colour, pen="0.1p,black")
-    fig.text(x=[190, 150, 250, 85, 338, 301], y=[20, 120, 135, 60, 60, 66],
-             text=["Pacific", "Izanagi", "Phoenix", "Eurasia", "Africa", "S. Am."],
-             font="8p,Helvetica-Bold", fill="white@35", clearance="0.05c/0.05c")
+    if POLE == (30.0, 300.0):                          # the names belong to this slice
+        fig.text(x=[190, 150, 250, 85, 338, 301], y=[20, 120, 135, 60, 60, 66],
+                 text=["Pacific", "Izanagi", "Phoenix", "Eurasia", "Africa", "S. Am."],
+                 font="8p,Helvetica-Bold", fill="white@35", clearance="0.05c/0.05c")
     fig.text(position="TL", text="b", font="11p,Helvetica-Bold", offset="0.15c/-0.15c", fill="white@25")
-    fig.colorbar(position="JBC+w9c/0.3c+h+o0c/1.1c+e", frame="xa4f2+lvelocity along the slice (cm/yr)")
+    with pygmt.config(**plotting.bar_fonts(9)):
+        fig.colorbar(position="JBC+w9c/0.3c+h+o0c/1.1c+e", frame="xa4f2+lvelocity along the slice (cm/yr)")
 fig.show()
 
 # %% [markdown]
@@ -193,7 +197,7 @@ x = np.radians(angle) * AN.RMAX
 carried = np.concatenate([[0.0], np.cumsum(0.5 * (u[1:] + u[:-1]) * np.diff(x))])
 plate = (angle % 1 == 0) & (angle >= 1) & (angle <= 84)
 age = carried[plate] / u[plate] ** 2
-fig, a = plt.subplots(figsize=(7.5, 3.9))
+fig, a = plt.subplots(figsize=(4.9, 2.7))
 for r, mark in zip(four.values(), ("C1o", "ko")):
     q = r.fields["heat_flow_top"][angle[plate].astype(int)]
     ratio = q * np.sqrt(np.pi * age)
@@ -203,7 +207,7 @@ for r, mark in zip(four.values(), ("C1o", "ko")):
 old = np.linspace(4.0, 190.0, 200)
 a.plot(old, 1.0 / np.sqrt(np.pi * PL.model_time(old)), "C3", lw=1.5, label="cooling half-space")
 a.set(xlabel="age of the plate (Myr)", ylabel="heat flow at the surface", xlim=(0, 190), ylim=(0, None))
-a.legend(fontsize=9, frameon=False)
+a.legend(frameon=False)
 a.grid(alpha=0.3)
 plotting.finish(fig)
 assert np.all(np.abs(ratio[age > PL.model_time(10.0)] - 1) < 0.06)
@@ -265,18 +269,25 @@ def tip(fields):
     return depth[(fields["temperature"] < INTERIOR - 0.1).any(axis=1)].max()
 
 
+def power(name, up, down):
+    """The name of a run with the power of ten raised, 3e22 as 3 × 10²², by the marks for up and down again."""
+    digit, _, rest = name.partition("e")
+    exponent, _, unit = rest.partition(" ")
+    return f"{digit} × 10{up}{exponent}{down} {unit}".removeprefix("1 × ") if digit.isdigit() else name
+
+
 when = np.append(TIMES, START)
 tips = {name: np.array([tip(state(r, t)) for t in when]) for name, r in runs.items()}
 speed = {}
-fig, a = plt.subplots(figsize=(8.0, 4.3))
+fig, a = plt.subplots(figsize=(4.9, 2.8))
 for (name, d), colour in zip(tips.items(), ("k", "C0", "C1", "0.6")):
-    a.plot(when, d, "o-", color=colour, ms=3.5, lw=1.3, label=name)
+    a.plot(when, d, "o-", color=colour, ms=3.5, lw=1.3, label=power(name, "$^{", "}$"))
     deep = (d > 660) & (d < 2500)
     speed[name] = np.polyfit(when[deep], d[deep], 1)[0] / 10.0
 t = np.array([0.0, 300.0])
 a.fill_between(t, 9.0 * t, 15.0 * t, color="C2", alpha=0.18, lw=0, label="1.2 ± 0.3 cm/yr")
 a.set(xlabel="time since the start (Myr)", ylabel="depth of the slab's tip (km)", xlim=(0, START), ylim=(2890, 0))
-a.legend(fontsize=9, frameon=False, loc="lower left")
+a.legend(frameon=False, loc="upper right")
 a.grid(alpha=0.3)
 plotting.finish(fig)
 print("speed of the tip between 660 and 2500 km")
@@ -324,11 +335,9 @@ def dots(fig, i):
     fig.plot(x=edge.theta_deg[trench], y=10.0 * v * edge.age[trench], style="c0.05c", fill="black")
 
 
-nice = {"1e23 Pa s": "10@+23@+ Pa s", "3e22 Pa s": "3 x 10@+22@+ Pa s", "1e22 Pa s": "10@+22@+ Pa s",
-        "no buoyancy": "no buoyancy"}
 fig = plotting.field_stack(
     [r.fields["temperature"][::-1] for r in runs.values()], theta, depth[::-1],
-    stamps=[f"{letter}  {nice[name]}" for letter, name in zip("abcd", runs)], kind="temperature",
+    stamps=[f"{letter}  {power(name, '@+', '@+')}" for letter, name in zip("abcd", runs)], kind="temperature",
     series=[0, 1, 0.02], each=dots, width_cm=16.0, height_cm=3.0, xlabel="angle along the slice (°)",
     stamp_colour="black")
 fig.show()

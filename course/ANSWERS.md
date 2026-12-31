@@ -183,15 +183,15 @@ start.
 
 ## T08
 
-1. *More cores.* Our machine has two, so this is an estimate. With the serial share that the notebook finds, 28 %,
-   Amdahl's law gives 2.2 times the speed on four cores and 2.7 times on eight, and the efficiency falls below one
-   half at five. Models side by side share nothing but the memory. How many of them run at full speed is for your
-   machine to say.
+1. *More cores.* Our machine has two, so this is an estimate. The serial share comes out between 28 and 44 % from one
+   run of the notebook to the next. With a third, Amdahl's law gives twice the speed on four cores and 2.4 times on
+   eight, and beyond four the efficiency is below one half. Models side by side share nothing but the memory. How
+   many of them run at full speed is for your machine to say.
 2. *Weak scaling.* With twice the model on two processes the iterative solver takes 4 % longer, which is what it is
    built for. The direct one takes 1.5 times as long and the one that keeps its factors 1.4 times, because the work
    of factorising grows faster than the number of unknowns. On this small model they still win.
 3. *A cube.* 20 cells a side, 216 000 unknowns, at 0.53 s a step. The table ends at 12 cells and 0.07 s, and time
-   grows with the unknowns to the power 1.4, so 0.6 s a step means some 225 000 of them.
+   grows with the unknowns to the power 1.4, so 0.6 s a step means some 220 000 of them.
 
 ## T09
 

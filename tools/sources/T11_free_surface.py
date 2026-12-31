@@ -154,14 +154,14 @@ assert np.abs(right - weight).max() < 0.01 * weight[-1]
 assert np.abs(wrong - weight).max() > 1.5e8
 
 # %%
-fig, a = plt.subplots(figsize=(5.4, 4.2))
+fig, a = plt.subplots(figsize=(3.8, 3.1))
 a.plot((right - weight) / 1e6, z, "k-", lw=2, label="reference column added back")
 a.plot((wrong - weight) / 1e6, z, "C3--", lw=1.5, label="layered column added")
 a.axhline(CRUST_KM, color="0.6", lw=0.8)
 a.set(xlabel="pressure minus weight of the rock above (MPa)", ylabel="depth (km)",
       ylim=(100, 0), xlim=(-200, 60))
 a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, loc="lower center", bbox_to_anchor=(0.46, 0.02))
+a.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.46, 0.02))
 plotting.finish(fig)
 
 # %% [markdown]
@@ -213,7 +213,7 @@ for name, r in (("a step per timestep", good), ("a step per iteration", off)):
 # gets lighter rises, and mantle flows in beneath it until it weighs what it did.
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.9))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6))
 for a, name in zip(ax, ("rigid floor", "floating")):
     r = runs[name]
     for s, colour, when in ((r.states[SHOW], "0.6", SHOW), (r.fields, "k", STEPS)):
@@ -222,8 +222,8 @@ for a, name in zip(ax, ("rigid floor", "floating")):
     a.axhline(0, color="k", lw=0.6)
     a.set(xlabel="distance (km)", xlim=(0, 200))
     a.grid(alpha=0.3)
-    a.legend(fontsize=8, frameon=False, loc="lower left")
 ax[0].set_ylabel("surface height (km)")
+ax[1].legend(frameon=False, loc="lower left")
 plotting.letter(ax, ["rigid floor", "floating"])
 plotting.finish(fig)
 
@@ -280,16 +280,16 @@ assert abs(mean(topo, x) / mean(airy, x) - 1.0) < 0.1
 assert topo[axis] < 2.5 * airy[axis] < 0.0 and topo[flank] > 1.0 > 0.0 > airy[flank]
 
 # %%
-fig, a = plt.subplots(figsize=(8.5, 3.9))
+fig, a = plt.subplots(figsize=(4.9, 2.4))
 a.plot(x, topo, "k-", lw=2, label="the model")
-a.plot(x, airy, "C0-", lw=1.6, label="each column floating on its own (Airy)")
+a.plot(x, airy, "C0-", lw=1.6, label="floating columns (Airy)")
 a.fill_between(x, airy, topo, where=topo > airy, color="C1", alpha=0.35, lw=0,
                label="held up by strength")
 a.fill_between(x, airy, topo, where=topo < airy, color="C2", alpha=0.35, lw=0,
                label="held down by strength")
 a.set(xlabel="distance (km)", ylabel="surface height (km)", xlim=(0, 200))
 a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, loc="lower left")
+a.legend(frameon=False, loc="lower left")
 plotting.finish(fig)
 
 # %% [markdown]
@@ -313,23 +313,24 @@ plotting.finish(fig)
 # the three set-ups side by side:
 
 # %%
-fig, a = plt.subplots(figsize=(7.5, 3.9))
+fig, a = plt.subplots(figsize=(4.9, 2.7))
 for name, colour in (("level top", "0.6"), ("rigid floor", "C0"), ("floating", "k")):
     a.plot([s["time_myr"] for s in runs[name].steps],
            [s["half_width_km"] for s in runs[name].steps], color=colour, lw=1.7, label=name)
 a.set(xlabel="time (Myr)", ylabel="width that takes up\nhalf of the stretching (km)",
       xlim=(0, None), ylim=(0, 70))
 a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, loc="upper left")
+a.legend(frameon=False, loc="upper left")
 plotting.finish(fig)
 
 final = {name: runs[name].steps[-1]["half_width_km"] for name in ("level top", "rigid floor", "floating")}
-print(", ".join(f"{name}: {w:.0f} km" for name, w in final.items()), "after 4 Myr")
+end = f"{runs['floating'].steps[-1]['time_myr']:.0f} Myr"
+print(", ".join(f"{name}: {w:.0f} km" for name, w in final.items()), "after", end)
 assert final["floating"] < runs["floating"].steps[0]["half_width_km"]
 assert final["floating"] < 0.6 * min(final["level top"], final["rigid floor"])
 
 # %%
-pair = [(runs["level top"].fields, "a  level top, 4 Myr"), (afloat, "b  floating, 4 Myr")]
+pair = [(runs["level top"].fields, f"a  level top, {end}"), (afloat, f"b  floating, {end}")]
 
 
 def interfaces(fig, i):

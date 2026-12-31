@@ -84,7 +84,7 @@ print("After exactly one revolution the exact answer is the initial condition.")
 history = {s: advect_1d(C0, VELOCITY, dx, dt, nsteps, scheme=s) for s in SCHEMES}
 results = {s: h[-1] for s, h in history.items()}
 
-fig, ax = plt.subplots(2, 2, figsize=(11, 6.2), sharex=True)
+fig, ax = plt.subplots(2, 2, figsize=(6.7, 4.1), sharex=True)
 for a, s in zip(ax.ravel(), SCHEMES):
     a.plot(x, C0, "k--", lw=1, label="exact")
     a.plot(x, results[s], "C0", lw=1.5, label="computed")
@@ -96,7 +96,8 @@ for a in ax[1]:
     a.set_xlabel("x")
 for a in ax[:, 0]:
     a.set_ylabel("C")
-ax[0, 0].legend(fontsize=8, frameon=False, loc=(0.44, 0.8))
+ax[0, 0].set_ylim(-0.05, 1.35)
+ax[0, 0].legend(frameon=False, loc="upper center", ncols=2)
 plotting.letter(ax, [NAMES[s] for s in SCHEMES])
 plotting.finish(fig)
 
@@ -183,12 +184,12 @@ for s, r in big.items():
 print(f"Gaussian's peak, semi-Lagrangian: {big['semi_lagrangian'][x > 0.5].max():.3f} "
       f"at Co = {CFL_LARGE}, {results['semi_lagrangian'][x > 0.5].max():.3f} at Co = {CFL_STABLE}")
 
-fig, ax = plt.subplots(figsize=(7, 3.6))
+fig, ax = plt.subplots(figsize=(4.9, 2.6))
 ax.plot(x, C0, "k--", lw=1, label="exact")
 ax.plot(x, results["semi_lagrangian"], "C0", lw=1.2, label=f"Co = {CFL_STABLE}")
 ax.plot(x, big["semi_lagrangian"], "C2", lw=1.5, label=f"Co = {CFL_LARGE}")
 ax.set(xlabel="x", ylabel="C")
-ax.legend(loc="upper center", fontsize=9, frameon=False)
+ax.legend(loc="upper center", frameon=False)
 ax.grid(alpha=0.3)
 plotting.finish(fig)
 

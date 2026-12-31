@@ -203,22 +203,22 @@ row = N // 4                                   # a row of cells through the bloc
 edge = 5 * LX / 8                              # the block's right-hand side
 near = np.abs(grid.xc - edge) < 3.6 * grid.dx
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.9))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6))
 ax[0].step([grid.xc[near][0] / 1e3, edge / 1e3, grid.xc[near][-1] / 1e3],
            np.log10([ETA_BLOCK, ETA_MANTLE, ETA_MANTLE]), "k--", lw=1, where="post",
            label="the markers")
 for a, colour, marker in zip(AVERAGES, ("C3", "C2", "C0"), "osD"):
     ax[0].plot(grid.xc[near] / 1e3, np.log10(at_n[a]["eta"][row, near]), marker=marker,
-               color=colour, lw=1, label=f"{a} mean")
+               color=colour, lw=1)
     ax[1].semilogx(RESOLUTIONS, study[a], marker=marker, color=colour, lw=1.2,
                    label=f"{a} mean")
 ax[0].set(xlabel="x (km)", ylabel=r"$\log_{10}$ viscosity (Pa s)")
-ax[0].legend(fontsize=8, frameon=False, loc="lower left")
+ax[0].legend(frameon=False, loc="lower left")                  # the colours are those of panel b
 ax[1].axhline(limit, color="k", ls=":", lw=1.2, label="extrapolated limit")
 ax[1].set(xlabel="cells per side", ylabel="block sinks at (cm/yr)")
 ax[1].set_xticks(RESOLUTIONS, [str(n) for n in RESOLUTIONS])
 ax[1].minorticks_off()
-ax[1].legend(fontsize=8, frameon=False, loc="lower right")
+ax[1].legend(frameon=False, loc="lower right")
 for a_ in ax:
     a_.grid(alpha=0.3)
 plotting.letter(ax, [f"viscosity across the block's edge, {N} cells",
