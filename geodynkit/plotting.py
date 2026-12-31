@@ -175,6 +175,16 @@ def _lettering(fig):
     return found
 
 
+def _with_its_key(text, box):
+    """``box`` of an entry of a legend, stretched over the piece of line or patch beside its words."""
+    from matplotlib.transforms import Bbox
+
+    legend = text.axes.get_legend()
+    keys = [key for key, entry in zip(legend.legend_handles, legend.get_texts()) if entry is text and key is not None]
+    sides = [side for key in keys for side in (key.get_window_extent().x0, key.get_window_extent().x1)]
+    return Bbox.from_extents(min([box.x0, *sides]), box.y0, max([box.x1, *sides]), box.y1)
+
+
 def _crossed(ax, text, box, inset_px=1.5):
     """Whether a curve or a point of ``ax`` runs through ``text``, which covers ``box``.
 
@@ -220,7 +230,8 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
     panel letters) and raises :class:`FigureTextError` naming the offenders if
 
     * the bounding boxes of any two overlap,
-    * a curve or a point runs through an annotation or an entry of a legend,
+    * a curve or a point runs through an annotation, or through the words or the key of an
+      entry of a legend,
     * any is smaller than ``min_points``, or
     * a panel or the figure carries a title (unless ``allow_title``): what a
       figure shows belongs in the text beside it. Panel letters, set with
@@ -255,7 +266,7 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
             problems.append(f"{what} '{label}' is {size:.1f} pt, below {min_points:g} pt")
         boxes.append((what, label, box))
         if what in ("annotation", "legend entry", "legend title") and text.axes is not None:
-            if _crossed(text.axes, text, box):
+            if _crossed(text.axes, text, _with_its_key(text, box) if what == "legend entry" else box):
                 problems.append(f"{what} '{label}' has a curve or a point running through it")
 
     t = tolerance_px

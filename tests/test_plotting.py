@@ -83,6 +83,19 @@ def test_check_text_catches_a_curve_through_a_label():
     plt.close(fig)
 
 
+def test_check_text_catches_a_curve_through_the_key_of_a_legend():
+    fig, ax = plt.subplots(figsize=(5, 3))
+    ax.plot([0, 1], [-0.9, -0.9], label="model")
+    ax.set(xlim=(0, 1), ylim=(-1, 1))
+    ax.legend(loc="center", frameon=False)
+    plotting.check_text(fig)                             # nothing is in the way yet
+    key = ax.get_legend().legend_handles[0].get_window_extent()
+    ax.axvline(ax.transData.inverted().transform((0.5 * (key.x0 + key.x1), 0))[0], color="k")
+    with pytest.raises(plotting.FigureTextError, match="legend entry 'model' has a curve"):
+        plotting.check_text(fig)
+    plt.close(fig)
+
+
 def test_check_text_catches_points_and_curves_under_a_legend():
     fig, ax = plt.subplots(figsize=(5, 3))
     ax.plot([0, 1], [0, 1], label="model")
