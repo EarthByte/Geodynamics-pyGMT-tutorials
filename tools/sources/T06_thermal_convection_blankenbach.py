@@ -40,7 +40,7 @@
 
 # %%
 # === USER CONFIGURATION ===
-RA = 1e4                   # Rayleigh number: Blankenbach case 1a
+RA = 1e4                   # Rayleigh number: 1e4 is case 1a of the benchmark, 1e5 is case 1b
 RESOLUTIONS = (16, 32, 64) # cells per side, each grid twice as fine as the last
 MAX_STEPS = 20000
 TOL = 1e-4                 # steady when no cell's temperature changes faster than this
@@ -53,10 +53,12 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, "..")
 from geodynkit import plotting
-from geodynkit.convection import BLANKENBACH_1A, ConvectionModel, heat_fluxes
+from geodynkit.convection import BLANKENBACH_1A, BLANKENBACH_1B, ConvectionModel, heat_fluxes
 
-print("Blankenbach et al. (1989), case 1a: isoviscous, heated from below, unit box")
-for k, v in BLANKENBACH_1A.items():
+# At any other Rayleigh number there is nothing published to compare with.
+PUBLISHED = {1e4: BLANKENBACH_1A, 1e5: BLANKENBACH_1B}.get(RA, {"Ra": RA, "Nu": np.nan, "v_rms": np.nan})
+print("Blankenbach et al. (1989): isoviscous, heated from below, unit box")
+for k, v in PUBLISHED.items():
     print(f"  {k:6s} = {v}")
 
 # %% [markdown]
@@ -203,8 +205,8 @@ for n, mm in runs.items():
     h = np.array(mm.history)
     ax[0].plot(h[:, 0], h[:, 1], label=f"n = {n}")
     ax[1].plot(h[:, 0], h[:, 2], label=f"n = {n}")
-ax[0].axhline(BLANKENBACH_1A["Nu"], color="k", ls="--", lw=1, label="Blankenbach")
-ax[1].axhline(BLANKENBACH_1A["v_rms"], color="k", ls="--", lw=1, label="Blankenbach")
+ax[0].axhline(PUBLISHED["Nu"], color="k", ls="--", lw=1, label="Blankenbach")
+ax[1].axhline(PUBLISHED["v_rms"], color="k", ls="--", lw=1, label="Blankenbach")
 ax[0].set(xlabel="time", ylabel="Nu")
 ax[1].set(xlabel="time", ylabel=r"$v_{rms}$")
 for a in ax:
@@ -224,8 +226,8 @@ plotting.finish(fig)
 # differences behave like discretisation error.
 
 # %%
-QUANTITIES = (("Nu", lambda mm: mm.nusselt(), BLANKENBACH_1A["Nu"]),
-              ("v_rms", lambda mm: mm.v_rms(), BLANKENBACH_1A["v_rms"]))
+QUANTITIES = (("Nu", lambda mm: mm.nusselt(), PUBLISHED["Nu"]),
+              ("v_rms", lambda mm: mm.v_rms(), PUBLISHED["v_rms"]))
 values = {name: np.array([get(runs[n]) for n in RESOLUTIONS]) for name, get, _ in QUANTITIES}
 
 print(f"{'n':>5} {'Nu':>9} {'error':>8} {'v_rms':>9} {'error':>8}")
@@ -298,7 +300,7 @@ ax.legend(fontsize=9, frameon=False)
 ax.grid(alpha=0.3)
 plotting.finish(fig)
 
-delta = 1.0 / (2 * BLANKENBACH_1A["Nu"])
+delta = 1.0 / (2 * m.nusselt())
 print(f"boundary-layer thickness, 1/(2 Nu) = {delta:.3f}")
 for n in RESOLUTIONS:
     print(f"  n = {n:3d}: {delta * n:.1f} cells across it")
@@ -310,9 +312,9 @@ for n in RESOLUTIONS:
 #
 # ## Extend this
 #
-# * Raise `RA` to 1e5 (Blankenbach case 1b: Nu = 10.534, v_rms = 193.21). The
-#   boundary layers are about half as thick. What does that do to the error on
-#   each grid, and does the extrapolation still land?
+# * Raise `RA` to 1e5, which is case 1b of the benchmark. The boundary layers are about
+#   half as thick. What does that do to the error on each grid, and does the
+#   extrapolation still land?
 # * `stable_timestep` takes the shorter of two limits. On the 32-cell grid
 #   that is the conductive one, on the 16-cell grid the advective one (print
 #   `0.25 * dx**2` and `2 / v**2` to see). Start from each steady state and

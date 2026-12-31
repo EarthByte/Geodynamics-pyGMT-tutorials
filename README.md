@@ -122,8 +122,8 @@ practical, let everybody run the notebook as it is, then change one number in th
 say beforehand what will happen. The exercises at the end of each notebook work the same way. They have been tried, and most
 take minutes.
 
-After such a change a notebook may stop at one of its checks, a line that starts with `assert`. That is no fault. The
-checks belong to the original numbers, and the line can be left out.
+The checks of a notebook belong to its original numbers. After a change, one that fails no longer stops the notebook: a
+line below the cell says which it was, and the notebook goes on. Why it fails is a good question to ask.
 
 ## Running them
 

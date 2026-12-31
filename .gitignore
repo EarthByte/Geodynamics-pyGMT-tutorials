@@ -34,3 +34,6 @@ Notebooks/*.txt
 
 # what the notebooks run and keep beside themselves
 Notebooks/runs/
+
+# the picture that course/setup_check.py draws
+course/setup_check.png

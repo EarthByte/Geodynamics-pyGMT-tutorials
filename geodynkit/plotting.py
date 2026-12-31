@@ -20,6 +20,8 @@ import sys
 import numpy as np
 import xarray as xr
 
+from . import checks
+
 __all__ = [
     "to_grid",
     "box_projection",
@@ -231,12 +233,18 @@ def finish(fig, **check):
     """Lay a matplotlib figure out, check its lettering, and show it.
 
     The last line of every line plot in the suite. ``check`` is passed to
-    :func:`check_text`.
+    :func:`check_text`. In a notebook that has been changed, crowded lettering is
+    reported and the figure is shown as it is (:mod:`geodynkit.checks`).
     """
     import matplotlib.pyplot as plt
 
     fig.tight_layout()
-    check_text(fig, **check)
+    try:
+        check_text(fig, **check)
+    except FigureTextError:
+        if checks.as_published():
+            raise
+        print("with your changes the lettering of this figure gets crowded")
     plt.show()
 
 
@@ -257,13 +265,14 @@ def _fits(text, points, room_cm, what):
     GMT sets its own text and reports no extents, so this estimates them: a
     glyph is taken as 0.58 of the point size, the average of bold Helvetica and
     generous for regular, and GMT's escape sequences take no room. It exists
-    to stop a label that runs off the panel, not to measure one.
+    to stop a label that runs off the panel, not to measure one. In a notebook that
+    has been changed the label is drawn anyway.
     """
     import re
 
     plain = re.sub(r"@[-+~#!%_:;]|@[\[<].*?@[\]>]", "", str(text))
     width = len(plain) * 0.58 * points * 2.54 / 72.0
-    if width > room_cm:
+    if width > room_cm and checks.as_published():
         raise FigureTextError(
             f"{what} '{plain}' needs about {width:.1f} cm at {points:g} pt and "
             f"has {room_cm:.1f} cm")

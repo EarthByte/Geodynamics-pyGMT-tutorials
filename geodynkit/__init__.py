@@ -26,6 +26,7 @@ What is in it:
     annulus, plates        exact answers for an annulus; plates along a slice
     plotting               the figures, in pyGMT and matplotlib
     launch                 running the models of ``tools/`` side by side
+    checks                 what a notebook does when one of its checks fails
 
 Conventions used throughout:
     * fields are shaped ``(nz, nx)``, in three dimensions ``(nz, ny, nx)``
@@ -36,6 +37,7 @@ Conventions used throughout:
 
 __version__ = "0.1.0.dev0"
 
+from . import checks  # noqa: F401
 from . import plotting  # noqa: F401
 from . import diffusion  # noqa: F401
 from . import advection  # noqa: F401
@@ -52,7 +54,10 @@ from . import annulus  # noqa: F401
 from . import plates  # noqa: F401
 from . import launch  # noqa: F401
 
+checks.watch()              # in a notebook; does nothing in a script
+
 __all__ = [
+    "checks",
     "plotting",
     "diffusion",
     "advection",
