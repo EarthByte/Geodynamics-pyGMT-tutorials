@@ -21,6 +21,8 @@ Set up your computer at home, a few days before. It takes about twenty minutes, 
 1. Follow [SETUP.md](SETUP.md).
 2. Run `python course/setup_check.py`. It ends with `READY` when all is well.
 3. Look through [WORDS.md](WORDS.md). It explains the words that geologists and modellers use, and the units.
+4. If you have an evening, read the first pages of [the book](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf)
+   and its chapters T01 and T06. They explain what the first two notebooks are about.
 
 A room full of people cannot download 0.8 GB each over one network, so please do this in time. If the check says `NOT READY`,
 send its output to whoever teaches the course.

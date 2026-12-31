@@ -22,5 +22,8 @@ request. GitHub runs the tests and the notebooks for it.
 question and answers it with a model that runs on two cores in a quarter of an hour at most. It tests that model against
 something from outside, and it ends with exercises that have been tried and with references that have links.
 
+**You want to change the book.** Its chapters are plain Markdown in [`book/chapters/`](book/chapters/), and
+[`book/README.md`](book/README.md) says how to build it. If a notebook changes, its chapter may have to change with it.
+
 Code that you contribute comes under the BSD 3-Clause licence and text under CC BY 4.0, like the rest. For that reason
 code from projects under the GPL or LGPL cannot be taken in. Published formulae and values can, with their reference.

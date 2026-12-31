@@ -125,6 +125,9 @@ With `GEODYN_REUSE=1` in the environment a notebook reads back the models it has
 long as neither their options nor the code have changed. That saves the time of the models while
 one works on a figure.
 
+`build_book.py` makes the book, and `add_reference.py` adds to its list of references. [`book/README.md`](../book/README.md) says
+how they are used.
+
 Two notebooks read data that a script here has prepared: `t12_sweeps.py` runs the models behind the
 map of T12 and writes `t12_sweeps.json`, and `eastern_tibet.py` cuts the relief that T19 uses from
 a public grid and writes `eastern_tibet.nc`.

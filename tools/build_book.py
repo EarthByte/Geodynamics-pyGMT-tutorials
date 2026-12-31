@@ -3,7 +3,7 @@
 Build the tutorial book, a PDF, from the text files in `book/`.
 
     pip install -r book/requirements.txt      # pandoc and Typst, on any system
-    python tools/build_book.py                # book/build/Geodynamics-pyGMT-book.pdf
+    python tools/build_book.py                # book/build/Modelling-the-Solid-Earth.pdf
     python tools/build_book.py --only T01     # one chapter, while you write it
 
 The chapters are Markdown files in `book/chapters/`. This script
@@ -69,11 +69,26 @@ def make_drawings(names):
         common.save(draw(), BUILD / "drawings" / f"{name}.svg")
 
 
+def all_words(text):
+    """The list of words: those that the chapters explain in their margins, and those that the list brings itself."""
+    entries = {word: (meaning, tag) for word, meaning, tag in re.findall(r'^\[(.+?)\]\{\.entry def="(.+?)" in="(T\d\d)"\}$', text, re.M)}
+    for path in sorted((BOOK / "chapters").glob("T*.md")):
+        for word, meaning in re.findall(r'\[([^\]]+)\]\{\.term def="([^"]+)"\}', path.read_text(encoding="utf-8")):
+            if word in entries:
+                raise SystemExit(f"'{word}' is explained twice, the second time in {path.name}")
+            entries[word] = (meaning, path.stem)
+    lines = [f'[{word}]{{.entry def="{meaning}" in="{tag}"}}' for word, (meaning, tag) in sorted(entries.items(), key=lambda e: e[0].lower())]
+    start, end = text.index("::: words\n") + len("::: words\n"), text.index("\n:::", text.index("::: words\n"))
+    return text[:start] + "\n\n".join(lines) + text[end:]
+
+
 def convert(path):
     """One chapter as Typst, with what stands at its top."""
     import pypandoc
 
     text = path.read_text(encoding="utf-8").replace("geodyn-pygmt:VERSION", f"geodyn-pygmt:{version()}")
+    if "::: words\n" in text:
+        text = all_words(text)
     fields = {}
     if text.startswith("---\n"):
         top, text = text[4:].split("\n---\n", 1)
@@ -82,6 +97,7 @@ def convert(path):
     text = re.sub(r"(?<=\d) (?=\d{3}(?!\d))", "\u202f", text)
     text = re.sub(r"(?<=\d) (?=(?:km|m|cm|mm|K|°C|W|Pa|MPa|GPa|TN|kg|J|s|h|Ma|Ga|per cent)\b)", "\u00a0", text)
     text = re.sub(r"(?<=\d) × (?=10)", "\u00a0×\u00a0", text)
+    text = re.sub(r"(?<=[\d\u00a0 ])(TN|mW|µW|N|W|cm|km|mm|m|kg|kJ|J)/(?=(?:m|s|yr|kg|K|mol)\b|\()", "\\1/\u2060", text)       # nor within TN/m
     body = pypandoc.convert_text(text, "typst", format="markdown+smart-auto_identifiers",
                                  extra_args=["--wrap=none", f"--lua-filter={BOOK / 'filter.lua'}", "--shift-heading-level-by=1"])
     # The picture's text for those who cannot see it is its caption up to the first full stop.
@@ -101,7 +117,7 @@ def convert(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="*", help="chapters by their file names, such as T01")
-    parser.add_argument("--out", type=pathlib.Path, default=BUILD / "Geodynamics-pyGMT-book.pdf")
+    parser.add_argument("--out", type=pathlib.Path, default=BUILD / "Modelling-the-Solid-Earth.pdf")
     args = parser.parse_args()
 
     import typst

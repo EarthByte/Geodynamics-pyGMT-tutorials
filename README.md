@@ -27,6 +27,9 @@ reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
 * **It is checked.** Every notebook tests its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
+* **It has a book.** [*Modelling the Solid Earth*](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf) has a
+  chapter for each notebook, for readers who have never seen a geodynamic model: the question, the ideas behind the model, one at a
+  time and with drawings, and what to try.
 * **It is ready for a class.** The folder [`course`](course/README.md) has a course of two hours, a plan for a semester, a
   script that tells you whether a laptop is ready, and the answers to all exercises.
 * **It can be read without installing anything.** The notebooks are stored with their output, so
@@ -254,6 +257,7 @@ notebooks that use it.
 | | |
 |---|---|
 | [`Notebooks/`](Notebooks/) | the notebooks, executed |
+| [`book/`](book/README.md) | the book: its text, its drawings and how it is built |
 | [`course/`](course/README.md) | a course of two hours, a plan for a semester, words and units explained, figures with sliders, and the answers to the exercises |
 | [`geodynkit/`](geodynkit/README.md) | solvers, rheology, exact solutions and the pyGMT panels, and how to use them for work of your own |
 | [`tools/`](tools/README.md) | the finite-element models as scripts, and what builds the notebooks |

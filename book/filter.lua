@@ -1,13 +1,15 @@
 -- What the chapters use beyond plain Markdown, for pandoc's Typst writer:
 --
 --   ::: key ... :::                      a box: key, hand, care, try; answers in small print
+--   ::: words ... :::                    the list of words at the end, with
+--   [word]{.entry def="..." in="T01"}    an entry of it
 --   [word]{.term def="What it means."}   a term, explained in the margin
 --   $$ ... $$ {#eq:heat}                 a numbered equation that [@eq:heat] refers to
 --   ![Caption](file){#fig:x .wide}       a picture over the whole width of the page
 --   ../Notebooks/T01...                  a link into the repository, made absolute
 
 local REPOSITORY = "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/blob/main/"
-local BOXES = { key = "key-box", hand = "hand-box", care = "care-box", try = "try-box", answers = "answers" }
+local BOXES = { key = "key-box", hand = "hand-box", care = "care-box", try = "try-box", answers = "answers", words = "words" }
 
 local function typst(text) return pandoc.RawInline("typst", text) end
 
@@ -31,6 +33,9 @@ function Span(span)
   if span.classes:includes("term") then
     local meaning = pandoc.read(span.attributes.def, "markdown").blocks[1].content
     return typst("#term([" .. written(span.content) .. "], [" .. written(meaning) .. "]);")
+  elseif span.classes:includes("entry") then
+    local meaning = pandoc.read(span.attributes.def, "markdown").blocks[1].content
+    return typst("#entry([" .. written(span.content) .. "], [" .. written(meaning) .. "], \"" .. span.attributes["in"] .. "\");")
   end
 end
 

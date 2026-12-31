@@ -29,6 +29,7 @@ version of it is made, checked and published. Changing a notebook does not need 
    machine of its own kind, so that Apple silicon gets a native image. It checks both, and only
    then gives the pair the tag `X.Y.Z` and `latest`. A tag that exists is an image that passed,
    and a failed check leaves the tags where they were.
+   `book.yml` builds the book and adds the PDF to the files of the release.
 4. **Try it on a BinderHub.** This link opens T07 on the Nectar Research Cloud, for anyone who can
    log in with the Australian Access Federation:
    <https://binderhub.rc.nectar.org.au/v2/gh/EarthByte/Geodynamics-pyGMT-tutorials/main?urlpath=lab/tree/Notebooks/T07_gadopt_base_case.ipynb>.

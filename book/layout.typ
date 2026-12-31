@@ -73,6 +73,19 @@
 #let try-box(body) = box-of(rgb("#0b7a63"), "Try it", body)
 #let answers(body) = { set text(size: 0.9em, fill: ink.lighten(15%)); body }
 
+// ---------------------------------------------------------------- the list of words at the end
+#let to-chapter(tag) = context {
+  let there = query(label("chapter-" + tag))
+  let shown = text(fill: grey, tag)
+  if there.len() > 0 { link(there.first().location(), shown) } else { shown }
+}
+#let entry(word, meaning, tag) = block(width: 100%, breakable: false, above: 0pt, below: 7.5pt, {
+  set text(font: sans, size: 8.9pt)
+  set par(justify: false, leading: 0.52em, first-line-indent: 0pt, hanging-indent: 8pt)
+  [#text(weight: 700, word)#h(0.5em)#meaning#h(0.4em)#to-chapter(tag)]
+})
+#let words(body) = block(width: full-width, above: 1.6em, columns(2, gutter: 0.8cm, body))
+
 // ---------------------------------------------------------------- pictures and tables
 #let caption-text(it) = context {
   set text(font: sans, size: 8.8pt)
@@ -111,7 +124,8 @@
     place(dx: -left-margin, dy: -2.4cm, rect(width: 21cm, height: 0.55cm, fill: colour))
     v(0.35cm)
     if tag != "" { block(above: 0pt, below: 0.55cm, text(font: sans, weight: 700, size: 34pt, fill: colour, tag)) }
-    [#heading(level: 2)[#if tag != "" [#tag ]#title]]
+    let head = heading(level: 2)[#if tag != "" [#tag ]#title]
+    if tag != "" [#head#label("chapter-" + tag)] else { head }
     line(length: 100%, stroke: 0.8pt + colour)
   })
 }
@@ -170,6 +184,7 @@
   show figure.where(kind: table): set block(breakable: true)
   show table: it => { show raw.where(block: false): r => text(size: 1.08em, r.text); it }
   show table: set text(font: sans, size: 8.8pt)
+  show table: it => { show math.equation: set text(size: 1.15em); it }
   set table.cell(breakable: false)
   show table: set par(justify: false, leading: 0.5em, first-line-indent: 0pt)
   set table(stroke: none, inset: (x: 5pt, y: 4pt))

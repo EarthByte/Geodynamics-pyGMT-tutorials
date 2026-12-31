@@ -33,7 +33,7 @@ def t14_slice():
     x, y = 2.2 * np.cos(t), 0.62 * np.sin(t)
     a.plot(np.where(front, x, np.nan), np.where(front, y, np.nan), color=RED, lw=2)
     a.plot(np.where(~front, x, np.nan), np.where(~front, y, np.nan), color=RED, lw=1.1, ls=(0, (3, 2)))
-    bare(b, (-0.15, 2.95), (-0.95, 1.95), equal=True)
+    bare(b, (-0.15, 2.95), (-0.848, 1.848), equal=True)      # as high as its neighbours
     b.add_patch(Rectangle((0, 0), 2.8, 1, fc=MANTLE, ec=INK, lw=1.0))
     for x0, colour in ((0, RED), (2.8, RED)):
         b.plot([x0, x0], [0, 1], color=colour, lw=3, solid_capstyle="butt")
