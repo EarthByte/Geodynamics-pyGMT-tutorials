@@ -19,7 +19,7 @@ commands that turn a source into an executed notebook, and says what all noteboo
 request. GitHub runs the tests and the notebooks for it.
 
 **You want to add one.** Open an issue first, so that nobody builds the same thing twice. A notebook of this suite asks one
-question and answers it with a model that runs on two cores in a quarter of an hour at most. It holds that model against
+question and answers it with a model that runs on two cores in a quarter of an hour at most. It tests that model against
 something from outside, and it ends with exercises that have been tried and with references that have links.
 
 Code that you contribute comes under the BSD 3-Clause licence and text under CC BY 4.0, like the rest. For that reason

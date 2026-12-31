@@ -14,7 +14,7 @@
 # viscosity, no speed and no size. A box on a table can therefore stand for a mountain front, and
 # geologists have shovelled sand in such boxes for more than a century. This notebook has
 # a box of its own. It is a small finite-element code, fast enough to build a dozen
-# wedges in a few minutes, and what they do can be held against an exact solution.
+# wedges in a few minutes, and what they do can be tested against an exact solution.
 #
 # ## Learning objectives
 #

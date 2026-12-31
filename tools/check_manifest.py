@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hold the README files against the notebooks and the library.
+Compare the README files with the notebooks and the library.
 
 A row of the tables in `README.md` gives the number of a notebook, its title with
 a link to the file, and its runtime. The notebook's own head has the last word on

@@ -407,7 +407,7 @@ assert budget["lagged"][0] > 4 * budget["lagged"][-1] and min(budget["lagged"]) 
 #
 # So this notebook uses the secant. The flow model of T19 cannot: it solves the energy
 # equation once per step. T19 therefore starts by letting its model warm with nothing
-# moving and holds it up against the column of this notebook.
+# moving and compares it with the column of this notebook.
 #
 # ## 4. The clock
 #

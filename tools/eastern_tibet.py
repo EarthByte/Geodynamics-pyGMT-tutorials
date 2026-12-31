@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The relief of eastern Tibet that T19 holds its models against.
+The relief of eastern Tibet that T19 compares its models with.
 
 Cuts a window out of a global grid with a point every ten arc-minutes and
 writes it, in whole metres, to `tools/eastern_tibet.nc`. The notebook reads
