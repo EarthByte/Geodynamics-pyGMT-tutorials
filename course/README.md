@@ -43,7 +43,7 @@ send its output to whoever teaches the course.
 [TUTORIALS.md](TUTORIALS.md) has the steps for each notebook: what to look at, which number to change, and what to think about.
 
 The three questions to end with are those that the notebooks ask of themselves. Does the answer stay the same on a finer
-grid? What has the model been held against? And what would have to be different for it to come out otherwise?
+grid? What has the model been tested against? And what would have to be different for it to come out otherwise?
 
 ## If you teach it
 

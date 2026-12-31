@@ -16,7 +16,7 @@
 #
 # 1. Work out the strength of rock that breaks from nothing but the weight above
 #    it, for pulling and for pushing.
-# 2. Hold a model up against that result before trusting it with anything else.
+# 2. Test a model against that result before trusting it with anything else.
 # 3. Predict how the force on a plate changes as the plate thins or thickens.
 # 4. Explain why a rift takes over all of the deformation and a mountain belt does
 #    not.
