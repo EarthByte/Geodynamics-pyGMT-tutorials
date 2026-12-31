@@ -60,6 +60,92 @@ def test_check_text_catches_crowded_tick_labels():
     plt.close(fig)
 
 
+def _label_at(y, **how):
+    """A panel with a line that falls from 10 to 0, a gap in it, and a label at the height ``y``."""
+    x = np.linspace(0.0, 10.0, 21)
+    fig, ax = plt.subplots(figsize=(5, 3))
+    ax.plot(x, np.where((x > 7) & (x < 8), np.nan, 10 - x))
+    ax.set(xlim=(0, 10), ylim=(0, 10))
+    ax.text(4.5, y, "solidus", fontsize=10, va="center", **how)
+    fig.tight_layout()
+    return fig, ax
+
+
+def test_check_text_catches_a_curve_through_a_label():
+    fig, ax = _label_at(5.0)
+    with pytest.raises(plotting.FigureTextError, match="annotation 'solidus' has a curve"):
+        plotting.check_text(fig)
+    ax.texts[0].set_position((1.0, 2.0))                 # the same label beside the curve
+    plotting.check_text(fig)
+    ax.lines[0].set_visible(False)
+    ax.texts[0].set_position((4.5, 5.0))                 # and on a curve that nobody sees
+    plotting.check_text(fig)
+    plt.close(fig)
+
+
+def test_check_text_catches_points_and_curves_under_a_legend():
+    fig, ax = plt.subplots(figsize=(5, 3))
+    ax.plot([0, 1], [0, 1], label="model")
+    ax.legend(loc="center", frameon=False)
+    with pytest.raises(plotting.FigureTextError, match="legend entry 'model' has a curve"):
+        plotting.check_text(fig)
+    plt.close(fig)
+    for draw in ("plot", "scatter"):
+        fig, ax = plt.subplots(figsize=(5, 3))
+        style = {"ls": "none", "marker": "o"} if draw == "plot" else {}
+        getattr(ax, draw)([0.1, 0.505, 0.9], [0.1, 0.5, 0.9], **style)
+        ax.set(xlim=(0, 1), ylim=(0, 1))
+        ax.text(0.5, 0.5, "liquidus", va="center", ha="center")
+        with pytest.raises(plotting.FigureTextError, match="a point running through it"):
+            plotting.check_text(fig)
+        plt.close(fig)
+
+
+def test_check_text_lets_text_with_a_plate_or_a_halo_through():
+    from matplotlib import patheffects
+
+    for how in ({"bbox": {"fc": "white", "ec": "none"}}, {"path_effects": [patheffects.withStroke(linewidth=3, foreground="w")]}):
+        fig, _ = _label_at(5.0, **how)
+        plotting.check_text(fig)
+        plt.close(fig)
+    fig, _ = _label_at(5.0, bbox={"fc": "none", "ec": "k"})        # a frame alone does not help
+    with pytest.raises(plotting.FigureTextError):
+        plotting.check_text(fig)
+    plt.close(fig)
+
+
+# What readers with the three kinds of colour blindness see, from Machado et al. (2009),
+# https://doi.org/10.1109/TVCG.2009.113: matrices for linear RGB, at full severity.
+SEEN = {
+    "everybody else": np.eye(3),
+    "no red cones": [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    "no green cones": [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+}
+
+
+def _closest(colours, reader):
+    """The smallest distance between two of the colours in CIELAB."""
+    rgb = np.array([matplotlib.colors.to_rgb(c) for c in colours])
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    linear = np.clip(linear @ np.transpose(SEEN[reader]), 0, 1)
+    xyz = linear @ np.transpose([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]])
+    f = np.cbrt(np.maximum(xyz / [0.9505, 1.0, 1.089], 0.008856))
+    lab = np.stack([116 * f[:, 1] - 16, 500 * (f[:, 0] - f[:, 1]), 200 * (f[:, 1] - f[:, 2])], axis=1)
+    return min(np.linalg.norm(a - b) for i, a in enumerate(lab) for b in lab[i + 1:])
+
+
+@pytest.mark.parametrize("reader", SEEN)
+def test_the_line_colours_stay_apart_for_every_reader(reader):
+    given = [entry["color"] for entry in plt.rcParams["axes.prop_cycle"]]
+    assert given == list(plotting.LINES)
+    assert _closest(given, reader) > 25
+
+
+def test_the_colours_that_matplotlib_comes_with_would_not_do():
+    five = ["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple"]
+    assert min(_closest(five, reader) for reader in SEEN) < 10
+
+
 def test_check_text_judges_size_as_printed():
     fig, ax = _two_panels()
     plotting.check_text(fig, min_points=7.0)                    # 9 pt as drawn
@@ -75,12 +161,11 @@ def test_check_text_ignores_labels_that_are_not_drawn():
         a.plot([0, 1], [0, 1])
         a.set_xlabel("x")
     ax[0].set_ylabel("y")
-    ax[1].text(0.5, 0.5, "hidden", visible=False)
-    ax[1].text(0.5, 0.5, "shown")
+    ax[1].text(0.6, 0.2, "hidden", visible=False)
+    ax[1].text(0.6, 0.2, "shown")
     fig.tight_layout()
     assert plotting.check_text(fig) > 0
     plt.close(fig)
-
 
 
 def test_check_text_refuses_a_title_and_accepts_panel_letters():

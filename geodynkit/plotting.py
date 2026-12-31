@@ -107,10 +107,32 @@ def set_headless():
 
 
 # --------------------------------------------------------------------------
-# Line plots: a check that the lettering is legible
+# Line plots: colours that everybody can tell apart
+# --------------------------------------------------------------------------
+# Blue, orange, green, red and violet, which matplotlib hands out as C0 to C4. About one man in
+# twelve cannot tell red from green as others do. To them two of matplotlib's own five colours look
+# the same: green and red, or green and orange, or blue and violet. These five stay apart for all
+# (tests/test_plotting.py measures it).
+LINES = ("#1b4e8c", "#ee9a1a", "#0b7a63", "#b81c14", "#cc55ee")
+
+
+def _use_colours():
+    try:
+        import matplotlib
+        from cycler import cycler
+    except ImportError:            # only the figures need matplotlib
+        return
+    matplotlib.rcParams["axes.prop_cycle"] = cycler(color=LINES)
+
+
+_use_colours()
+
+
+# --------------------------------------------------------------------------
+# ... and a check that the lettering is legible
 # --------------------------------------------------------------------------
 class FigureTextError(ValueError):
-    """Raised by :func:`check_text` for colliding or unreadably small lettering."""
+    """Raised by :func:`check_text` for lettering that is too small, or that something else crosses."""
 
 
 def _lettering(fig):
@@ -153,18 +175,52 @@ def _lettering(fig):
     return found
 
 
+def _crossed(ax, text, box, inset_px=1.5):
+    """Whether a curve or a point of ``ax`` runs through ``text``, which covers ``box``.
+
+    Text with an opaque plate or a halo behind it stays readable, and is let through.
+    """
+    from matplotlib.transforms import Bbox
+
+    plate = text.get_bbox_patch()
+    if text.get_path_effects() or (plate is not None and (plate.get_facecolor()[3] * (plate.get_alpha() or 1)) > 0.6):
+        return False
+    inner = Bbox.from_extents(box.x0 + inset_px, box.y0 + 0.2 * box.height, box.x1 - inset_px, box.y1 - 0.2 * box.height)
+    inner = Bbox.intersection(inner, ax.bbox)            # what leaves the panel is not drawn
+    if inner is None or inner.width <= 0 or inner.height <= 0:
+        return False
+
+    def holds(points):
+        points = np.ma.filled(np.ma.asarray(points, dtype=float), np.nan).reshape(-1, 2)
+        return bool(np.any((points[:, 0] > inner.x0) & (points[:, 0] < inner.x1)
+                           & (points[:, 1] > inner.y0) & (points[:, 1] < inner.y1)))
+
+    for line in ax.lines:
+        if not line.get_visible():
+            continue
+        path = line.get_transform().transform_path(line.get_path()).cleaned(remove_nans=True)
+        drawn = line.get_linestyle() not in ("None", "none", " ", "") and line.get_linewidth() > 0
+        if drawn and len(path.vertices) > 1 and path.intersects_bbox(inner, filled=False):
+            return True
+        if line.get_marker() not in ("None", "none", None, " ", "") and holds(path.vertices):
+            return True
+    return any(holds(c.get_offset_transform().transform(c.get_offsets()))
+               for c in ax.collections if c.get_visible() and len(c.get_offsets()) > 1)
+
+
 def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
                allow_title=False):
     """Check the lettering of a matplotlib figure, and raise if it is not legible.
 
-    Two things make a figure unreadable however good the data are: text set on
-    top of other text, and text too small to read at the size it is printed.
-    Both are easy to produce and easy to miss by eye, so this looks for them
-    after the figure is laid out. It walks every piece of text matplotlib will
-    draw — tick labels, axis labels, legend entries, annotations, panel letters —
-    and raises :class:`FigureTextError` naming the offenders if
+    Three things make a figure unreadable however good the data are: text set on
+    top of other text, text with a curve through it, and text too small to read at
+    the size it is printed. All are easy to produce and easy to miss by eye, so
+    this looks for them after the figure is laid out. It walks every piece of text
+    matplotlib will draw (tick labels, axis labels, legend entries, annotations,
+    panel letters) and raises :class:`FigureTextError` naming the offenders if
 
     * the bounding boxes of any two overlap,
+    * a curve or a point runs through an annotation or an entry of a legend,
     * any is smaller than ``min_points``, or
     * a panel or the figure carries a title (unless ``allow_title``): what a
       figure shows belongs in the text beside it. Panel letters, set with
@@ -198,6 +254,9 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
         if size < min_points - 1e-9:
             problems.append(f"{what} '{label}' is {size:.1f} pt, below {min_points:g} pt")
         boxes.append((what, label, box))
+        if what in ("annotation", "legend entry", "legend title") and text.axes is not None:
+            if _crossed(text.axes, text, box):
+                problems.append(f"{what} '{label}' has a curve or a point running through it")
 
     t = tolerance_px
     for i, (what_a, label_a, a) in enumerate(boxes):
