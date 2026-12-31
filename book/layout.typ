@@ -82,8 +82,12 @@
   h(0.55em)
   it.body
 }
-// A picture goes to the head or the foot of the page. A wide one covers the margin, too.
-#let floating(body) = place(auto, float: true, clearance: 1.9em, block(width: text-width, align(left, body)))
+// A picture goes to the head or the foot of the page, and the first one of a chapter to the foot of its first page, not above the title.
+// A wide one covers the margin, too.
+#let floating(body) = context {
+  let first = counter(figure.where(kind: image)).get().first() == 0 and query(heading.where(level: 2)).any(h => h.location().page() == here().page())
+  place(if first { bottom } else { auto }, float: true, clearance: 1.9em, block(width: text-width, align(left, body)))
+}
 #let wide(body) = floating(block(width: full-width, body))
 
 // ---------------------------------------------------------------- the first page of a chapter
@@ -139,7 +143,7 @@
       let first = query(heading.where(level: 2)).filter(h => h.location().page() == here().page()).len() > 0
       if not first and chapter-title.get() != "" {
         block(width: full-width, { set text(font: sans, size: 8.5pt, fill: grey)
-          grid(columns: (1fr, auto), [#text(weight: 700, fill: accent(), chapter-tag.get())#h(0.6em)#chapter-title.get()], []) })
+          grid(columns: (1fr, auto), [#if chapter-tag.get() != "" [#text(weight: 700, fill: accent(), chapter-tag.get())#h(0.6em)]#chapter-title.get()], []) })
       }
     },
     footer: context if here().page() > 1 {

@@ -53,6 +53,11 @@ def take_figures(tags):
             (folder / f"{tag}_{number}.png").write_bytes(base64.b64decode(picture))
 
 
+def version():
+    """The version of the suite, which is also that of its image and of this book."""
+    return re.search(r'__version__ = "(.*?)"', (ROOT / "geodynkit" / "__init__.py").read_text(encoding="utf-8"))[1]
+
+
 def make_drawings(names):
     """Run the functions in book/drawings that the chapters ask for."""
     sys.path[:0] = [str(ROOT), str(BOOK)]
@@ -68,7 +73,7 @@ def convert(path):
     """One chapter as Typst, with what stands at its top."""
     import pypandoc
 
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8").replace("geodyn-pygmt:VERSION", f"geodyn-pygmt:{version()}")
     fields = {}
     if text.startswith("---\n"):
         top, text = text[4:].split("\n---\n", 1)
@@ -109,8 +114,7 @@ def main():
     take_figures(sorted({tag for text in texts for tag in re.findall(r"figures/(T\d\d)_\d+\.png", text)}))
     make_drawings({name for text in texts for name in re.findall(r"\(drawings/(\w+)\.svg\)", text)})
 
-    version = re.search(r'__version__ = "(.*?)"', (ROOT / "geodynkit" / "__init__.py").read_text(encoding="utf-8"))[1]
-    pages = ['#import "../layout.typ": *', "#show: book", f'#let version = "{version}"', front]
+    pages = ['#import "../layout.typ": *', "#show: book", f'#let version = "{version()}"', front]
     part = 0
     for path in chapters:
         if re.fullmatch(r"T\d\d", path.stem) and not args.only and head(path.stem)["part"] != part:
