@@ -55,7 +55,8 @@ python3 -m pytest tests/test_sources.py            # the conventions below
 4. **Figures without titles.** What a figure shows is said in the text; the artwork has panel letters
    and the names of the data. Line plots pass through `plotting.finish`, which refuses lettering
    that is too small to print and text that lies on other text.
-5. **Extend this**, a list of exercises. Each of them has been tried.
+5. **Extend this**, a list of exercises. Each of them has been tried, and
+   [`course/ANSWERS.md`](../course/ANSWERS.md) says what came out.
 6. **References**, with a link for each, and a pointer to the next notebook.
 
 Runtimes are measured on two cores of a cloud machine, in a container that has not run a model

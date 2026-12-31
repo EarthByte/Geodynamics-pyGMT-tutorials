@@ -313,8 +313,9 @@ print(f"unit of time {GYR:.0f} Gyr; the runs end after {', '.join(f'{r.result["t
 # * Work out the temperature inside a *sphere*, where areas go with the square of the radius.
 #   Deschamps et al. (2010) measured $f^2/(1+f^2)$, with $f = r_{\min}/r_{\max}$, in
 #   three dimensions. How close does the argument get?
-# * Run the model with three plumes to `time=1`, once on 64 by 16 equal cells and once on 128
-#   by 32 with `refine=3`. On which mesh does it calm down? Which of the two do you believe?
+# * Run the model with three plumes to `time=1`, on 64 by 16 equal cells and on 128 by 32 with
+#   `refine=3`, and plot `u_rms` against time. Do the swings die away? What do the two meshes
+#   agree on, and what can you learn from neither?
 #
 # **Next:** T15 replaces the free surface of the annulus with the plates of the last 250
 # million years.

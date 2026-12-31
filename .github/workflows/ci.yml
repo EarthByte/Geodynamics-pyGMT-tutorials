@@ -52,6 +52,8 @@ jobs:
           environment-file: environment.yml
           activate-environment: geodyn-pygmt
           miniforge-version: latest
+      - name: The check that students run before a course
+        run: python course/setup_check.py
       - name: Part 1 and T16, five minutes at most for a cell
         run: python -m pytest --nbmake --nbmake-timeout=300 -v Notebooks/T0[0-6]*.ipynb Notebooks/T16*.ipynb
       - name: T20 and T22, twenty minutes at most for a cell

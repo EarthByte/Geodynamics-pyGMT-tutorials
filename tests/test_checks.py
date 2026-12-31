@@ -70,6 +70,21 @@ def test_every_check_of_the_suite_can_be_recognised():
         assert ast.unparse(ast.parse(test, mode="eval")) == test
 
 
+def test_the_same_in_the_kernel_of_jupyter():
+    """The first two cells of T01, one number changed, and one of its checks that then fails."""
+    nbformat, nbclient = pytest.importorskip("nbformat"), pytest.importorskip("nbclient")
+    source = next(checks.SOURCES.glob("T01_*.py")).read_text(encoding="utf-8")
+    code = [part.partition("\n")[2] for part in source.split("\n# %%")[1:] if not part.startswith(" [markdown]")]
+    changed = code[0].replace("OVERSHOOT = 1.1 ", "OVERSHOOT = 1.02 ")
+    assert changed != code[0]
+    failing = "measured, predicted = 2.0, 1.0\nassert abs(measured / predicted - 1) < 0.01, 'no'\nprint('and on')"
+    book = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(cell) for cell in (changed, code[1], failing)])
+    where = {"metadata": {"path": str(checks.SOURCES.parents[1] / "Notebooks")}}
+    nbclient.NotebookClient(book, timeout=120, resources=where).execute()
+    said = "".join(out.get("text", "") for out in book.cells[-1].outputs)
+    assert said == "does not hold with your changes: abs(measured / predicted - 1) < 0.01\nand on\n"
+
+
 def test_crowded_lettering_costs_no_figure_after_a_change(monkeypatch, capsys):
     import matplotlib.pyplot as plt
 

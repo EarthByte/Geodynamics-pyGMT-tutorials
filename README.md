@@ -3,7 +3,8 @@
 Twenty-three Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
 dimension to rifts, mountain belts and convection in three. Every model is drawn with
 [pyGMT](https://www.pygmt.org). The suite is a sibling of
-[GPlately-pyGMT-tutorials](https://github.com/EarthByte/GPlately-pyGMT-tutorials).
+[GPlately-pyGMT-tutorials](https://github.com/EarthByte/GPlately-pyGMT-tutorials), which does the same for plate
+reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
 
 <p align="center">
   <a href="Notebooks/T22_three_dimensions.ipynb"><img src="images/T22.png" height="200" alt="A convecting box in three dimensions: a net of cold sheets around hot columns"></a>
@@ -26,6 +27,8 @@ dimension to rifts, mountain belts and convection in three. Every model is drawn
 * **It is checked.** Every notebook holds its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
+* **It is ready for a class.** The folder [`course`](course/README.md) has a course of two hours, a plan for a semester, a
+  script that tells you whether a laptop is ready, and the answers to all exercises.
 * **It can be read without installing anything.** The notebooks are stored with their output, so
   GitHub shows every figure.
 
@@ -117,10 +120,13 @@ What a slice cannot show: which currents are sheets and which are columns. It ne
 
 ### In a class
 
-The notebooks are stored with their output, so a lecture can show any figure without running anything. For a
-practical, let everybody run the notebook as it is, then change one number in the cell called `USER CONFIGURATION` and
-say beforehand what will happen. The exercises at the end of each notebook work the same way. They have been tried, and most
-take minutes.
+[`course/README.md`](course/README.md) is a course of two hours that you can take over as it is, with a guide to the installation
+and notes for every step. It also has a plan for a semester. [`course/ANSWERS.md`](course/ANSWERS.md) says what comes out of the exercises
+at the end of the notebooks.
+
+If you make your own: the notebooks are stored with their output, so a lecture can show any figure without running
+anything. For a practical, let everybody run the notebook as it is, then change one number in the cell called
+`USER CONFIGURATION` and say beforehand what will happen.
 
 The checks of a notebook belong to its original numbers. After a change, one that fails no longer stops the notebook: a
 line below the cell says which it was, and the notebook goes on. Why it fails is a good question to ask.
@@ -143,6 +149,9 @@ conda env create -f environment.yml
 conda activate geodyn-pygmt
 jupyter lab
 ```
+
+If you have never used conda, [`course/SETUP.md`](course/SETUP.md) goes through it step by step. `python course/setup_check.py`
+tells you in about a minute whether everything works.
 
 pyGMT is a wrapper around the GMT library, which conda installs with it and pip does not. So
 `pip install pygmt` alone is not enough.
@@ -205,6 +214,7 @@ notebooks that use it.
 | | |
 |---|---|
 | [`Notebooks/`](Notebooks/) | the notebooks, executed |
+| [`course/`](course/README.md) | a course of two hours, a plan for a semester, and the answers to the exercises |
 | [`geodynkit/`](geodynkit/) | solvers, rheology, exact solutions and the pyGMT panels |
 | [`tools/`](tools/README.md) | the finite-element models as scripts, and what builds the notebooks |
 | [`tools/sources/`](tools/sources/) | the notebooks as plain Python: edit these, not the `.ipynb` files |
