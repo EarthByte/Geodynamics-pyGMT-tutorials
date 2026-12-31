@@ -519,18 +519,18 @@ fig = pygmt.Figure()
 with pygmt.config(FONT_ANNOT_PRIMARY="8p", FONT_LABEL="9p", MAP_FRAME_TYPE="plain",
                   MAP_FRAME_PEN="1p", MAP_TICK_LENGTH_PRIMARY="3p", MAP_GRID_PEN_PRIMARY="0.25p,gray80"):
     pygmt.makecpt(cmap="SCM/oleron", series=[-6, 6, 0.1])
-    fig.grdimage(relief, region=[88, 111, 18.5, 37], projection="M8.4c", frame=["WSne", "xa5f1", "ya5f1"])
+    fig.grdimage(relief, region=[88, 111, 18.5, 37], projection="M7.3c", frame=["WSne", "xa5f1", "ya5f1"])
     for name, (ends, _) in LINES.items():
         fig.plot(x=tibet[name][0], y=tibet[name][1], style="p0.6p", fill="black")
         for pen in ("2.5p,white", "1.5p,red3"):
             fig.plot(data=np.array(ends), pen=pen)
-    fig.text(x=[92.5, 106.2, 101.3], y=[33.5, 30.0, 23.0], text=["Tibet", "Sichuan Basin", "Yunnan"],
+    fig.text(x=[92.5, 107.0, 101.3], y=[33.5, 30.2, 22.7], text=["Tibet", "Sichuan Basin", "Yunnan"],
              font="8p,Helvetica-Bold", fill="white@35")
     fig.text(position="TL", text="a", font="11p,Helvetica-Bold", offset="0.15c/-0.15c", fill="white@35")
-    with pygmt.config(**plotting.bar_fonts(6)):
-        fig.colorbar(position="JBC+w6c/0.25c+h+o0c/0.9c", frame="xa2f1+lheight (km)", truncate=[0, 6])
-    fig.shift_origin(xshift="10.3c")
-    fig.basemap(region=[-620, 720, -0.6, 7.4], projection="X8.6c/8.9c",
+    with pygmt.config(**plotting.bar_fonts(5.4)):
+        fig.colorbar(position="JBC+w5.4c/0.25c+h+o0c/0.9c", frame="xa2f1+lheight (km)", truncate=[0, 6])
+    fig.shift_origin(xshift="8.9c")
+    fig.basemap(region=[-620, 720, -0.6, 7.4], projection="X7.4c/6.65c",
                 frame=["WSne", "xa200f100g200+ldistance from half height (km)", "ya1g1+lheight (km)"])
     for (name, (at, height)), pen in zip(surfaces.items(), ("1.6p,black", "1.6p,black,4_2:0", "1.6p,royalblue", "1.6p,red3")):
         half = crossing(at, height, height.min() + 0.5 * np.ptp(height))

@@ -138,8 +138,8 @@ assert all(rows[n, "direct"]["seconds_stokes"] > 3 * rows[n, "once"]["seconds_st
 
 # %% [markdown]
 # In two dimensions the direct solver is the faster of the two at every size here. In three it
-# starts out ahead and has lost its lead at some 50 000 unknowns, a box of only twelve cells a
-# side. The reason is geometry. A direct solver cuts the mesh in halves again and again and
+# starts out ahead and loses its lead at some 30 000 unknowns on this machine, a box of only ten
+# cells a side. The reason is geometry. A direct solver cuts the mesh in halves again and again and
 # has to deal with the cuts. In a square they are lines, in a cube they are planes, and planes
 # hold many more unknowns. For $N$ unknowns in all, the work grows as $N^{3/2}$ on a square
 # (George, 1973) and as $N^2$ in a cube, once $N$ is large. The exponents above are on their
@@ -200,7 +200,7 @@ for n in MANY:
 # number of processes.
 
 # %%
-fig, a = plt.subplots(figsize=(4.9, 2.9))
+fig, a = plt.subplots(figsize=(4.9, 3.3))
 for n, fill in zip(MANY, ("full", "none", "none")):
     for (way, label), (mark, colour) in zip(WAYS.items(), (("o", "C0"), ("s", "C1"), ("^", "C2"))):
         each = [flat[nx, way]["unknowns"] / n for nx in SQUARES]
@@ -211,8 +211,8 @@ a.axvline(5e4, color="0.5", ls=":", lw=1.2)
 a.annotate("Firedrake's advice", (5e4, 0.08), xytext=(-4, 0), textcoords="offset points", ha="right",
            color="0.4")
 most = max(gain[n, "divided", nx, way] / n for n in MANY for nx in SQUARES for way in WAYS)
-a.set(xlabel="unknowns for each process", ylabel="efficiency", ylim=(0, max(1.55, 1.35 * most)))
-a.legend(frameon=False, loc="upper left", ncol=1)
+a.set(xlabel="unknowns for each process", ylabel="efficiency", ylim=(0, 1.1 * max(1.0, most)))
+a.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=min(2, len(MANY)))
 a.grid(alpha=0.3, which="both")
 plotting.finish(fig)
 

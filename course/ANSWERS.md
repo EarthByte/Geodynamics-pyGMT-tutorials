@@ -190,8 +190,8 @@ start.
 2. *Weak scaling.* With twice the model on two processes the iterative solver takes 4 % longer, which is what it is
    built for. The direct one takes 1.5 times as long and the one that keeps its factors 1.4 times, because the work
    of factorising grows faster than the number of unknowns. On this small model they still win.
-3. *A cube.* 20 cells a side, 216 000 unknowns, at 0.53 s a step. The table ends at 12 cells and 0.09 s, and time
-   grows with the unknowns to the power 1.5, so 0.6 s a step means some 180 000 of them.
+3. *A cube.* 20 cells a side, 216 000 unknowns, at 0.53 s a step. The table ends at 12 cells and 0.07 s, and time
+   grows with the unknowns to the power 1.4, so 0.6 s a step means some 220 000 of them.
 
 ## T09
 
