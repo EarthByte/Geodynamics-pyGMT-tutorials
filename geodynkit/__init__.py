@@ -25,6 +25,7 @@ What is in it:
     sandbox                wedges of sand: the theory, and a solver that builds them
     annulus, plates        exact answers for an annulus; plates along a slice
     plotting               the figures, in pyGMT and matplotlib
+    explore                figures with sliders, for a lecture or for play
     launch                 running the models of ``tools/`` side by side
     checks                 what a notebook does when one of its checks fails
 
@@ -53,6 +54,7 @@ from . import sandbox  # noqa: F401
 from . import annulus  # noqa: F401
 from . import plates  # noqa: F401
 from . import launch  # noqa: F401
+from . import explore  # noqa: F401
 
 checks.watch()              # in a notebook; does nothing in a script
 
@@ -73,4 +75,5 @@ __all__ = [
     "annulus",
     "plates",
     "launch",
+    "explore",
 ]

@@ -53,6 +53,8 @@ grid? What has the model been held against? And what would have to be different 
 * When a number has been changed, a notebook may print `does not hold with your changes`. That is one of its checks, which
   belonged to the old number. It is worth a minute of discussion.
 * [ANSWERS.md](ANSWERS.md) has what comes out of the exercises at the end of all notebooks, and of the changes in these notes.
+* [explore.ipynb](explore.ipynb) has three figures with sliders: the strength of a plate, a plate that bends, and the slope of
+  a mountain front. They are good for a lecture, and for those who are done early.
 * T20 and T22 take three to four minutes, and longer when a laptop runs on its battery. That is why they start before the break.
 
 ## A semester
@@ -69,7 +71,7 @@ exercise and hand in a figure with three sentences: what they expected, what cam
 | 5 | T05 | What is the viscosity of a cell that holds two rocks? | T05, exercise 3: a block that is not so stiff |
 | 6 | T06 | What does one number say about a convecting mantle? | T06, exercise 3: rock that softens when it is hot |
 | 7 | T07, T08 | What does a research code do differently? | T07, exercise 3: which of two codes is closer? |
-| 8 | T09, T10 | Where does rock break, and why there? | T10, exercise 1: thinner and thicker crust |
+| 8 | T09, T10, [explore.ipynb](explore.ipynb) | Where does rock break, and why there? | T10, exercise 1: thinner and thicker crust |
 | 9 | T11, T12 | When does a continent make one rift, and when many? | T12, exercise 2: a faster pull |
 | 10 | T13, T17 | Why are mountains harder to make, and what holds them up? | T17, exercise 1: sediment in the troughs |
 | 11 | T16, T18, T19 | What does heat do to a mountain belt? | T16, exercise 2: a lower crust that does not melt |

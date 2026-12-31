@@ -21,6 +21,16 @@ Start JupyterLab as in [SETUP.md](SETUP.md#on-the-day), open the folder `Noteboo
 
 ---
 
+## For a spare moment: figures with sliders
+
+[`explore.ipynb`](explore.ipynb) in this folder has three figures that answer at once: how strong a plate is, how it
+bends under a mountain range, and how steep a mountain front is. Run all cells and move the sliders. The questions below
+each figure go well with the *Mountains* track, or with ten minutes at the end.
+
+![Five sliders, and under them the temperature and the strength of a plate](../images/explore.png)
+
+---
+
 ## Tutorial 1: heat, and why stable is not the same as right (20 minutes)
 
 **Notebook:** `T01_heat_conduction_and_stability.ipynb`, a few seconds.

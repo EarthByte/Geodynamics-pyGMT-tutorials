@@ -194,7 +194,7 @@ pyGMT plotting helpers for geodynamic model output. In every notebook.
 
 * `name_the_format`: Hand GMT no empty string when a figure is taken up, which on Windows can end the session.
 * `set_headless`: Stop pyGMT trying to open an external PDF viewer.
-* `FigureTextError`: Raised by `check_text` for colliding or unreadably small lettering.
+* `FigureTextError`: Raised by `check_text` for lettering that is too small, or that something else crosses.
 * `check_text`: Check the lettering of a matplotlib figure, and raise if it is not legible.
 * `letter`: Letter the panels of a matplotlib figure: **a**, **b**, ... above each panel's top-left corner.
 * `finish`: Lay a matplotlib figure out, check its lettering, and show it.
@@ -207,6 +207,17 @@ pyGMT plotting helpers for geodynamic model output. In every notebook.
 * `field_stack`: Several fields of one kind, one above the other, on one colour scale.
 * `blocks`: Three-dimensional fields as blocks seen from above, on one colour scale.
 * `annulus_panels`: Annuli side by side, on one colour scale, in GMT's polar projection.
+
+### [`explore`](explore.py)
+
+Figures with sliders, for a lecture and for trying things out.
+
+* `strength_figure`: The geotherm and the strength envelope of a plate.
+* `strength`: Sliders for the strength of a plate.
+* `bending_figure`: A mountain range on an elastic plate that floats on the mantle.
+* `bending`: Sliders for a plate that is bent by a mountain range and pushed.
+* `wedge_figure`: A mountain front that is about to break everywhere (Dahlen, 1984).
+* `wedge`: Sliders for a mountain front.
 
 ### [`launch`](launch.py)
 

@@ -9,6 +9,7 @@ If something else comes out, that may be the more interesting result. [Tell
 us](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/issues).
 
 * [The changes in the course notes](#the-changes-in-the-course-notes)
+* [Three figures to play with](#three-figures-to-play-with)
 * Part 1: [T00](#t00) · [T01](#t01) · [T02](#t02) · [T03](#t03) · [T04](#t04) · [T05](#t05) · [T06](#t06)
 * Part 2: [T07](#t07) · [T08](#t08)
 * Part 3: [T09](#t09) · [T10](#t10) · [T11](#t11) · [T12](#t12) · [T13](#t13)
@@ -35,6 +36,40 @@ us](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/issues).
   point, nothing has to be interpolated, and the shape comes back to thirteen digits.
 * **T04, `CONTRAST = 1e6`.** The solver still converges at second order. It has to work with a viscosity that
   differs by a factor of 10¹² between two corners.
+
+## Three figures to play with
+
+These are the questions in [`explore.ipynb`](explore.ipynb). The sliders that are not mentioned stand where they are at the
+start.
+
+**How strong is a plate?**
+
+1. *Hot enough for Tibet.* At 825 °C it takes 7 TN/m. The mantle takes up half of the force at 550 °C, 11 % at 700 °C
+   and 3 % here. What is strong in a hot plate is its crust.
+2. *Pulled.* It takes 22 TN/m to pull the plate and 47 to push it, a factor of two. Only rock that breaks feels the
+   difference. Rock that flows takes the same stress either way.
+3. *Thicker crust.* Stronger. With 50 km of crust it takes 103 TN/m instead of 47. The same temperature now lies 15 km
+   deeper, so the rock above it is colder, and more of it breaks. At 750 °C the force goes from 10 to 13 TN/m and no
+   further, because the crust that is added flows.
+4. *Weak faults.* The hot one. At 750 °C the force falls from 10 TN/m to 3, at 450 °C from 98 to 21. With weak faults
+   what holds up Tibet can shorten every plate whose Moho is hotter than some 650 °C.
+
+**How does a plate bend?**
+
+1. *A wider range.* Only slowly. Afloat, the middle would stand half a kilometre high. It stands at 1.3 km in a range of
+   200 km, at 0.7 km in one of 400, and at 0.6 km in one of 600.
+2. *The plain.* On a plate of 5, 10, 25, 50 and 100 km it is highest 117, 135, 207, 324 and 531 km from the middle. So
+   the distance tells how stiff a plate is, and T18 reads it off its models with a ruler.
+3. *Pushed.* It sinks. At 75 % of the force that folds the plate the middle of the range is a little lower than the plain
+   far away. At 90 % it lies 1.8 km below it, between two swells that are 2.2 km high. The coldest plate of T18 looks
+   like that.
+
+**How steep is a mountain front?**
+
+1. *Two faults.* With 30° for the rock, the fault under Nankai has between 9 and 10° and that under Hikurangi 12°. That is
+   29 and 37 % of the friction of the rock.
+2. *Other rock.* The ratio, or nearly. With rock of 20° it is 28 and 36 %, and with rock of 40° it is 33 and 42 %.
+3. *No slope.* At 5°. The dip alone then makes the wedge thick enough at the back.
 
 ## T00
 

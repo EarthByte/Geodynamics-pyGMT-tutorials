@@ -18,6 +18,9 @@ the notebook from its source and carries every output over from the executed
 notebook already on disk, without running anything. It refuses if any code cell
 differs, because outputs that no longer belong to the code beside them are
 worse than no outputs.
+
+``explore.py`` becomes ``course/explore.ipynb``. It is made of sliders, which do nothing
+in a stored notebook, so it is written without outputs.
 """
 
 import argparse
@@ -140,6 +143,11 @@ def main():
     failures = []
     for src in sources:
         nb = build(src)
+        if src.stem == "explore":
+            dest = ROOT / "course" / "explore.ipynb"
+            nbformat.write(nb, dest)
+            print(f"  wrote {dest.relative_to(ROOT)}, without outputs")
+            continue
         dest = OUT / (src.stem + ".ipynb")
 
         if args.text_only:
