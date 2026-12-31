@@ -37,3 +37,6 @@ Notebooks/runs/
 
 # the picture that course/setup_check.py draws
 course/setup_check.png
+
+# the tutorial book, which tools/build_book.py makes
+book/build/

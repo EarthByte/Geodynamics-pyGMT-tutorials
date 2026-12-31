@@ -1,0 +1,70 @@
+-- What the chapters use beyond plain Markdown, for pandoc's Typst writer:
+--
+--   ::: key ... :::                      a box: key, hand, care, try; answers in small print
+--   [word]{.term def="What it means."}   a term, explained in the margin
+--   $$ ... $$ {#eq:heat}                 a numbered equation that [@eq:heat] refers to
+--   ![Caption](file){#fig:x .wide}       a picture over the whole width of the page
+--   ../Notebooks/T01...                  a link into the repository, made absolute
+
+local REPOSITORY = "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/blob/main/"
+local BOXES = { key = "key-box", hand = "hand-box", care = "care-box", try = "try-box", answers = "answers" }
+
+local function typst(text) return pandoc.RawInline("typst", text) end
+
+local function written(inlines)
+  local text = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), "typst")
+  return (text:gsub("%s+$", ""))
+end
+
+function Div(div)
+  for name, box in pairs(BOXES) do
+    if div.classes:includes(name) then
+      local blocks = pandoc.Blocks({ pandoc.RawBlock("typst", "#" .. box .. "[") })
+      blocks:extend(div.content)
+      blocks:insert(pandoc.RawBlock("typst", "]"))
+      return blocks
+    end
+  end
+end
+
+function Span(span)
+  if span.classes:includes("term") then
+    local meaning = pandoc.read(span.attributes.def, "markdown").blocks[1].content
+    return typst("#term([" .. written(span.content) .. "], [" .. written(meaning) .. "]);")
+  end
+end
+
+-- [@fig:x] and [@eq:x]. The semicolon keeps a letter that follows, as in "Figure 1.2b", apart.
+function Cite(cite)
+  local places = {}
+  for _, citation in ipairs(cite.citations) do
+    if citation.id:match("^fig:") or citation.id:match("^eq:") then table.insert(places, "#ref(<" .. citation.id .. ">);") end
+  end
+  if #places > 0 then return typst(table.concat(places, " and ")) end
+end
+
+function Para(para)
+  local first, last = para.content[1], para.content[#para.content]
+  if first and first.t == "Math" and first.mathtype == "DisplayMath" and last.t == "Str" then
+    local label = last.text:match("^{#(eq:[%w%-]+)}$")
+    if label then
+      return pandoc.RawBlock("typst", "#numbered[" .. written({ first }) .. " <" .. label .. ">]")
+    end
+  end
+end
+
+-- A picture floats to the head or the foot of a page, so that the text runs on. Its classes stand on the image.
+function Figure(figure)
+  local wide = false
+  figure = figure:walk({ Image = function(image)
+    wide = wide or image.classes:includes("wide")
+    image.classes = {}
+    return image
+  end })
+  return { pandoc.RawBlock("typst", wide and "#wide[" or "#floating["), figure, pandoc.RawBlock("typst", "]") }
+end
+
+function Link(link)
+  if link.target:match("^%.%./") then link.target = REPOSITORY .. link.target:gsub("^%.%./", "") end
+  return link
+end
