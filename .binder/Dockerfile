@@ -9,7 +9,7 @@
 # names it. Publishing a corrected image changes nothing on Binder while this
 # line still points at the previous one. tests/test_image.py fails when the
 # places disagree.
-FROM ghcr.io/earthbyte/geodyn-pygmt:0.9.0
+FROM ghcr.io/earthbyte/geodyn-pygmt:0.10.0
 
 # A number, because older builders do not expand a variable after --chown. It is
 # the user of the image and the only one a BinderHub runs it as.
