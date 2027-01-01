@@ -272,6 +272,13 @@ notebooks that use it.
 [`Notebooks/README.md`](Notebooks/README.md) describes how a notebook is built and what all of them
 have in common. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to ask, report and take part.
 
+## Authors and citation
+
+R. Dietmar Müller (The University of Sydney), D. Rhodri Davies, Sia Ghelichkhan and Hamish Brown (Australian National
+University). When you cite the suite, name the version that you used. *Cite this repository*, at the right of its page on
+GitHub, has the reference in APA and in BibTeX, made from [`CITATION.cff`](CITATION.cff). [`CONTRIBUTORS.md`](CONTRIBUTORS.md)
+names everyone who has added something.
+
 ## Licence
 
 Code (`geodynkit/`, `tools/`, code cells) is under the BSD 3-Clause licence, as is pyGMT; see

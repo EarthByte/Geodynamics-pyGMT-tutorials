@@ -1,0 +1,44 @@
+{
+  "title": "Geodynamics-pyGMT tutorials",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "BSD-3-Clause",
+  "description": "Twenty-three Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one dimension to rifts, mountain belts, a mantle driven by 250 million years of plate motions, and convection in three dimensions. Every model is tested against an exact solution, a benchmark, a conservation law or a simpler theory, and the results are drawn with pyGMT. With the notebooks come geodynkit, a library of readable solvers, model scripts for G-ADOPT, a container, a course of two hours and a tutorial book. Code is under the BSD 3-Clause licence, text and figures are under CC BY 4.0.",
+  "keywords": [
+    "geodynamics",
+    "numerical modelling",
+    "mantle convection",
+    "lithosphere",
+    "plate tectonics",
+    "code verification",
+    "teaching",
+    "Jupyter notebooks",
+    "pyGMT",
+    "Generic Mapping Tools",
+    "G-ADOPT",
+    "Firedrake",
+    "Python"
+  ],
+  "creators": [
+    {
+      "name": "Müller, R. Dietmar",
+      "affiliation": "EarthByte Group, School of Geosciences, The University of Sydney, NSW 2006, Australia",
+      "orcid": "0000-0002-3334-5764"
+    },
+    {
+      "name": "Davies, D. Rhodri",
+      "affiliation": "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia",
+      "orcid": "0000-0002-7662-9468"
+    },
+    {
+      "name": "Ghelichkhan, Sia",
+      "affiliation": "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia",
+      "orcid": "0000-0002-1316-3170"
+    },
+    {
+      "name": "Brown, Hamish",
+      "affiliation": "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia",
+      "orcid": "0009-0008-6070-7725"
+    }
+  ]
+}
