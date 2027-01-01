@@ -241,6 +241,39 @@ def test_check_text_catches_lettering_that_is_cut_off():
     plt.close(fig)
 
 
+def test_check_text_catches_a_legend_that_is_wider_than_its_panel():
+    def figure(**legend):
+        fig, axes = plt.subplots(1, 2, figsize=(4.4, 2.6))
+        for name in ("with a weak zone", "without one"):
+            axes[0].plot([0, 1], [0, 0], label=name)
+        axes[0].set_ylim(-0.1, 1)
+        axes[0].legend(frameon=False, **legend)
+        fig.tight_layout()
+        return fig
+
+    with pytest.raises(plotting.FigureTextError, match="'without one' stands on the frame of a panel"):
+        plotting.check_text(figure(ncols=2, loc="upper left"))
+    plotting.check_text(figure(loc="upper left"))                                       # one above the other, they fit
+    plotting.check_text(figure(ncols=1, loc="upper center", bbox_to_anchor=(0.5, -0.2)))   # and so they do outside
+    plt.close("all")
+
+
+def test_check_text_lets_a_plate_stand_on_a_frame():
+    fig, ax = plt.subplots(figsize=(4, 2.6))
+    ax.plot([0, 1], [0, 1])
+    ax.set_xlim(0, 1)
+    fig.tight_layout()
+    label = ax.text(1.0, 0.4, "today", ha="center")
+    with pytest.raises(plotting.FigureTextError, match="'today' stands on the frame"):
+        plotting.check_text(fig)
+    label.set_bbox(dict(facecolor="white", edgecolor="none"))
+    plotting.check_text(fig)
+    ax.spines["right"].set_visible(False)
+    label.set_bbox(None)
+    plotting.check_text(fig)
+    plt.close(fig)
+
+
 def test_check_text_looks_at_nothing_that_belongs_to_a_hidden_frame():
     fig, ax = plt.subplots(figsize=(4, 2))
     ax.plot([0, 1], [0, 1])

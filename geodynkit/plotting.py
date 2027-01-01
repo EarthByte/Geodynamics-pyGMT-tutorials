@@ -204,19 +204,57 @@ def _with_its_key(text, box):
     return Bbox.from_extents(min([box.x0, *sides]), box.y0, max([box.x1, *sides]), box.y1)
 
 
-def _crossed(ax, text, box, inset_px=1.5):
+def _has_a_plate(text):
+    """Whether something stands behind ``text`` that keeps it readable: an opaque plate or a halo."""
+    plate = text.get_bbox_patch()
+    return bool(text.get_path_effects()) or (plate is not None and plate.get_facecolor()[3] * (plate.get_alpha() or 1) > 0.6)
+
+
+def _letters(box, inset_px=1.5):
+    """The part of ``box`` that letters fill. Few go down to its foot, but nearly every word has one that goes up to its head."""
+    from matplotlib.transforms import Bbox
+
+    return Bbox.from_extents(box.x0 + inset_px, box.y0 + 0.2 * box.height, box.x1 - inset_px, box.y1 - 0.04 * box.height)
+
+
+def _on_a_frame(fig, text, box):
+    """Whether the frame of a panel runs through ``text``, or through the legend that it belongs to."""
+    from matplotlib.transforms import Bbox
+
+    if _has_a_plate(text):
+        return False
+    inner, legend = _letters(box), text.axes.get_legend() if text.axes is not None else None
+    if legend is not None and text in legend.get_texts():
+        if legend.get_frame_on() and legend.get_frame().get_facecolor()[3] > 0.6:
+            return False
+        inner = Bbox.union([_letters(_with_its_key(entry, entry.get_window_extent())) for entry in legend.get_texts()])
+    if inner.width <= 0 or inner.height <= 0:
+        return False
+    for ax in fig.axes:
+        if not (ax.get_visible() and ax.axison):
+            continue
+        frame = ax.bbox
+        for side, at in dict(left=frame.x0, right=frame.x1).items():
+            if (side in ax.spines and ax.spines[side].get_visible() and inner.x0 < at < inner.x1
+                    and inner.y0 < frame.y1 and inner.y1 > frame.y0):
+                return True
+        for side, at in dict(bottom=frame.y0, top=frame.y1).items():
+            if (side in ax.spines and ax.spines[side].get_visible() and inner.y0 < at < inner.y1
+                    and inner.x0 < frame.x1 and inner.x1 > frame.x0):
+                return True
+    return False
+
+
+def _crossed(ax, text, box):
     """Whether a curve or a point of ``ax`` runs through ``text``, which covers ``box``.
 
     Text with an opaque plate or a halo behind it stays readable, and is let through.
     """
     from matplotlib.transforms import Bbox
 
-    plate = text.get_bbox_patch()
-    if text.get_path_effects() or (plate is not None and (plate.get_facecolor()[3] * (plate.get_alpha() or 1)) > 0.6):
+    if _has_a_plate(text):
         return False
-    # Few letters go down to the foot of the box, but nearly every word has one that goes up to its head.
-    inner = Bbox.from_extents(box.x0 + inset_px, box.y0 + 0.2 * box.height, box.x1 - inset_px, box.y1 - 0.04 * box.height)
-    inner = Bbox.intersection(inner, ax.bbox)            # what leaves the panel is not drawn
+    inner = Bbox.intersection(_letters(box), ax.bbox)    # what leaves the panel is not drawn
     if inner is None or inner.width <= 0 or inner.height <= 0:
         return False
 
@@ -243,7 +281,7 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
     """Check the lettering of a matplotlib figure, and raise if it is not legible.
 
     Four things make a figure unreadable however good the data are: text set on
-    top of other text, text with a curve through it, text that runs out of the figure, and
+    top of other text, text with a line through it, text that runs out of the figure, and
     text too small to read at the size it is printed. All are easy to produce and easy to miss by eye, so
     this looks for them after the figure is laid out. It walks every piece of text
     matplotlib will draw (tick labels, axis labels, legend entries, annotations,
@@ -252,6 +290,7 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
     * the bounding boxes of any two overlap,
     * a curve or a point runs through an annotation, or through the words or the key of an
       entry of a legend,
+    * the frame of a panel runs through any, as when a legend is wider than its panel,
     * any reaches beyond the edge of the figure, where it is cut off,
     * any is smaller than ``min_points``, or
     * a panel or the figure carries a title (unless ``allow_title``): what a
@@ -288,6 +327,8 @@ def check_text(fig, min_points=7.0, print_width_cm=None, tolerance_px=1.0,
         if (box.x0 < fig.bbox.x0 - tolerance_px or box.x1 > fig.bbox.x1 + tolerance_px
                 or box.y0 < fig.bbox.y0 - tolerance_px or box.y1 > fig.bbox.y1 + tolerance_px):
             problems.append(f"{what} '{label}' runs out of the figure")
+        if _on_a_frame(fig, text, box):
+            problems.append(f"{what} '{label}' stands on the frame of a panel")
         boxes.append((what, label, box))
         if what in ("annotation", "legend entry", "legend title") and text.axes is not None:
             if _crossed(text.axes, text, _with_its_key(text, box) if what == "legend entry" else box):
