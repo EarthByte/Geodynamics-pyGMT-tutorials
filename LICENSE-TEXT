@@ -1,12 +1,14 @@
 # Licence for prose, figures and documentation
 
-All markdown cells, figures and documentation in this repository are licensed
-under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+All markdown cells, figures and documentation in this repository, and the text
+and drawings of the tutorial book in book/, are licensed under the Creative
+Commons Attribution 4.0 International License (CC BY 4.0).
 
 Full text: https://creativecommons.org/licenses/by/4.0/legalcode
 
 Code — everything in geodynkit/, tools/ and tests/, and all code cells in the
-notebooks — is licensed separately under BSD 3-Clause; see LICENSE.
+notebooks — is licensed separately under BSD 3-Clause; see LICENSE. The fonts in
+book/fonts/ come under the SIL Open Font License; see book/fonts/LICENSE.
 
 This split follows the precedent set by Barba & Forsyth (2018), CFD Python,
 Journal of Open Source Education 1(9):21, doi:10.21105/jose.00021.

@@ -15,9 +15,9 @@ python3 tools/check_manifest.py --fix              # titles and runtimes in the 
 python3 -m pytest tests/test_sources.py            # the conventions below
 ```
 
-## What each one adds, and what it is held against
+## What each one adds, and what it is tested against
 
-| Notebook | Adds | Held against |
+| Notebook | Adds | Tested against |
 |---|---|---|
 | `T00_pyGMT_for_model_output` | the plots of the suite: depth sections, arrows, streamlines, colour maps, animations | a field whose values and arrows are known |
 | `T01_heat_conduction_and_stability` | conduction in one dimension, explicit and implicit | the spreading of a Gaussian |

@@ -23,7 +23,7 @@ from geodynkit import plotting  # noqa: E402
 
 def _two_panels():
     x = np.linspace(0.0, 100.0, 50)
-    fig, ax = plt.subplots(1, 2, figsize=(11, 3.6))
+    fig, ax = plt.subplots(1, 2, figsize=(6.6, 3.0))
     ax[0].plot(x, np.sqrt(x), label="conductive")
     ax[0].plot(x, 0.1 * x, label="advective")
     ax[0].set(xlabel="distance (km)", ylabel="temperature (K)")
@@ -80,6 +80,23 @@ def test_check_text_catches_a_curve_through_a_label():
     ax.lines[0].set_visible(False)
     ax.texts[0].set_position((4.5, 5.0))                 # and on a curve that nobody sees
     plotting.check_text(fig)
+    plt.close(fig)
+
+
+def test_check_text_catches_a_line_along_the_tops_of_the_letters():
+    fig, ax = _label_at(5.0)
+    ax.lines[0].remove()
+    fig.canvas.draw()
+    box = ax.texts[0].get_window_extent()
+    for share, crossed in ((0.88, True), (1.3, False)):
+        height = ax.transData.inverted().transform((0, box.y0 + share * box.height))[1]
+        line = ax.axhline(height)
+        if crossed:
+            with pytest.raises(plotting.FigureTextError, match="running through it"):
+                plotting.check_text(fig)
+        else:
+            plotting.check_text(fig)
+        line.remove()
     plt.close(fig)
 
 
@@ -168,6 +185,17 @@ def test_check_text_judges_size_as_printed():
     plt.close(fig)
 
 
+def test_check_text_ignores_ticks_beyond_a_logarithmic_axis():
+    fig, ax = plt.subplots(figsize=(5, 2))
+    ax.semilogy([0, 1], [1e-9, 1e-2])
+    ax.set_ylim(3e-10, 3e-2)                            # matplotlib keeps a label at 1e-12, below the figure
+    fig.tight_layout()
+    fig.canvas.draw()
+    assert min(tick.get_loc() for tick in ax.yaxis.get_major_ticks()) < 3e-10
+    plotting.check_text(fig)
+    plt.close(fig)
+
+
 def test_check_text_ignores_labels_that_are_not_drawn():
     fig, ax = plt.subplots(1, 2, figsize=(8, 3), sharey=True)
     for a in ax:
@@ -189,14 +217,48 @@ def test_check_text_refuses_a_title_and_accepts_panel_letters():
     assert ax[1].get_title(loc="left") == r"$\mathbf{b}$  viscosity"
     plotting.check_text(fig)                    # panel letters are not titles
 
-    ax[0].set_title("Geotherm and viscosity")
-    with pytest.raises(plotting.FigureTextError, match="title 'Geotherm"):
+    ax[0].set_title("Profiles")
+    with pytest.raises(plotting.FigureTextError, match="title 'Profiles"):
         plotting.check_text(fig)
     plotting.check_text(fig, allow_title=True)
     ax[0].set_title("")
     fig.suptitle("Two profiles")
     with pytest.raises(plotting.FigureTextError, match="title 'Two profiles'"):
         plotting.check_text(fig)
+    plt.close(fig)
+
+
+def test_check_text_catches_lettering_that_is_cut_off():
+    fig, ax = plt.subplots(figsize=(4, 2))
+    ax.plot([0, 1], [0, 1])
+    ax.set_ylabel("height of the surface / thickness of the slab")          # longer than the figure is high
+    fig.tight_layout()
+    with pytest.raises(plotting.FigureTextError, match="runs out of the figure"):
+        plotting.check_text(fig)
+    ax.set_ylabel("height of the surface\n/ thickness of the slab")
+    fig.tight_layout()
+    plotting.check_text(fig)
+    plt.close(fig)
+
+
+def test_check_text_looks_at_nothing_that_belongs_to_a_hidden_frame():
+    fig, ax = plt.subplots(figsize=(4, 2))
+    ax.plot([0, 1], [0, 1])
+    ax.set_position([0, 0, 1, 1])                       # its ticks would stand outside
+    with pytest.raises(plotting.FigureTextError, match="tick label"):
+        plotting.check_text(fig)
+    ax.set_axis_off()
+    assert plotting.check_text(fig) == 0
+    plt.close(fig)
+
+
+def test_the_key_of_a_scatter_plot_ends_with_its_legend():
+    fig, ax = plt.subplots(figsize=(5, 3))
+    ax.scatter([0.1, 0.5, 0.95], [0.1, 0.2, 0.9], label="model")
+    ax.set(xlim=(0, 1), ylim=(0, 1))
+    ax.legend(loc="upper left", frameon=False)
+    fig.tight_layout()
+    plotting.check_text(fig)                             # the last point is as high as the legend, and far from it
     plt.close(fig)
 
 
@@ -223,6 +285,18 @@ def test_finish_checks_before_it_shows(monkeypatch):
         plotting.finish(fig)
     assert shown == [True]                      # refused before it was shown
     plt.close(fig)
+
+
+def test_finish_refuses_a_figure_wider_than_a_page():
+    fig, _ = plt.subplots(figsize=(plotting.PAGE + 0.5, 3))
+    with pytest.raises(ValueError, match="wider than a page"):
+        plotting.finish(fig)
+    plt.close(fig)
+
+
+def test_fonts_of_a_colour_bar_make_up_for_its_length():
+    assert plotting.bar_fonts(15, 8, 9) == dict(FONT_ANNOT_PRIMARY="8.0p", FONT_LABEL="9.0p")
+    assert plotting.bar_fonts(3.75, 8, 9) == dict(FONT_ANNOT_PRIMARY="16.0p", FONT_LABEL="18.0p")
 
 
 def test_panels_refuse_a_label_that_runs_off():

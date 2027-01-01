@@ -20,6 +20,7 @@ external/
 
 # what the examples of tools/README.md leave in the root
 /*.json
+!/.zenodo.json
 /*.png
 
 # private working notes: kept locally, never published
@@ -37,3 +38,6 @@ Notebooks/runs/
 
 # the picture that course/setup_check.py draws
 course/setup_check.png
+
+# the tutorial book, which tools/build_book.py makes
+book/build/

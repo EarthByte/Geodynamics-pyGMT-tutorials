@@ -212,6 +212,8 @@ def test_the_library_has_the_version_of_the_release():
     current = [t for k, t in instructions(ROOT / ".binder" / "Dockerfile") if k == "FROM"][0].split(":", 1)[1]
     found = re.search(r'^__version__ = "(.*)"$', (ROOT / "geodynkit" / "__init__.py").read_text(encoding="utf-8"), re.M)
     assert found and found[1] == current, "geodynkit/__init__.py and .binder/Dockerfile name different versions"
+    cited = re.search(r'^version: "(.*)"$', (ROOT / "CITATION.cff").read_text(encoding="utf-8"), re.M)
+    assert cited and cited[1] == current, "CITATION.cff names another version than .binder/Dockerfile"
     notebook = json.loads((ROOT / "Notebooks" / "T00_pyGMT_for_model_output.ipynb").read_text(encoding="utf-8"))
     printed = "".join("".join(o.get("text", "")) for c in notebook["cells"] for o in c.get("outputs", []))
     assert f"geodynkit {current}\n" in printed, "build T00 again: it prints the version of the library"

@@ -115,7 +115,7 @@ print(f"\nThe walls push {100 * shortening:.0f}% more rock into the box. Afloat,
 # %%
 relax = runs["relaxation"].result
 t = np.array(relax["time_kyr"])
-fig, a = plt.subplots(figsize=(6.5, 3.6))
+fig, a = plt.subplots(figsize=(4.5, 2.6))
 start, tau = relax["amplitude_m"][0], relax["tau_analytic_kyr"]
 a.semilogy(t, start * np.exp(-t / tau), "k-", lw=1.2, label="exact, for a load of 2700 kg/m³")
 a.semilogy(t, start * np.exp(-t / tau * 2100.0 / 2700.0), color="0.6", lw=1.2, ls="--",
@@ -124,7 +124,7 @@ a.semilogy(t[::2], relax["amplitude_m"][::2], "o", color="C3", ms=4, label="mode
 a.set(xlabel="time (kyr)", ylabel="amplitude of the cosine (m)", xlim=(0, t[-1]))
 a.set_yticks([20, 50, 100], labels=["20", "50", "100"])
 a.minorticks_off()
-a.legend(fontsize=8, frameon=False)
+a.legend(frameon=False)
 a.grid(alpha=0.3)
 plotting.finish(fig)
 
@@ -192,7 +192,7 @@ def heights(theta, n):
     return np.array(eta)
 
 
-fig, a = plt.subplots(figsize=(6.5, 3.6))
+fig, a = plt.subplots(figsize=(4.5, 2.6))
 for theta, colour in zip(THETAS, ("C3", "C0")):
     model = np.array(runs[f"slab, theta {theta}"].result["ratio_by_step"])
     formula = heights(theta, model.size - 1)
@@ -203,8 +203,8 @@ for theta, colour in zip(THETAS, ("C3", "C0")):
     assert abs(model[-1] - (1 - RHO_C / RHO_M)) < 0.005
     assert np.abs(model - formula).max() < 0.01
 a.axhline(1 - RHO_C / RHO_M, color="k", lw=0.8, ls=":")
-a.set(xlabel="step", ylabel="height of the surface / thickness of the slab")
-a.legend(fontsize=8, frameon=False)
+a.set(xlabel="step", ylabel="height of the surface\n/ thickness of the slab")
+a.legend(frameon=False)
 a.grid(alpha=0.3)
 plotting.finish(fig)
 
@@ -245,16 +245,16 @@ assert apart < 0.02
 assert abs(mean(surface) / mean(floats) - 1.0) < 0.05
 assert abs(mean(surface) / by_hand - 1.0) < 0.08
 
-fig, a = plt.subplots(figsize=(8.5, 4.0))
+fig, a = plt.subplots(figsize=(4.9, 2.4))
 a.plot(x, surface, "k-", lw=2, label="the surface")
 a.plot(x, floats, "C0--", lw=1.6, label="where each column would float")
 a.fill_between(x, floats, surface, where=surface > floats, color="C1", alpha=0.35, lw=0,
                label="held up by the plate")
 a.fill_between(x, floats, surface, where=surface < floats, color="C2", alpha=0.35, lw=0,
                label="held down by the plate")
-a.set(xlabel="distance (km)", ylabel="height (km)", xlim=(0, 400))
+a.set(xlabel="distance (km)", ylabel="height (km)", xlim=(0, 400), ylim=(-4.4, 7.8))
 a.grid(alpha=0.3)
-a.legend(fontsize=8, frameon=False, loc="lower left")
+a.legend(frameon=False, loc="upper center", ncols=2)
 plotting.finish(fig)
 
 carried = surface - floats
@@ -294,17 +294,17 @@ wavelength = np.geomspace(30.0, 2000.0, 400)
 k = 2 * np.pi / (wavelength * 1e3)
 D = FL.rigidity(19.0)
 push, pull = (r.steps[-1]["force_tn_m"] * 1e12 for r in (belt, rift))
-fig, a = plt.subplots(figsize=(7.5, 3.9))
-for N, colour, name in ((push, "C3", "pushed as hard as the belt"), (0.0, "k", "left alone"),
-                        (pull, "C0", "pulled as hard as the rift")):
+fig, a = plt.subplots(figsize=(4.9, 2.7))
+for N, colour, name in ((push, "C3", "pushed like the belt"), (0.0, "k", "left alone"),
+                        (pull, "C0", "pulled like the rift")):
     a.semilogx(wavelength, 1 / (1 + (D * k**4 - N * k**2) / (RHO_M * G)), color=colour, lw=1.7,
                label=f"{name}, {N / 1e12:.0f} TN/m")
 a.axhline(1.0, color="0.6", lw=0.8)
 a.set(xlabel="wavelength of the load (km)", ylabel="deflection / deflection\nwithout stiffness",
-      xlim=(30, 2000), ylim=(0, None))
+      xlim=(30, 2000), ylim=(0, 3.0))
 a.set_xticks([30, 100, 300, 1000], labels=["30", "100", "300", "1000"])
 a.grid(alpha=0.3, which="both")
-a.legend(fontsize=8, frameon=False, loc="upper left")
+a.legend(frameon=False, loc="upper left")
 plotting.finish(fig)
 
 folds = 2 * np.pi * (D / (RHO_M * G)) ** 0.25 / 1e3
@@ -329,7 +329,7 @@ assert push < FL.critical_push(D)
 # to find, $D$ and $s$. The force is not one of them. The model has recorded it.
 
 # %%
-fig, ax = plt.subplots(2, 1, figsize=(8.5, 6.6), sharex=True)
+fig, ax = plt.subplots(2, 1, figsize=(4.9, 4.0), sharex=True)
 plates = {}
 print(f"{'':>14} {'force':>12} {'elastic thickness':>18} {'part on top':>12} "
       f"{'misfit':>9} {'explained':>10}")
@@ -346,7 +346,7 @@ for a, (name, r) in zip(ax, (("mountain belt", belt), ("rift", rift))):
     a.set(ylabel="height (km)", xlim=(0, 400))
     a.grid(alpha=0.3)
 ax[1].set_xlabel("distance (km)")
-ax[1].legend(fontsize=8, frameon=False, loc="lower left")
+ax[1].legend(frameon=False, loc="lower left")
 plotting.letter(ax, ["mountain belt", "rift"])
 plotting.finish(fig)
 

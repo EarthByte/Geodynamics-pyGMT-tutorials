@@ -109,7 +109,7 @@ for h, w in zip(heat.values(), flow.values()):
     u_r, u_theta = exact(R, TH)
     error["flow"].append(np.hypot(f["u_r"] - u_r, f["u_theta"] - u_theta).max() / np.hypot(u_r, u_theta).max())
 
-fig, ax = plt.subplots(1, 2, figsize=(10, 3.9))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.8))
 f = heat["conduction 64"].fields
 ax[0].plot(RMAX - f["radius"], f["radius"], "0.6", ls="--", label="a flat layer")
 ax[0].plot(AN.conduction(f["radius"]), f["radius"], "C3", label="exact")
@@ -123,7 +123,7 @@ ax[1].set(xlabel="cells across the annulus", ylabel="largest error, relative")
 ax[1].set_xticks(cells, cells)
 ax[1].minorticks_off()
 for a in ax:
-    a.legend(fontsize=9, frameon=False)
+    a.legend(frameon=False)
     a.grid(alpha=0.3)
 plotting.letter(ax, ["conduction", "errors"])
 plotting.finish(fig)
@@ -175,9 +175,9 @@ def late(run, key):
 
 fig = plotting.annulus_panels(
     [r.fields["temperature"] for r in runs.values()], theta, radius,
-    stamps=[[letter, f"from {n} bulges"] for letter, n in zip("abcd", runs)],
+    stamps=[[letter, f"{n} bulges"] for letter, n in zip("abcd", runs)],
     u_r=[r.fields["u_r"] for r in runs.values()], u_theta=[r.fields["u_theta"] for r in runs.values()],
-    every=14, arrow_cm=0.4, width_cm=5.4, series=[0, 1, 0.02], angles=None)
+    every=18, arrow_cm=0.32, width_cm=4.0, gap_cm=0.3, series=[0, 1, 0.02], angles=None)
 fig.show()
 
 print(f"{'bulges':>7} {'plumes':>7} {'u_rms':>7} {'heat in':>9} {'heat out':>9} {'ratio':>7} "
@@ -278,13 +278,13 @@ assert off["64 by 16", "slope"] > 0.05 > 0.02 > abs(off["64 by 16", "heat"])
 
 # %%
 GYR = 2890e3**2 / 1e-6 / (1e9 * 365.25 * 24 * 3600)      # the unit of time in billions of years
-fig, a = plt.subplots(figsize=(8.5, 3.9))
+fig, a = plt.subplots(figsize=(4.9, 2.4))
 for (n, r), colour in zip(runs.items(), ("C0", "k", "C1", "C2")):
     a.plot([s["time"] for s in r.steps], [s["heat_top"] for s in r.steps], colour, lw=1.2, label=f"{n} plumes")
 a.axvline(4.5 / GYR, color="C3", ls="--", lw=1.2)
-a.annotate("age of the Earth", (4.5 / GYR, 13.2), xytext=(6, 0), textcoords="offset points", color="C3", fontsize=9)
+a.annotate("age of the Earth", (4.5 / GYR, 13.2), xytext=(6, 0), textcoords="offset points", color="C3")
 a.set(xlabel="time", ylabel="heat flow at the surface", xlim=(0, TIME), ylim=(0, 14))
-a.legend(fontsize=9, frameon=False, loc="lower right", ncol=4)
+a.legend(frameon=False, loc="lower right", ncol=4)
 a.grid(alpha=0.3)
 plotting.finish(fig)
 print(f"unit of time {GYR:.0f} Gyr; the runs end after {', '.join(f'{r.result["time"] * GYR:.0f}' for r in runs.values())} Gyr")

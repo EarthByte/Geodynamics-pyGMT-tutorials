@@ -1,0 +1,58 @@
+name: Book
+
+# Builds the book from book/ and from the figures of the notebooks. The PDF is kept with the run. When a
+# release is published, it is added to the files of the release, where the README looks for it.
+
+on:
+  pull_request:
+    paths:
+      - book/**
+      - Notebooks/**
+      - course/basin.py
+      - geodynkit/plotting.py
+      - tools/build_book.py
+      - tools/sources/**
+      - .github/workflows/book.yml
+  release:
+    types: [published]
+  workflow_dispatch:            # and by hand, from the Actions page
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the PDF
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: geodyn-pygmt
+          miniforge-version: latest
+      - name: Build it
+        shell: bash -el {0}
+        run: |
+          python -m pip install -r book/requirements.txt
+          python tools/build_book.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: book
+          path: book/build/*.pdf
+
+  attach:
+    name: Add it to the release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: book
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" *.pdf --clobber --repo "$GITHUB_REPOSITORY"

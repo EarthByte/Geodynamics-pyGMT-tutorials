@@ -19,16 +19,17 @@ version of it is made, checked and published. Changing a notebook does not need 
 ## A release
 
 1. **Open a pull request** with the change, and give the new number to every file that names it:
-   `.binder/Dockerfile`, `README.md`, `tools/README.md` and `geodynkit/__init__.py`. T00 prints
-   it, so build that notebook again. `tests/test_image.py` fails while they disagree. If the
-   image changes, the pull request also builds it for both architectures and runs the checks
-   below, without publishing a tag.
+   `.binder/Dockerfile`, `README.md`, `tools/README.md`, `CITATION.cff` and
+   `geodynkit/__init__.py`. T00 prints it, so build that notebook again. `tests/test_image.py`
+   fails while they disagree. If the image changes, the pull request also builds it for both
+   architectures and runs the checks below, without publishing a tag.
 2. **Merge it, and publish a release** on GitHub with the tag `vX.Y.Z` on `main`. From the
    command line `git tag vX.Y.Z && git push origin vX.Y.Z` does the same.
 3. **`publish-image.yml` does the rest.** It builds `linux/amd64` and `linux/arm64`, each on a
    machine of its own kind, so that Apple silicon gets a native image. It checks both, and only
    then gives the pair the tag `X.Y.Z` and `latest`. A tag that exists is an image that passed,
    and a failed check leaves the tags where they were.
+   `book.yml` builds the book and adds the PDF to the files of the release.
 4. **Try it on a BinderHub.** This link opens T07 on the Nectar Research Cloud, for anyone who can
    log in with the Australian Access Federation:
    <https://binderhub.rc.nectar.org.au/v2/gh/EarthByte/Geodynamics-pyGMT-tutorials/main?urlpath=lab/tree/Notebooks/T07_gadopt_base_case.ipynb>.

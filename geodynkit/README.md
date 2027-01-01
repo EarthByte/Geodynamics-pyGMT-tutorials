@@ -169,7 +169,7 @@ Sand in front of a wall: how steep a wedge has to be, and a model that builds on
 
 ### [`annulus`](annulus.py)
 
-Exact answers for an annulus, against which T14 holds its model. In [T14](../Notebooks/T14_annulus.ipynb) and [T15](../Notebooks/T15_plate_driven_annulus.ipynb).
+Exact answers for an annulus, with which T14 tests its model. In [T14](../Notebooks/T14_annulus.ipynb) and [T15](../Notebooks/T15_plate_driven_annulus.ipynb).
 
 * `conduction`: Temperature at radius `r` when heat is conducted and nothing moves.
 * `conductive_flow`: Heat flow per unit length through the circle of radius `r` in that state.
@@ -198,6 +198,7 @@ pyGMT plotting helpers for geodynamic model output. In every notebook.
 * `check_text`: Check the lettering of a matplotlib figure, and raise if it is not legible.
 * `letter`: Letter the panels of a matplotlib figure: **a**, **b**, ... above each panel's top-left corner.
 * `finish`: Lay a matplotlib figure out, check its lettering, and show it.
+* `bar_fonts`: Fonts, for `pygmt.config`, that a colour bar of this length needs to have letters of these sizes in points.
 * `to_grid`: Wrap a `(nz, nx)` array as a GMT-ready Cartesian `xarray.DataArray`.
 * `box_projection`: Return `(region, projection)` for a true-aspect box section.
 * `box_frame`: Readable wrapper around GMT's `-B` syntax.

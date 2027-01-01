@@ -132,7 +132,7 @@ T_steady = CO.steady_geotherm(kept.z, layers, T_bottom=T_BASE)
 
 print(f"the plate made {FACTOR:g} times thicker: Moho at {moho_km:.0f} km, base at "
       f"{sum(layer.thickness_km for layer in layers):.0f} km")
-print(f"{'depth':>8} {'before':>8} {'just after':>11} {'after 80 Myr':>13} {'steady state':>13}")
+print(f"{'depth':>8} {'before':>8} {'just after':>11} {f'after {T_END_MYR:g} Myr':>13} {'steady state':>13}")
 for d in (20.0, 35.0, 50.0, moho_km):
     i = np.argmin(np.abs(z_km - d))
     print(f"{d:>5.0f} km {celsius(T_before[i]):>6.0f} °C {celsius(kept.T[0, i]):>8.0f} °C "
@@ -159,7 +159,7 @@ assert (kept.T[0] < T_before + 1e-6).all() and (T_steady > T_before)[z_km < moho
 assert 0 < moho_heat_flow(kept, layers)[at(kept, 50)] < 2
 
 # %%
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.4))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.3))
 shown, t_myr = z_km <= 120.0, kept.time / MYR
 ax[0].plot(celsius(T_before[shown]), z_km[shown], color="0.55", lw=1.5, label="before")
 for when, colour in ((0, "C0"), (20, "C2"), (40, "C1"), (80, "C3")):
@@ -168,14 +168,14 @@ for when, colour in ((0, "C0"), (20, "C2"), (40, "C1"), (80, "C3")):
 ax[0].plot(celsius(T_steady[shown]), z_km[shown], "k:", lw=1.2, label="new steady state")
 ax[0].axhline(moho_km, color="0.4", lw=0.8, ls="--")
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400), ylim=(120, 0))
-ax[0].legend(fontsize=9, frameon=False, loc="lower left")
+ax[0].legend(frameon=False, loc="lower left")
 for name, depth, colour in (("Moho", moho_km, "C3"), ("mid-crust", moho_km / 2, "C0")):
     for h, ls, root in ((kept, "-", "root kept"), (gone, "--", "root gone")):
         ax[1].plot(t_myr, celsius(h.T[:, np.argmin(np.abs(h.z / 1e3 - depth))]), colour,
                    ls=ls, lw=1.8, label=f"{name}, {root}")
 ax[1].set(xlabel="time since thickening (Myr)", ylabel="temperature (°C)",
-          xlim=(0, T_END_MYR), ylim=(380, 1250))
-ax[1].legend(fontsize=9, frameon=False, loc="upper left", ncols=2)
+          xlim=(0, T_END_MYR), ylim=(380, 1420))
+ax[1].legend(frameon=False, loc="upper left")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax, ["geotherms, root kept", "warming"])
@@ -218,7 +218,7 @@ melt = ME.CRUST
 linear = replace(melt, law="linear")
 P_gpa = np.linspace(0.0, 2.0, 201)
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.2))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.8))
 ax[0].plot(celsius(melt.T_solidus(P_gpa * 1e9)), P_gpa, "C3", lw=2, label="solidus")
 ax[0].plot(celsius(melt.T_liquidus(P_gpa * 1e9)), P_gpa, "C1", lw=2, label="liquidus")
 P_kept = LI.lithostatic_pressure(z_km, layers) / 1e9
@@ -226,9 +226,8 @@ in_crust = z_km < moho_km
 for when, style in ((0, "C0-"), (40, "C0--"), (80, "C0:")):
     ax[0].plot(celsius(kept.T[at(kept, when), in_crust]), P_kept[in_crust], style, lw=1.6,
                label=f"crust, {when} Myr")
-ax[0].set(xlabel="temperature (°C)", ylabel="pressure (GPa)", xlim=(0, 1500), ylim=(2.0, 0))
-# Between solidus and liquidus, above 0.9 GPa, no curve passes.
-ax[0].legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.655, 1.0))
+ax[0].set(xlabel="temperature (°C)", ylabel="pressure (GPa)", xlim=(0, 2150), ylim=(2.0, 0))
+ax[0].legend(frameon=False, loc="upper right")
 
 T_c = np.linspace(650.0, 1000.0, 351)
 ax[1].axhspan(melt.weak_start, melt.weak_end, color="0.85", zorder=0)
@@ -238,9 +237,9 @@ for P, colour in ((0.5e9, "C2"), (1.0e9, "C4")):
     ax[1].plot(T_c, linear.fraction(T_c + 273.15, P), colour, lw=1.4, ls="--",
                label=f"straight, {P / 1e9:.1f} GPa")
 ax[1].text(655.0, 0.5 * (melt.weak_start + melt.weak_end), "weakening",
-           va="center", fontsize=9, color="0.3")
+           va="center", color="0.3")
 ax[1].set(xlabel="temperature (°C)", ylabel="melt fraction", xlim=(650, 1000), ylim=(0, 0.35))
-ax[1].legend(fontsize=9, frameon=False, loc="lower right")
+ax[1].legend(frameon=False, loc="lower right")
 for a in ax:
     a.grid(alpha=0.3)
 plotting.letter(ax)
@@ -375,19 +374,19 @@ steps = np.array([25, 50, 100, 200, 400, 800])
 budget = {s: [abs(front_test(240, int(nt), s)[1].budget_error[-1]) for nt in steps]
           for s in ("lagged", "secant")}
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.0))
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.6))
 ax[0].plot(z / 1e3, celsius(T_exact), "k-", lw=2.5, alpha=0.35, label="exact")
 ax[0].plot(z[::4] / 1e3, celsius(h.T[-1][::4]), "C3o", ms=3.5, label="solver")
 ax[0].axvline(X / 1e3, color="0.4", lw=0.8, ls="--")
 ax[0].axhline(700.0, color="0.4", lw=0.8, ls=":")
 ax[0].set(xlabel="distance from the heated surface (km)", ylabel="temperature (°C)", xlim=(0, 30))
-ax[0].legend(fontsize=9, frameon=False, loc="upper right")
+ax[0].legend(frameon=False, loc="upper right")
 ax[1].loglog(1e3 / steps, budget["lagged"], "C0o-", lw=1.8, label="lagged")
 ax[1].loglog(1e3 / steps, budget["secant"], "C3s-", lw=1.8, label="secant")
 ax[1].set(xlabel="timestep (kyr)", ylabel="part of the energy that is missing")
 ax[1].set_xticks(1e3 / steps, labels=[f"{v:g}" for v in 1e3 / steps])
 ax[1].minorticks_off()
-ax[1].legend(fontsize=9, frameon=False, loc="center right")
+ax[1].legend(frameon=False, loc="center right")
 for a in ax:
     a.grid(alpha=0.3, which="both")
 plotting.letter(ax, ["after 1 Myr", "energy budget"])
@@ -407,7 +406,7 @@ assert budget["lagged"][0] > 4 * budget["lagged"][-1] and min(budget["lagged"]) 
 #
 # So this notebook uses the secant. The flow model of T19 cannot: it solves the energy
 # equation once per step. T19 therefore starts by letting its model warm with nothing
-# moving and holds it up against the column of this notebook.
+# moving and compares it with the column of this notebook.
 #
 # ## 4. The clock
 #
@@ -478,19 +477,19 @@ A_upper = np.linspace(1.0, 5.0, 21)               # µW/m3; the lower crust make
 sweep = {name: np.array([clock(thicken((a * 1e-6, 0.5e-6), mantle=mantles[name])[0])
                          for a in A_upper]) for name in ("root kept", "root gone")}
 
-fig, a = plt.subplots(figsize=(7.6, 4.3))
+fig, a = plt.subplots(figsize=(4.9, 2.9))
 a.axvspan(4.0, 5.0, color="0.88", zorder=0)
 a.axhspan(8.0, 10.0, color="0.88", zorder=0)
-for name, colour, x, y in (("root kept", "C0", 1.72, 70), ("root gone", "C3", 1.05, 29)):
+for name, colour, x, y in (("root kept", "C0", 1.6, 70), ("root gone", "C3", 1.05, 29)):
     a.plot(A_upper, sweep[name][:, 0], colour, lw=2, label="first melt" if y > 50 else None)
     a.plot(A_upper, sweep[name][:, 1], colour, lw=1.4, ls="--",
            label="melt fraction 0.15" if y > 50 else None)
-    a.text(x, y, name, color=colour, fontsize=10)
-a.text(4.5, 78, "measured\nin Himalayan rocks", ha="center", va="top", fontsize=9)
-a.text(1.05, 9.0, "dated in the eastern Himalaya", va="center", fontsize=9)
+    a.text(x, y, name, color=colour)
+a.text(4.5, 78, "measured\nin Himalayan\nrocks", ha="center", va="top")
+a.text(1.05, 9.0, "dated in the eastern Himalaya", va="center")
 a.set(xlabel="heat production of the upper crust (µW/m³)",
       ylabel="time after thickening (Myr)", xlim=(1.0, 5.0), ylim=(0, T_END_MYR))
-a.legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.60, 1.0))
+a.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.60, 1.0))
 a.grid(alpha=0.3)
 plotting.finish(fig)
 
@@ -595,7 +594,7 @@ def viscosity(T, rule="none", strain_rate=1e-15):
     return np.clip(eta, 1e19, 1e26)
 
 
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.0), sharey=True)
 for when, colour in ((0, "C0"), (20, "C2"), (40, "C1"), (60, "k")):
     ax[0].semilogx(viscosity(case.T[at(case, when)]), zc_km, colour, lw=1.8,
                    label=f"{when} Myr")
@@ -605,7 +604,7 @@ for a in ax:
     a.axhline(moho_case, color="0.4", lw=0.8, ls="--")
     a.axhline(case_layers[0].thickness_km, color="0.7", lw=0.8)
     a.set(xlabel="viscosity (Pa s)", xlim=(5e18, 2e26), ylim=(100, 0))
-    a.legend(fontsize=9, frameon=False, loc="lower right")
+    a.legend(frameon=False, loc="lower right")
     a.grid(alpha=0.3)
 ax[0].set_ylabel("depth (km)")
 plotting.letter(ax, ["flow law alone", "after 60 Myr"])
@@ -665,7 +664,7 @@ def push(T, layers, z_m, weak=1.0):
 
 colours = dict(zip(HEAT, ("C0", "C2", "C3")))
 when = np.arange(0, 81, 2)
-fig, ax = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 2.8), sharey=True)
 print(f"{'':>26} {'before':>7}   {'':>9} {'at 0':>6} {'20':>6} {'40':>6} {'60':>6} {'80 Myr':>8} "
       f"{'as before':>11} {'below 7':>10}")
 force = {}
@@ -691,8 +690,8 @@ for a in ax:
     a.set_yticks([2, 5, 10, 20, 50, 100, 200], labels=["2", "5", "10", "20", "50", "100", "200"])
     a.grid(alpha=0.3)
 ax[0].set_ylabel("force (TN/m)")
-ax[0].text(1, AVAILABLE * 0.93, "around Tibet", va="top", fontsize=9)
-ax[1].legend(fontsize=9, frameon=False, loc="upper right")
+ax[0].text(1, AVAILABLE * 0.93, "around Tibet", va="top")
+ax[1].legend(frameon=False, loc="upper right")
 plotting.letter(ax, ["root kept", "root gone"])
 plotting.finish(fig)
 

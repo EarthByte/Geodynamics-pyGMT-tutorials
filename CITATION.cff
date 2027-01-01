@@ -1,0 +1,45 @@
+cff-version: 1.2.0
+message: "If you use these tutorials, their library or their models, please cite them as follows."
+title: "Geodynamics-pyGMT tutorials"
+abstract: >-
+  Twenty-three Jupyter notebooks that teach numerical geodynamic modelling, from heat conduction in one
+  dimension to rifts, mountain belts, a mantle driven by 250 million years of plate motions, and convection in
+  three dimensions. Every model is tested against an exact solution, a benchmark, a conservation law or a
+  simpler theory, and the results are drawn with pyGMT. With the notebooks come geodynkit, a library of
+  readable solvers, model scripts for G-ADOPT, a container, a course of two hours and a tutorial book.
+type: software
+version: "0.10.0"
+license: BSD-3-Clause
+repository-code: "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials"
+url: "https://github.com/EarthByte/Geodynamics-pyGMT-tutorials"
+authors:
+  - family-names: Müller
+    given-names: "R. Dietmar"
+    affiliation: "EarthByte Group, School of Geosciences, The University of Sydney, NSW 2006, Australia"
+    orcid: "https://orcid.org/0000-0002-3334-5764"
+  - family-names: Davies
+    given-names: "D. Rhodri"
+    affiliation: "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia"
+    orcid: "https://orcid.org/0000-0002-7662-9468"
+  - family-names: Ghelichkhan
+    given-names: "Sia"
+    affiliation: "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia"
+    orcid: "https://orcid.org/0000-0002-1316-3170"
+  - family-names: Brown
+    given-names: "Hamish"
+    affiliation: "Research School of Earth Sciences, Australian National University, Canberra, ACT 2601, Australia"
+    orcid: "https://orcid.org/0009-0008-6070-7725"
+keywords:
+  - geodynamics
+  - numerical modelling
+  - mantle convection
+  - lithosphere
+  - plate tectonics
+  - code verification
+  - teaching
+  - Jupyter notebooks
+  - pyGMT
+  - Generic Mapping Tools
+  - G-ADOPT
+  - Firedrake
+  - Python

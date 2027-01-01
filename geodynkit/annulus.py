@@ -1,5 +1,5 @@
 """
-Exact answers for an annulus, against which T14 holds its model.
+Exact answers for an annulus, with which T14 tests its model.
 
 The annulus lies between the radii ``RMIN`` and ``RMAX``, one unit apart, with
 the ratio of the Earth's core and surface. Its base is at a temperature of 1 and

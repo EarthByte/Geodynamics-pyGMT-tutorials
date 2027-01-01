@@ -18,11 +18,11 @@ many. They need the container; everything below is typed in the root of the repo
 ## One run
 
 ```bash
-docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.9.0 \
+docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.10.0 \
   python3 tools/gadopt_orogen_case.py --mode extension --width-km 400 --nx 128 --ny 32 \
     --dt-max 5e-3 --steps 200 --time-myr 8 --out rift.npz --history rift.json
 
-docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.9.0 \
+docker run --rm -v "$PWD":/work -w /work ghcr.io/earthbyte/geodyn-pygmt:0.10.0 \
   python3 tools/plot_model.py rift.npz --show strain_rate
 ```
 
@@ -124,6 +124,9 @@ python3 tools/build_notebooks.py T13 --text-only   # only the text has changed: 
 With `GEODYN_REUSE=1` in the environment a notebook reads back the models it has run before, as
 long as neither their options nor the code have changed. That saves the time of the models while
 one works on a figure.
+
+`build_book.py` makes the book, and `add_reference.py` adds to its list of references. [`book/README.md`](../book/README.md) says
+how they are used.
 
 Two notebooks read data that a script here has prepared: `t12_sweeps.py` runs the models behind the
 map of T12 and writes `t12_sweeps.json`, and `eastern_tibet.py` cuts the relief that T19 uses from

@@ -34,7 +34,7 @@
 
 # %%
 # === USER CONFIGURATION ===
-MOHO_C = (450, 550, 700, 850)     # temperature at the Moho, °C
+MOHO_C = (450, 550, 700, 850)     # four temperatures at the Moho, °C
 CRUST_KM = 35.0
 NX, NY = 128, 32                  # cells across and down a box of 400 km by 100 km
 DT = 5e-3                         # longest timestep, in units of H/U0 = 40 Myr
@@ -58,6 +58,7 @@ RATE = 0.5e-2 / YEAR / 400e3          # mean strain rate: 5 mm/yr across 400 km
 DAMPER = 3e21                         # Pa s, the regularisation of T10
 AVAILABLE = 7.0                       # TN/m, what holds up Tibet (T13)
 COLOUR = dict(zip(MOHO_C, ("C0", "C2", "C1", "C3")))
+COLDEST, HOTTEST = min(MOHO_C), max(MOHO_C)
 
 # %% [markdown]
 # ## 1. One number for the heat of a plate
@@ -101,7 +102,7 @@ for t, p in plates.items():
 assert plates[850].force < 0.1 * plates[450].force
 assert plates[850].elastic_km < 0.45 * plates[450].elastic_km
 
-fig, ax = plt.subplots(1, 2, figsize=(9.5, 4.6), sharey=True)
+fig, ax = plt.subplots(1, 2, figsize=(6.7, 3.5), sharey=True)
 for t, p in plates.items():
     ax[0].plot(p.T - 273.15, z, COLOUR[t], lw=1.8, label=f"{t} °C")
     ax[1].plot(p.strength, z, COLOUR[t], lw=1.8)
@@ -111,7 +112,7 @@ for a in ax:
     a.grid(alpha=0.3)
 ax[0].set(xlabel="temperature (°C)", ylabel="depth (km)", xlim=(0, 1400), ylim=(100, 0))
 ax[1].set(xlabel="strength when pushed (MPa)", xlim=(0, None))
-ax[0].legend(fontsize=9, frameon=False, loc="lower left", title="Moho at")
+ax[0].legend(frameon=False, loc="lower left", title="Moho at")
 plotting.letter(ax)
 plotting.finish(fig)
 
@@ -148,7 +149,7 @@ def interfaces(fig, i):
         fig.plot(x=f["x_km"], y=f[key], pen="0.8p,white")
 
 
-x, depth = runs[450].fields["x_km"], runs[450].fields["depth_km"]
+x, depth = runs[COLDEST].fields["x_km"], runs[COLDEST].fields["depth_km"]
 fig = plotting.field_stack(
     [np.log10(r.fields["strain_rate"]) for r in runs.values()], x, depth,
     stamps=[f"{letter}  Moho at {t} °C" for letter, t in zip("abcd", MOHO_C)],
@@ -168,8 +169,8 @@ fig.show()
 # ## 3. How hard they are to push
 
 # %%
-fig, a = plt.subplots(figsize=(7.6, 4.2))
-print(f"{'Moho':>6} {'estimate':>9} {'first step':>11} {'after 8 Myr':>12}   (TN/m)")
+fig, a = plt.subplots(figsize=(4.9, 2.8))
+print(f"{'Moho':>6} {'estimate':>9} {'first step':>11} {f"after {runs[COLDEST].steps[-1]['time_myr']:.0f} Myr":>12}   (TN/m)")
 for t, r in runs.items():
     time = np.array([s["time_myr"] for s in r.steps])
     push = np.array([s["force_tn_m"] for s in r.steps])
@@ -178,11 +179,11 @@ for t, r in runs.items():
     print(f"{t:3d} °C {plates[t].force:9.1f} {push[0]:11.1f} {push[-1]:12.1f}")
     assert 0.65 < push[0] / plates[t].force < 1.02 and push[-1] > 1.05 * push[0]
 a.axhline(AVAILABLE, color="k", lw=1.2, ls=":")
-a.text(7.9, AVAILABLE * 1.04, "around Tibet", ha="right", va="bottom", fontsize=9)
-a.set(xlabel="time (Myr)", ylabel="force (TN/m)", xlim=(0, 8), ylim=(3, 200))
+a.text(0.99 * time[-1], AVAILABLE * 1.04, "around Tibet", ha="right", va="bottom")
+a.set(xlabel="time (Myr)", ylabel="force (TN/m)", xlim=(0, round(time[-1])), ylim=(3, 200))
 a.set_yticks([5, 10, 20, 50, 100, 200], labels=["5", "10", "20", "50", "100", "200"])
 a.grid(alpha=0.3)
-a.legend(fontsize=9, frameon=False, ncols=4, loc="upper center", title="Moho at")
+a.legend(frameon=False, ncols=4, loc="upper center", title="Moho at")
 plotting.finish(fig)
 assert runs[850].steps[-1]["force_tn_m"] < AVAILABLE < runs[700].steps[0]["force_tn_m"]
 
@@ -205,7 +206,7 @@ assert runs[850].steps[-1]["force_tn_m"] < AVAILABLE < runs[700].steps[0]["force
 # rigidity of the plate and the part of the thickening that would stand on top of it.
 
 # %%
-fig, ax = plt.subplots(2, 2, figsize=(11, 6.0), sharex=True, sharey=True)
+fig, ax = plt.subplots(2, 2, figsize=(6.7, 3.9), sharex=True, sharey=True)
 bent, swell = {}, {}
 print(f"{'':>6} {'elastic thickness (km)':^24}   {'the bent plate':^20}   {'the swells stand at (km)':^26}")
 print(f"{'Moho':>6} {'model':>12} {'envelope':>11}   {'misfit':>9} {'explained':>10}   "
@@ -231,7 +232,7 @@ for a in ax[1]:
     a.set(xlabel="distance (km)", xlim=(0, 400))
 for a in ax[:, 0]:
     a.set(ylabel="height (km)", ylim=(-6, 7))
-ax[0, 0].legend(fontsize=9, frameon=False, loc="upper center")
+ax[0, 0].legend(frameon=False, loc="upper center")
 plotting.letter(ax, [f"Moho at {t} °C" for t in MOHO_C])
 plotting.finish(fig)
 
@@ -265,9 +266,9 @@ plotting.finish(fig)
 
 # %%
 moho = np.arange(400, 901, 12.5)
-fig, a = plt.subplots(figsize=(7.8, 4.4))
+fig, a = plt.subplots(figsize=(4.9, 2.9))
 a.axvspan(500, 650, color="0.9", zorder=0)
-a.text(575, 0.06, "models of Toussaint et al.\nthat fold", ha="center", fontsize=9)
+a.text(575, 0.06, "models of Toussaint et al.\nthat fold", ha="center")
 ratio = {}
 for faster, ls, name in ((1, "-", "5 mm/yr across 400 km"), (10, "--", "ten times as fast")):
     ratio[faster] = np.array([(q := predict(t, faster)).force * 1e12
@@ -275,14 +276,14 @@ for faster, ls, name in ((1, "-", "5 mm/yr across 400 km"), (10, "--", "ten time
     a.plot(moho, ratio[faster], "k", ls=ls, lw=1.6, label=f"from the envelope, {name}")
 for t, r in runs.items():
     measured = r.steps[-1]["force_tn_m"] * 1e12 / FL.critical_push(bent[t].D)
-    a.plot(t, measured, "o", color=COLOUR[t], ms=8, label="the four models" if t == 450 else None)
+    a.plot(t, measured, "o", color=COLOUR[t], ms=8, label="the four models" if t == COLDEST else None)
     print(f"Moho at {t} °C: pushed with {100 * measured:3.0f} % of what folds the plate; "
           f"waves are {1 / (1 - measured):4.1f} times as deep as without a push")
 a.axhline(1.0, color="0.5", lw=0.8)
 a.set(xlabel="temperature at the Moho (°C)", ylabel="strength / push that folds",
       xlim=(400, 900), ylim=(0, 1.35))
 a.grid(alpha=0.3)
-a.legend(fontsize=9, frameon=False, loc="upper right")
+a.legend(frameon=False, loc="upper right")
 plotting.finish(fig)
 
 near = moho[ratio[1] > 0.85]
@@ -319,26 +320,26 @@ assert 480 < moho[ratio[1].argmax()] < 530
 # %%
 curve = np.array([predict(t).elastic_km for t in moho])
 sheets = np.array([predict(t).layers.sum() for t in moho])
-fig, a = plt.subplots(figsize=(7.8, 4.4))
+fig, a = plt.subplots(figsize=(4.9, 2.9))
 for (t0, t1), (e0, e1), name, where in (((800, 850), (20, 40), "Cordillera", 47),
                                         ((430, 470), (100, 140), "Canadian Shield", 150)):
     a.fill_between([t0, t1], e0, e1, color="C4", alpha=0.35, lw=0)
-    a.text(0.5 * (t0 + t1), where, name, ha="center", fontsize=9)
+    a.text(0.5 * (t0 + t1), where, name, ha="center")
 a.semilogy(moho, sheets, "0.55", lw=1.4, ls="--", label="all strong layers in one piece")
 a.plot(moho, curve, "k-", lw=1.6, label="strong layers that slide on each other")
 for t in MOHO_C:
     a.plot(t, bent[t].elastic_km, "o", color=COLOUR[t], ms=8,
-           label="the four models" if t == 450 else None)
+           label="the four models" if t == COLDEST else None)
 a.set(xlabel="temperature at the Moho (°C)", ylabel="elastic thickness (km)",
       xlim=(390, 910), ylim=(4, 240))
 a.set_yticks([5, 10, 20, 50, 100, 200], labels=["5", "10", "20", "50", "100", "200"])
 a.grid(alpha=0.3, which="both")
-a.legend(fontsize=9, frameon=False, loc="lower left")
+a.legend(frameon=False, loc="lower left")
 plotting.finish(fig)
 
 print(f"from cold to hot the elastic thickness falls by a factor of "
-      f"{bent[450].elastic_km / bent[850].elastic_km:.1f} in the models and of {120 / 30:.0f} in Canada")
-print(f"in one piece, the strong layers of the coldest plate would make {plates[450].layers.sum():.0f} km")
+      f"{bent[COLDEST].elastic_km / bent[HOTTEST].elastic_km:.1f} in the models and of {120 / 30:.0f} in Canada")
+print(f"in one piece, the strong layers of the coldest plate would make {plates[COLDEST].layers.sum():.0f} km")
 
 # %% [markdown]
 # The trend is the same, by the same factor of four or five. The numbers are not. Every

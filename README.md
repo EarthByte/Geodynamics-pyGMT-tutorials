@@ -24,13 +24,20 @@ reconstructions ([Müller et al., 2026](https://doi.org/10.1029/2026GC013377)).
 * **It runs on a laptop.** The models are chosen to be fast. The longest notebook takes a quarter
   of an hour on two cores, and nineteen of the twenty-three take six minutes or less, the one in three
   dimensions among them.
-* **It is checked.** Every notebook holds its model against something from outside: an exact
+* **It is checked.** Every notebook tests its model against something from outside: an exact
   solution, a published benchmark or a conservation law. The checks are part of the lesson, and a
   notebook stops if one fails.
+* **It has a book.** [*Modelling the Solid Earth*](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf) has a
+  chapter for each notebook, for readers who have never seen a geodynamic model: the question, the ideas behind the model, one at a
+  time and with drawings, and what to try. A last chapter shows how to make a model of your own.
 * **It is ready for a class.** The folder [`course`](course/README.md) has a course of two hours, a plan for a semester, a
   script that tells you whether a laptop is ready, and the answers to all exercises.
 * **It can be read without installing anything.** The notebooks are stored with their output, so
   GitHub shows every figure.
+
+<p align="center">
+  <a href="https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf"><img src="images/book.png" width="715" alt="Three pages of the book: the cover with a convecting box, the beginning of the chapter on mountain fronts, and a map and a diagram of the plates that drive a mantle"></a>
+</p>
 
 ## The notebooks
 
@@ -207,7 +214,7 @@ Everything runs in one image, `ghcr.io/earthbyte/geodyn-pygmt`, for Intel and AR
 
 ```bash
 docker run --rm -p 8888:8888 -v "$PWD":/work -w /work \
-  ghcr.io/earthbyte/geodyn-pygmt:0.9.0 jupyter lab --ip=0.0.0.0
+  ghcr.io/earthbyte/geodyn-pygmt:0.10.0 jupyter lab --ip=0.0.0.0
 ```
 
 and open the link that it prints, the one that starts with `http://127.0.0.1:8888`. The first start
@@ -224,9 +231,9 @@ installation. Australian researchers and students can use the one of the
 The models of the container notebooks are scripts, which also run on their own, finer, longer and on
 several processors. [`tools/README.md`](tools/README.md) says how.
 
-## What the models are held against
+## What the models are tested against
 
-| Model | Held against | How well they agree | |
+| Model | Tested against | How well they agree | |
 |---|---|---|---|
 | Heat conduction | the spreading of a Gaussian | error falls with the square of the cell size | T01 |
 | Stokes flow | manufactured solutions, with constant viscosity and with one that varies a millionfold | velocity and pressure: the same | T04 |
@@ -254,6 +261,7 @@ notebooks that use it.
 | | |
 |---|---|
 | [`Notebooks/`](Notebooks/) | the notebooks, executed |
+| [`book/`](book/README.md) | the book: its text, its drawings and how it is built |
 | [`course/`](course/README.md) | a course of two hours, a plan for a semester, words and units explained, figures with sliders, and the answers to the exercises |
 | [`geodynkit/`](geodynkit/README.md) | solvers, rheology, exact solutions and the pyGMT panels, and how to use them for work of your own |
 | [`tools/`](tools/README.md) | the finite-element models as scripts, and what builds the notebooks |
@@ -263,6 +271,13 @@ notebooks that use it.
 
 [`Notebooks/README.md`](Notebooks/README.md) describes how a notebook is built and what all of them
 have in common. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to ask, report and take part.
+
+## Authors and citation
+
+R. Dietmar Müller (The University of Sydney), D. Rhodri Davies, Sia Ghelichkhan and Hamish Brown (Australian National
+University). When you cite the suite, name the version that you used. *Cite this repository*, at the right of its page on
+GitHub, has the reference in APA and in BibTeX, made from [`CITATION.cff`](CITATION.cff). [`CONTRIBUTORS.md`](CONTRIBUTORS.md)
+names everyone who has added something.
 
 ## Licence
 

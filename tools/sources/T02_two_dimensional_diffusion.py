@@ -173,12 +173,12 @@ fig.show()
 # advection, which is where the rest of the suite goes.
 
 # %%
-fig, ax = plt.subplots(figsize=(6, 4))
+fig, ax = plt.subplots(figsize=(4.2, 2.9))
 for t_kyr, T in sill.items():
     ax.plot(T[:, mid], z_km, label=f"{t_kyr:.0f} kyr")
 ax.invert_yaxis()
 ax.set(xlabel="temperature (K)", ylabel="depth (km)")
-ax.legend(fontsize=8, frameon=False)
+ax.legend(frameon=False)
 ax.grid(alpha=0.3)
 plotting.finish(fig)
 

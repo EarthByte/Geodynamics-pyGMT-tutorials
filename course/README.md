@@ -21,6 +21,8 @@ Set up your computer at home, a few days before. It takes about twenty minutes, 
 1. Follow [SETUP.md](SETUP.md).
 2. Run `python course/setup_check.py`. It ends with `READY` when all is well.
 3. Look through [WORDS.md](WORDS.md). It explains the words that geologists and modellers use, and the units.
+4. If you have an evening, read the first pages of [the book](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf)
+   and its chapters T01 and T06. They explain what the first two notebooks are about.
 
 A room full of people cannot download 0.8 GB each over one network, so please do this in time. If the check says `NOT READY`,
 send its output to whoever teaches the course.
@@ -43,7 +45,7 @@ send its output to whoever teaches the course.
 [TUTORIALS.md](TUTORIALS.md) has the steps for each notebook: what to look at, which number to change, and what to think about.
 
 The three questions to end with are those that the notebooks ask of themselves. Does the answer stay the same on a finer
-grid? What has the model been held against? And what would have to be different for it to come out otherwise?
+grid? What has the model been tested against? And what would have to be different for it to come out otherwise?
 
 ## If you teach it
 
@@ -76,6 +78,9 @@ exercise and hand in a figure with three sentences: what they expected, what cam
 | 10 | T13, T17 | Why are mountains harder to make, and what holds them up? | T17, exercise 1: sediment in the troughs |
 | 11 | T16, T18, T19 | What does heat do to a mountain belt? | T16, exercise 2: a lower crust that does not melt |
 | 12 | T14, T15 or T20, T21, T22 | A question of your own | a notebook with one change and a figure |
+
+For week 12, the last chapter of [the book](https://github.com/EarthByte/Geodynamics-pyGMT-tutorials/releases/latest/download/Modelling-the-Solid-Earth.pdf),
+*A model of your own*, goes from a question to a measurement with a small example, [basin.py](basin.py).
 
 From week 7 on most notebooks need [the container](../README.md#the-container). T16, T20 and T22 do not. A course without it can take T16, T20
 and T22 after week 6, and read the others on GitHub.

@@ -1,5 +1,6 @@
 """A check that fails stops a notebook as it was published, and is reported once a reader has changed it."""
 
+import ast
 import contextlib
 import io
 
@@ -53,6 +54,21 @@ def test_a_published_notebook_stops(notebook, monkeypatch):
 def test_a_changed_notebook_reports_and_goes_on(notebook):
     said, error = notebook("N = 2", OURS.replace("x = 1", "x = 7"))
     assert error is None and said == "does not hold with your changes: x < 5\nand on\n"
+
+
+def test_a_check_that_cannot_be_worked_out_is_reported_too(notebook, monkeypatch):
+    asks = "assert {N: 'a model'}[1] == 'a model'"
+    monkeypatch.setattr(checks, "_published", lambda: ({"N = 1", checks._bare(asks)}, {ast.unparse(ast.parse(asks).body[0].test)}))
+    assert notebook("N = 1", asks) == ("", None)
+    said, error = notebook("N = 2", asks)
+    assert error is None and said.startswith("cannot be worked out with your changes: ")
+
+
+def test_an_error_in_a_check_of_a_published_notebook_stops_it(notebook, monkeypatch):
+    asks = "assert {}[1] == 2"
+    monkeypatch.setattr(checks, "_published", lambda: ({"N = 1", checks._bare(asks)}, {"{}[1] == 2"}))
+    said, error = notebook("N = 1", asks)
+    assert isinstance(error, KeyError) and "cannot be worked out" not in said
 
 
 def test_a_check_of_the_reader_stops_as_ever(notebook):

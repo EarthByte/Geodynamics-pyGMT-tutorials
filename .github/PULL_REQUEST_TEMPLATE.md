@@ -5,7 +5,7 @@
 ## If it adds or changes a notebook
 
 - [ ] The change is in `tools/sources/`, and the notebook was built from it with its output (`Notebooks/README.md` says how).
-- [ ] The model is held against something from outside: an exact solution, a benchmark, a budget or another code.
+- [ ] The model is tested against something from outside: an exact solution, a benchmark, a budget or another code.
 - [ ] Every number in the text is printed by a cell or asserted in one.
 - [ ] The exercises have been tried, and their answers are in `course/ANSWERS.md`.
 - [ ] Each paper that is cited has a link that leads to it.
